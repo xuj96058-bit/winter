@@ -1,0 +1,4 @@
+-r engine/requirements-ui-tested.txt
+jsonschema>=4,<5
+pydantic>=2,<3
+openpyxl>=3.1,<4

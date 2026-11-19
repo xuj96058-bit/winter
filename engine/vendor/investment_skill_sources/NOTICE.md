@@ -1,0 +1,7 @@
+# Investment skill adaptations
+
+The pinned original skill documents and licence files are retained for attribution and reproducibility. The executable application does not execute upstream code or include these full original documents in model prompts. Runtime instructions live in `skills/investment` and are deliberately adapted for Earlywinter's dated sector and theme decision workflow.
+
+InvestSkill, himself65/finance-skills, finterm-ai/investment-skills and the previously vendored tradermonty skills retain their MIT licence notices. FinRobot retains its Apache-2.0 licence. FinRobot's directory `ATTRIBUTION.md` separately attributes the converted skills to Anthropic's financial-services-plugins under MIT; that upstream attribution is preserved here rather than silently relabelled. The pinned FinRobot tree did not include a dated original Anthropic licence. No claim is made that its current upstream licensing is identical to that historical conversion.
+
+Adaptation removes fixed trade quotas, score-to-buy rules, invented probability/price defaults, model-memory market facts, global no-recommendation instructions, independent state stores and unrequested tool/installation/transaction behaviours. Specialist conclusions remain evidence inputs to one final decision process. A skill receipt demonstrates which procedure version was loaded; it does not establish prediction quality or independent verification.

@@ -1,0 +1,59 @@
+[server]
+address = "127.0.0.1"
+port = 8510
+headless = true
+fileWatcherType = "none"
+
+[browser]
+gatherUsageStats = false
+
+[client]
+showErrorDetails = "none"
+
+# Frost-blue workbench inspired by the supplied Early winter frontend.
+[theme]
+base = "light"
+primaryColor = "#2563EB"
+backgroundColor = "#F0F4F8"
+secondaryBackgroundColor = "#F8FAFD"
+textColor = "#1E293B"
+linkColor = "#2563EB"
+borderColor = "#D7E0EB"
+codeBackgroundColor = "#E8EFF7"
+codeTextColor = "#334155"
+font = "sans serif"
+baseFontSize = 16
+headingFont = "sans serif"
+baseRadius = "16px"
+buttonRadius = "10px"
+showWidgetBorder = true
+showSidebarBorder = true
+headingFontSizes = ["32px", "26px", "21px", "18px", "16px", "14px"]
+headingFontWeights = [600, 600, 600, 600, 500, 500]
+metricValueFontSize = "32px"
+metricValueFontWeight = 600
+linkUnderline = false
+paddingTop = "2rem"
+paddingBottom = "3rem"
+greenColor = "#15803D"
+redColor = "#B91C1C"
+orangeColor = "#B45309"
+blueColor = "#2563EB"
+violetColor = "#7C3AED"
+grayColor = "#64748B"
+chartCategoricalColors = ["#2563EB", "#D97706", "#0F766E", "#7C3AED", "#DB2777", "#64748B", "#0891B2", "#78716C"]
+dataframeHeaderBackgroundColor = "#E8EFF7"
+dataframeHeaderTextColor = "#334155"
+dataframeBorderColor = "#D7E0EB"
+
+[theme.sidebar]
+backgroundColor = "#F6F9FD"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#1E293B"
+primaryColor = "#2563EB"
+linkColor = "#2563EB"
+borderColor = "#DCE5EF"
+codeBackgroundColor = "#E8EFF7"
+paddingTop = "1rem"
+paddingBottom = "1rem"
+headingFontSizes = ["24px", "21px", "19px", "17px", "15px", "14px"]

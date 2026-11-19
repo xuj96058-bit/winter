@@ -1,0 +1,103 @@
+futu:
+  host: 127.0.0.1
+  port: 11111
+
+data:
+  root: data
+  intraday_root: null  # Defaults to data.root/intraday/kline; optional INTRADAY_DIR override.
+  kline_start: "2016-01-01"
+  request_sleep_sec: 0.35
+  max_count: 1000
+
+universe:
+  prefer_futu_plate: true
+  plate_keywords:
+    - 纳斯达克100
+    - 纳斯达克 100
+    - NASDAQ 100
+    - NASDAQ-100
+    - NDX
+  benchmark: US.QQQ
+  extra_codes:
+    - US.QQQ
+
+strategy:
+  hurst_gate_mode: legacy_regime  # Original regime-based Hurst gate before pool/ranking; strict_entry gates actual new positions.
+  factors:
+    - my_ma50_gap
+    - my_struct_gap
+  invert: []
+  quality_weight: 0.40  # Trend group 60%, signed 21-session efficiency group 40%.
+  top_n: 8
+  require_above_ma200: true
+  allow_short: true
+  ma200_buffer: 0.015
+  slope_atr_strong: 1.5
+  slope_atr_flat: 0.5
+  slope_pct_floor: 0.0025
+  slope_weak_no_new: true
+  flat_keep_prev: true
+  space_col: my_dd_from_high_21
+  space_min: -0.12
+  space_max: -0.01
+  short_space_col: my_dist_from_low_21
+  short_space_min: 0.01
+  short_space_max: 0.12
+  min_atr_pct: 0.010
+  max_hold: 2
+  min_hold_days: 10
+  keep_rank: 8
+  rebalance_weekdays: [1, 4]  # Python weekday: Tuesday, Friday
+  replacement_score_gap: 0.05
+  macd_gate: false
+  rsi_gate: true
+  rsi_long_max: 75
+  rsi_short_min: 25
+  bb_width_gate: true
+  bb_width_min: null
+  bb_width_pct_min: 0.20
+  qqq_regime_gate: true
+  qqq_ret_col: ret_21
+  qqq_rally_ret: 0.06
+  qqq_dump_ret: -0.06
+  qqq_chop_ret: 0.03
+  qqq_chop_width: 0.08
+  qqq_chop_no_new: false
+  qqq_chop_max_hold: 4
+  qqq_rally_short_top_n: 3
+  qqq_rally_short_ma200_buffer: 0.04
+  qqq_dump_ma200_buffer: 0.04
+
+regime:
+  window: 252
+  min_periods: 252
+  ma_window: 50
+  nhnl_window: 20
+  rsi_window: 14
+  ew_window: 60
+  top_amount: 10
+  min_names: 40
+  min_coverage: 0.80
+  breadth_weight: 0.7
+  leverage_weight: 0.3
+  hot: 0.8
+  cold: 0.2
+  split: 0.5
+  leverage_lag_days: 21
+  leverage_max_age_days: 90
+  missing_policy: floor  # Missing/invalid regime data uses gross_floor; error fails explicitly.
+  use_gross_ladder: true
+  gross_smooth: 5
+  gross_ladder_start: 0.35
+  gross_ladder_step: 0.05
+  gross_step: 0.10
+  gross_floor: 0.60
+  dual_hot: 0.80
+
+backtest:
+  start: "2021-01-01"
+  end: null
+  cost_bps: 10
+  exec: next_intraday  # Frozen first-group intraday research execution rules.
+  initial_cash: 20000
+

@@ -1,0 +1,6 @@
+# Optional: install only on the host that connects to your own OpenD.
+# This is the Python client SDK, not the OpenD application.
+-r requirements-ui.txt
+futu-api>=9.0.0
+openpyxl>=3.1.0
+matplotlib>=3.8

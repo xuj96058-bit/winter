@@ -1,0 +1,10 @@
+-r requirements.txt
+streamlit>=1.66.1,<2
+Pillow>=11,<14
+plotly>=6,<7
+openai>=1.66.0
+requests>=2.32.0
+feedparser>=6.0.11
+tzdata>=2025.1
+reportlab>=4.2.0
+opencc-python-reimplemented==0.1.7

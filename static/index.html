@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#172325">
+  <title>Winter｜金融新聞工作台</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳至主要內容</a>
+  <div class="shell">
+    <aside class="rail" aria-label="工作台導覽">
+      <a href="#feed" class="brand" aria-label="Winter 首頁">
+        <span class="brand-mark" aria-hidden="true">W</span>
+        <span><strong>Winter</strong><small>金融新聞工作台</small></span>
+      </a>
+      <nav class="navigation" aria-label="主選單">
+        <a href="#feed" data-nav="feed"><i class="nav-icon i-feed" aria-hidden="true"></i>市場快訊</a>
+        <a href="#handoffs" data-nav="handoffs"><i class="nav-icon i-handoff" aria-hidden="true"></i>研究交接</a>
+        <a href="#intake" data-nav="intake"><i class="nav-icon i-intake" aria-hidden="true"></i>新增來源</a>
+        <a href="/archive"><i class="nav-icon i-archive" aria-hidden="true"></i>歷史研報</a>
+        <button type="button" id="memory"><i class="nav-icon i-archive" aria-hidden="true"></i>記憶與理解</button>
+        <button type="button" id="workbench"><i class="nav-icon i-full" aria-hidden="true"></i>完整研究工作台</button>
+      </nav>
+      <div class="rail-footer">
+        <span class="health" id="health"><span class="status-dot"></span>檢查服務中</span>
+        <button type="button" class="theme" id="theme" aria-label="切換明暗配色">切換深色</button>
+      </div>
+    </aside>
+    <main id="main" tabindex="-1">
+      <div class="topline"><span>Earlywinter <b>/</b> 新聞研究</span><time id="today"></time></div>
+      <header class="page-header">
+        <div><h1 id="page-title">市場快訊</h1><p id="page-deck">按事件閱讀金融新聞，核對來源和研究線索。</p></div>
+        <div id="header-actions">
+          <button type="button" class="button" id="collect">更新 RSS</button>
+          <a class="button primary" href="#intake">新增來源</a>
+        </div>
+      </header>
+      <p class="notice" id="notice" role="status" aria-live="polite" hidden></p>
+      <section id="feed-view" class="view" aria-label="市場快訊">
+        <div class="feed-grid">
+          <div class="index-pane">
+            <div class="index-heading"><h2>事件索引</h2><span class="count" id="event-count">—</span></div>
+            <div class="search-box"><span aria-hidden="true" class="search-icon"></span><input type="search" id="search" aria-label="搜尋標題、標的或來源" placeholder="搜尋標題、標的或來源"></div>
+            <div id="event-list" class="event-list" aria-label="事件清單" aria-busy="true"></div>
+          </div>
+          <article id="article" class="article" aria-label="事件詳情" aria-busy="true"></article>
+        </div>
+      </section>
+      <section id="handoffs-view" class="view" aria-label="研究交接" hidden>
+        <div id="handoff-list" class="handoff-list"></div>
+      </section>
+      <section id="intake-view" class="view" aria-label="新增新聞來源" hidden>
+        <form id="intake-form">
+          <div class="form-card">
+            <div class="section-heading"><h2>來源材料</h2><small>標有 * 的欄位必填</small></div>
+            <label class="field">原文標題 *<input name="title" required maxlength="500" autocomplete="off"></label>
+            <label class="field">原文內容 *<textarea name="body" rows="7" required placeholder="貼上可供核對的段落，保留原文用字與數字。"></textarea></label>
+            <div class="form-grid">
+              <label class="field">發布機構 *<input name="publisher" required maxlength="180" placeholder="例如 NVIDIA Investor Relations"></label>
+              <label class="field">發布時間 *<input name="published_at" required type="text" placeholder="2026-11-17T16:00:00-05:00" spellcheck="false" aria-describedby="timestamp-hint"><small id="timestamp-hint">使用 ISO 8601 並附時區，例如 +08:00。</small></label>
+            </div>
+            <label class="field">來源網址 *<input name="url" type="url" required placeholder="https://" inputmode="url"></label>
+            <div class="form-grid">
+              <label class="field">來源類型<select name="kind"><option value="report">媒體報道</option><option value="primary">使用者標記的一手披露</option><option value="repost">轉載</option></select></label>
+              <label class="field">最初出處網址 <span class="optional">選填</span><input name="origin_url" type="url" placeholder="https://" inputmode="url"><small>轉載或引述同一原文時，可填入最初出處。</small></label>
+            </div>
+          </div>
+          <div class="form-card">
+            <div class="section-heading"><h2>事件歸檔</h2></div>
+            <div class="form-grid">
+              <label class="field">標的代號 <span class="optional">選填</span><input name="ticker" placeholder="NVDA" maxlength="30" autocapitalize="characters"></label>
+              <label class="field">事件識別碼 <span class="optional">選填</span><input name="event_key" placeholder="沿用同一事件的識別碼" maxlength="180"><small>將多篇來源歸入同一事件，留下修訂紀錄。</small></label>
+            </div>
+            <label class="field">分析方式<select name="mode" id="analysis-mode"><option value="extractive">本機原文摘錄</option><option value="ai">AI 分析</option></select><small id="mode-help">以原文建立事件，無需模型連線。</small></label>
+            <details class="monitor">
+              <summary>加入研究監測條件 <span class="optional">選填</span></summary>
+              <p>將既有研究的門檻與這篇原文的觀察值一起提交。只有可核對的原文引述才用於觸發交接。</p>
+              <div class="form-grid">
+                <label class="field">研究參照<input name="reference" placeholder="例如 nvda-earnings-thesis"></label>
+                <label class="field">指標<input name="metric" placeholder="例如 operating_margin"></label>
+                <label class="field">單位<input name="unit" placeholder="例如 % 或 USD"></label>
+                <label class="field">門檻方向<select name="operator"><option value="lt">低於</option><option value="lte">低於或等於</option><option value="gt">高於</option><option value="gte">高於或等於</option><option value="eq">等於</option></select></label>
+                <label class="field">門檻數值<input name="threshold" type="number" step="any"></label>
+                <label class="field">原文觀察值<input name="observation" type="number" step="any"></label>
+              </div>
+              <label class="field">所涉研究問題 <span class="optional">選填</span><input name="question" placeholder="例如 原本的毛利率假設還成立嗎？"></label>
+              <label class="field">支持觀察值的逐字引述<textarea name="quote" rows="2" placeholder="從上方原文內容摘錄完整句子。"></textarea></label>
+            </details>
+          </div>
+          <div class="form-actions"><button type="submit" class="button primary" id="save">建立或更新事件</button><a class="text-link" href="#feed">返回市場快訊</a></div>
+        </form>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

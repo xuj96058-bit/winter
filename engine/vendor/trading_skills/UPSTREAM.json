@@ -1,0 +1,31 @@
+{
+  "repository": "tradermonty/claude-trading-skills",
+  "commit": "fdfff010e1efe181ebe9c11a0109ef5f8b736147",
+  "license": "MIT",
+  "selected_skills": [
+    "market-news-analyst",
+    "scenario-analyzer"
+  ],
+  "runtime_adapter": "src/early_winter/sector_skills.py",
+  "runtime_policy": "Only reviewed outcome-free adaptations are injected. Upstream scripts/agents/examples are not executed or included in historical model prompts.",
+  "files": {
+    "LICENSE": "7ecda97a735dabfc1f7b9681d4275440ac458e1cdccedf0a5dc7250dc6efbfab",
+    "agents/scenario-analyst.md": "70b0509c37a3371516c32f0ddd6776d06d825a3b86c8faaac40fcf58f2152892",
+    "agents/strategy-reviewer.md": "a75ee6cffd93783b5e53c47632643c15f0a2f1cff3c021c6150e4fbcf4b077cf",
+    "market-news-analyst/SKILL.md": "a86d8f24c3c4609907995822dd579451a2b53c0d634340aecbf082213684ee0f",
+    "scenario-analyzer/SKILL.md": "d5d970761233ad2b0b93742f86b08565d2515f5675e05343ef8facb569987ba4",
+    "scenario-analyzer/references/headline_event_patterns.md": "3dd12e6bfabfccee429185085bfc5aba3aa8e6f84734bc3c085fe9385cf0ccff",
+    "scenario-analyzer/references/scenario_playbooks.md": "46ddbf0ccb6b6b6fba4474e4119a861d4ceb41b6a3a0cbadd055c22891534171",
+    "scenario-analyzer/references/sector_sensitivity_matrix.md": "ac3f3d11bb3b34f3914236d373d8de275a1847d05927bc801869830a97ef25fa",
+    "scenario-analyzer/scripts/tests/test_skill_contract.py": "39b16eda78682a6d72381f9b6a2fe206c1db879dc4072763da755a844858cc2c",
+    "market-news-analyst/references/corporate_news_impact.md": "e2d0c3727c7072efeebb68e20b7968b58a54419c6d189cef49b59f9aa6c8e569",
+    "market-news-analyst/references/correlation_causation_assessment.md": "4ada3d827381f925c7ced3d2e1c101b31e17eda484efc06d6d43ebb471e65859",
+    "market-news-analyst/references/geopolitical_commodity_correlations.md": "b404fb71fffec998a1df04aa5dedd9e88d7e5cbebc44766fb43207f45ec16d67",
+    "market-news-analyst/references/impact_assessment_framework.md": "8906404f2c6d4c16a7dc62bfda9f4a017591306683ce9e0d112bae40b93cddbe",
+    "market-news-analyst/references/market_event_patterns.md": "9b835e76407cbd847c96c6744a65f2a1e7836094e74e95f15d2f0a8b29cccbb6",
+    "market-news-analyst/references/reference_index.md": "3a6530e2e5d98179941f8ef5e2d57726fb655137a4e26bd71185757f31674d88",
+    "market-news-analyst/references/report_template.md": "8803609a7a0bd6e49d798ee77b4d16c674471a53e2ad82bca1c72f94e99fac7b",
+    "market-news-analyst/references/trusted_news_sources.md": "49e1cc93c8f7c2d2a6eb14a1f8797a88b7f790724cadf872a856ddc9737a03af",
+    "market-news-analyst/scripts/tests/test_skill_contract.py": "1fc1d20c25a5f7b265f60c5a5363937849995a49179f5f479204f32386b3d3b4"
+  }
+}

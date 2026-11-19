@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="Early Winter 本機知識庫、記憶來源追溯與回撤研究工作台。">
+  <title>Early Winter · 研究工作台</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳至主要內容</a>
+  <aside class="sidebar" aria-label="主要導覽">
+    <a class="brand" href="#sources" aria-label="Early Winter 知識庫首頁">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 40 40" fill="none"><path d="M11 11v18m0-18h18M11 20h14M11 29h18M20 11v18" stroke="currentColor" stroke-width="2"/><circle cx="29" cy="29" r="3" fill="currentColor"/></svg></span>
+      <span><strong>Early Winter</strong><small>RESEARCH WORKSPACE</small></span>
+    </a>
+    <div class="nav-label">研究工作台</div>
+    <nav>
+      <a class="nav-link" href="#sources" data-nav="sources"><span class="nav-icon" aria-hidden="true">▤</span><span>知識庫</span><span class="nav-count" id="source-count">—</span></a>
+      <a class="nav-link" href="#memories" data-nav="memories"><span class="nav-icon" aria-hidden="true">◇</span><span>記憶追溯</span><span class="nav-count" id="memory-count">—</span></a>
+      <a class="nav-link" href="#experiments" data-nav="experiments"><span class="nav-icon" aria-hidden="true">⌁</span><span>回撤反查</span></a>
+    </nav>
+    <div class="sidebar-note"><span class="status-dot" aria-hidden="true"></span><strong>本機工作區</strong><p>知識保存在本機。<br>研究結果來自專案回測紀錄。</p></div>
+    <div class="sidebar-footer">KNOWLEDGE → EVIDENCE</div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar"><span>Early Winter <span class="topbar-divider">/</span> <span id="breadcrumb">知識庫</span></span><span class="local-label"><span class="status-dot" aria-hidden="true"></span>本機連線</span></header>
+    <main id="main" tabindex="-1"><div class="loading"><span class="spinner" aria-hidden="true"></span>正在載入工作區…</div></main>
+    <footer class="workspace-footer"><span>每個結論，保留可檢查的依據。</span><span>Early Winter · Research</span></footer>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <dialog id="dialog" aria-labelledby="dialog-title"><div id="dialog-content"></div></dialog>
+  <noscript><p class="noscript">此工作台需要啟用 JavaScript 才能新增知識及檢視研究紀錄。</p></noscript>
+</body>
+</html>

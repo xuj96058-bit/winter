@@ -1,0 +1,17 @@
+{
+  "issuers": [
+    {
+      "name": "中芯國際",
+      "aliases": [
+        "中芯國際",
+        "中芯国际",
+        "SMIC",
+        "Semiconductor Manufacturing International Corporation"
+      ],
+      "listings": [
+        "0981.HK",
+        "688981.SH"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+# Tested direct dependency snapshot on Windows / Python 3.14.7, 2026-10-28.
+# This is not a complete transitive dependency lock file.
+-r requirements-ui.txt
+numpy==2.5.4
+pandas==3.1.0
+pyarrow==26.0.0
+PyYAML==6.0.3
+python-dotenv==1.2.4
+streamlit==1.66.1
+plotly==6.9.0

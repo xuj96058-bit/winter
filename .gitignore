@@ -1,0 +1,34 @@
+# Environments, generated files and local credentials
+.venv*/
+.local/
+.env
+.env.*
+!.env.example
+secrets.toml
+__pycache__/
+.pytest_cache/
+*.py[co]
+*.log
+*.sqlite*
+*.db
+*.db-wal
+*.db-shm
+*.pem
+*.key
+*.pfx
+*.egg-info/
+
+# Local research, market downloads, conversation history and model outputs
+/data/
+/archive/
+/outputs/
+/engine/data/
+/engine/memory_training/private/
+/engine/research_inputs/
+/engine/research_history/
+/engine/runs/
+/engine/modules/news/data/
+/engine/vendor/ndxbots/data/
+/engine/vendor/ndxbots/logs/
+/engine/vendor/ndxbots/runs/
+/.streamlit/

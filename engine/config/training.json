@@ -1,0 +1,17 @@
+{
+  "stage": 2,
+  "version": "0.2",
+  "initial_train_sessions": 252,
+  "validation_sessions": 63,
+  "include_tail": true,
+  "annualization": 252,
+  "objective": "cagr_minus_max_drawdown",
+  "feature_windows": {"volatility": 20, "moving_average": 60, "drawdown": 63},
+  "tie_break": ["score_rounded_12_desc", "drawdown_magnitude_asc", "total_turnover_asc", "candidate_id_asc"],
+  "candidate_grid": {
+    "reduce_volatility": [0.20, 0.25, 0.30],
+    "stop_volatility": [0.35, 0.40],
+    "reduce_drawdown": [-0.04, -0.06],
+    "stop_drawdown": [-0.10, -0.12]
+  }
+}

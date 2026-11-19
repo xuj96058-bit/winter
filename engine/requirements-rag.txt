@@ -1,0 +1,4 @@
+# Optional, local-only semantic retrieval. No inference API key is required.
+-r requirements.txt
+qdrant-client==1.20.0
+fastembed==0.9.1

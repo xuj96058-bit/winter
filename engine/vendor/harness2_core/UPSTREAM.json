@@ -1,0 +1,7 @@
+{
+  "repository": "https://github.com/google-research/harness2",
+  "commit": "6868817518876de8fd170c6a8354daca273b6191",
+  "license": "Apache-2.0",
+  "selection": "Unmodified stdlib-only core recursion/context/tree/library/prompts/proposer/spec/ledger plus config and package initializers",
+  "integration": "Earlywinter supplies its own restricted Responses proposer and research executor. The upstream CLI executors are not invoked."
+}

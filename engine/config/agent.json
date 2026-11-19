@@ -1,0 +1,15 @@
+{
+  "stage": 1,
+  "start": "2024-08-13",
+  "end": "2026-09-18",
+  "initial_cash": 20000.0,
+  "cost_bps": 10.0,
+  "completion_policy": "constrained",
+  "rules": {
+    "reduce_volatility": 0.25,
+    "stop_volatility": 0.35,
+    "reduce_drawdown": -0.06,
+    "stop_drawdown": -0.12
+  },
+  "note": "人工規則只用於第一階段流程驗證，未經訓練或收益選優。"
+}

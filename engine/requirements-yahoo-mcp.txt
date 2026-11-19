@@ -1,0 +1,4 @@
+# Dedicated .venv-yahoo-mcp only; never upgrade the main Earlywinter environment.
+# Audited upstream release: 0.13.1 / 8119ddad359efe1c7e8312f8e682c885bcb129cc
+# https://github.com/benethos-hub/yahoo-finance-mcp
+benethos-yahoo-finance-mcp==0.13.1
