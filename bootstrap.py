@@ -67,8 +67,8 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error("port must be between 1 and 65535")
-    if sys.version_info < (3, 11, 5) or struct.calcsize("P") != 8:
-        raise RuntimeError("Install 64-bit Python 3.11.5 or later, then run Winter again.")
+    if sys.version_info < (3, 12) or struct.calcsize("P") != 8:
+        raise RuntimeError("Install 64-bit Python 3.12 or later, then run Winter again.")
     manifest = ROOT / "requirements-winter.txt"
     with setup_lock():
         app_stamp = requirements_stamp([manifest, ENGINE / "requirements-ui-tested.txt",

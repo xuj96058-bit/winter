@@ -9,7 +9,7 @@ py -3 -V >nul 2>&1
 if not errorlevel 1 goto py_launcher
 python -V >nul 2>&1
 if not errorlevel 1 goto path_python
-echo Winter needs 64-bit Python 3.11.5 or later. Install it from python.org, then run winter.cmd again.
+echo Winter needs 64-bit Python 3.12 or later. Install it from python.org, then run winter.cmd again.
 set "WINTER_EXIT=1"
 goto finished
 :local_python

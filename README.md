@@ -4,7 +4,7 @@ Winter 是在自己電腦上運行的投資研究工作台。你在同一段對�
 
 ## Windows 快速啟動
 
-1. 安裝 **64 位元 Python 3.11.5 或以上版本**。本專案的 Windows 驗收使用 Python 3.14。安裝後在新的終端輸入 `py -3 --version` 可查看版本。[Python 官方 Windows 下載頁](https://www.python.org/downloads/windows/)
+1. 安裝 **64 位元 Python 3.12 或以上版本**。本專案的 Windows 驗收使用 Python 3.14。安裝後在新的終端輸入 `py -3 --version` 可查看版本。[Python 官方 Windows 下載頁](https://www.python.org/downloads/windows/)
 2. 使用有權限的 GitHub 帳戶開啟本倉庫，選 **Code → Download ZIP**，將 ZIP **完整解壓**到自己的資料夾。也可以使用下方的 Git 指令下載。[下載 main 分支 ZIP](https://github.com/xuj96058-bit/prisquant-winter/archive/refs/heads/main.zip)
 3. 雙擊解壓後根目錄的 **`winter.cmd`**。第一次需要網路，啟動器會建立專案的 Python 環境，安裝工作台和 Yahoo Finance MCP 的依賴，然後打開瀏覽器。以後在**同一個資料夾**雙擊同一個檔案即可。
 
@@ -45,9 +45,9 @@ cd prisquant-winter
 
 ## 啟動時遇到問題
 
-- **找不到 Python**：安裝上方的 64 位元 Python，重新開啟終端，再執行 `.\winter.cmd`。
-- **第一次下載中斷**：確認能連到 Python 的套件來源，重新執行 `.\winter.cmd`。只要先裝好依賴，也可執行 `.\winter.cmd --setup-only`。
-- **8766 已被另一個服務使用**：在 PowerShell 執行 `.\winter.cmd --port 8876`，從瀏覽器開啟 [http://127.0.0.1:8876/](http://127.0.0.1:8876/)。
+- 若顯示**找不到 Python**，安裝上方的 64 位元 Python，重新開啟終端，再執行 `.\winter.cmd`。
+- 若**第一次下載中斷**，確認能連到 Python 的套件來源，重新執行 `.\winter.cmd`。只想預先安裝依賴，可執行 `.\winter.cmd --setup-only`。
+- 若 **8766 已被另一個服務使用**，在 PowerShell 執行 `.\winter.cmd --port 8876`，從瀏覽器開啟 [http://127.0.0.1:8876/](http://127.0.0.1:8876/)。
 
 ## 專案來源
 
