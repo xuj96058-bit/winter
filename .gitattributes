@@ -1,2 +1,7 @@
 * text=auto
 *.cmd text eol=crlf
+
+# Winter verifies the original bytes of its research methods and license notices.
+engine/skills/** -text
+engine/vendor/investment_skill_sources/** -text
+engine/vendor/trading_skills/** -text
