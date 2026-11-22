@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# 環境與密鑰
+.env
+
+# 執行時資料（run ledger 不進版控）
+data/
+*.sqlite3
+*.db
+
+# 工具
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 本機截圖（示範／除錯用，不進版控）
+.shots/

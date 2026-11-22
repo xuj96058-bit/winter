@@ -1,0 +1,356 @@
+{
+  "_note": "內建示例資料（DEMO DATA）。不是真實新聞，只用於 A1 / A2 未啟動時的離線示範。時間用 ago_hours 表示，載入時換算成真實時間戳，所以示範畫面永遠是「今天」，不會出現陳年舊聞。A1/A2 在線時整份改用真實資料。",
+  "a1": {
+    "agent": "A1 新聞情報",
+    "sampled": true,
+    "events": [
+      {
+        "title": "USTR 對 120 億美元進口工業品啟動關稅複審，重點覆蓋機械與電子零部件",
+        "summary": "美國貿易代表辦公室公告，將對 120 億美元規模的進口工業品啟動關稅複審，涵蓋工業機械、電子零部件與部分化工品。複審期 90 天，期間稅率維持不變，但市場解讀為後續加徵的前置程序。",
+        "sentiment": "偏空",
+        "topics": ["關稅", "貿易", "進口"],
+        "instruments": ["NDX", "SOX", "USDCNH"],
+        "confidence": 0.82,
+        "source": "Reuters",
+        "url": "https://www.reuters.com/business/example-ustr-tariff-review",
+        "ago_hours": 2
+      },
+      {
+        "title": "歐盟委員會通過對華電動車反補貼終裁，稅率區間 17.8%–37.6%",
+        "summary": "終裁確認比亞迪 17.8%、吉利 19.9%、上汽 37.6% 的加徵稅率，為期五年。歐盟同時表示願與中方繼續磋商價格承諾方案。",
+        "sentiment": "偏空",
+        "topics": ["關稅", "貿易", "制裁"],
+        "instruments": ["HSI", "KWEB", "EURUSD"],
+        "confidence": 0.76,
+        "source": "Financial Times",
+        "url": "https://www.ft.com/content/example-eu-ev-tariff",
+        "ago_hours": 8
+      },
+      {
+        "title": "白宮經濟顧問：關稅是談判工具，不排除對更多品類加徵",
+        "summary": "白宮國家經濟委員會主任在訪問中表示，關稅政策服務於談判目標，若對方不讓步，不排除擴大徵稅範圍。此番表態距 USTR 複審公告不足三小時。",
+        "sentiment": "偏空",
+        "topics": ["關稅", "貿易", "政策"],
+        "instruments": ["SPX", "USDCNH"],
+        "confidence": 0.68,
+        "source": "Bloomberg",
+        "url": "https://www.bloomberg.com/news/example-white-house-tariff",
+        "ago_hours": 5
+      },
+      {
+        "title": "台積電 10 月營收同比增 34%，上調全年資本開支至 460 億美元",
+        "summary": "台積電公告 10 月合併營收同比增長 34%，並將全年資本開支指引由 420 億上調至 460 億美元，主要用於先進製程與 CoWoS 封裝擴產。管理層稱 AI 加速器需求能見度已延伸至 2027 年。",
+        "sentiment": "偏多",
+        "topics": ["半導體", "芯片", "資本開支", "供應鏈"],
+        "instruments": ["TSM", "SOX", "NVDA"],
+        "confidence": 0.85,
+        "source": "財新",
+        "url": "https://www.caixin.com/example-tsmc-capex",
+        "ago_hours": 3
+      },
+      {
+        "title": "美國商務部擬將 6 家中國芯片設備商列入實體清單",
+        "summary": "知情人士稱，商務部工業與安全局正準備將 6 家中國半導體設備企業列入實體清單，涉及刻蝕與薄膜沉積環節。業界預計將加速國產替代，但短期設備交付會延遲。",
+        "sentiment": "偏空",
+        "topics": ["半導體", "出口管制", "制裁", "科技"],
+        "instruments": ["SOX", "ASML", "KWEB"],
+        "confidence": 0.74,
+        "source": "Reuters",
+        "url": "https://www.reuters.com/technology/example-entity-list",
+        "ago_hours": 6
+      },
+      {
+        "title": "英偉達三季度數據中心收入超預期，四季度指引高於市場共識",
+        "summary": "英偉達公布三季度財報，數據中心收入同比增長 62%，四季度營收指引中值高於分析師共識約 4%。管理層表示下一代平台供應仍然緊張。",
+        "sentiment": "偏多",
+        "topics": ["半導體", "財報", "人工智能", "算力"],
+        "instruments": ["NVDA", "SOX", "NDX"],
+        "confidence": 0.86,
+        "source": "Bloomberg",
+        "url": "https://www.bloomberg.com/news/example-nvda-earnings",
+        "ago_hours": 12
+      },
+      {
+        "title": "ASML 稱 High-NA EUV 訂單排至 2027 年，產能擴張受限於供應鏈",
+        "summary": "ASML 在投資者日表示，High-NA EUV 設備訂單已排至 2027 年，主要瓶頸在於光學模組與精密機械件供應。公司維持 2026 年營收指引不變。",
+        "sentiment": "偏多",
+        "topics": ["半導體", "芯片", "資本開支", "訂單"],
+        "instruments": ["ASML", "SOX"],
+        "confidence": 0.71,
+        "source": "Financial Times",
+        "url": "https://www.ft.com/content/example-asml-highna",
+        "ago_hours": 20
+      },
+      {
+        "title": "美聯儲副主席：通脹回落至 2.3%，但仍需更多數據才考慮降息",
+        "summary": "美聯儲副主席在演講中表示，核心通脹已回落至 2.3%，但勞動力市場仍緊，需要連續數月數據確認才適合調整政策。市場對 12 月降息的定價小幅回落。",
+        "sentiment": "偏空",
+        "topics": ["利率", "美聯儲", "通脹", "貨幣政策"],
+        "instruments": ["US10Y", "DXY", "NDX"],
+        "confidence": 0.81,
+        "source": "Reuters",
+        "url": "https://www.reuters.com/markets/example-fed-vice-chair",
+        "ago_hours": 1.5
+      },
+      {
+        "title": "利率期貨顯示 12 月降息概率升至 68%",
+        "summary": "CME FedWatch 數據顯示，市場對 12 月降息 25 個基點的定價由一週前的 52% 升至 68%，兩年期美債收益率下跌 9 個基點。",
+        "sentiment": "偏多",
+        "topics": ["利率", "降息", "國債", "貨幣政策"],
+        "instruments": ["US10Y", "NDX", "XAU"],
+        "confidence": 0.77,
+        "source": "Bloomberg",
+        "url": "https://www.bloomberg.com/markets/example-fedwatch",
+        "ago_hours": 4
+      },
+      {
+        "title": "美國 10 月核心 CPI 環比 0.2%，低於市場預期",
+        "summary": "勞工統計局數據顯示，10 月核心 CPI 環比上漲 0.2%，低於預期的 0.3%；同比 3.1%。住房分項降溫是主要拖累。",
+        "sentiment": "偏多",
+        "topics": ["通脹", "cpi", "利率", "美聯儲"],
+        "instruments": ["US10Y", "SPX", "XAU"],
+        "confidence": 0.9,
+        "source": "Wall Street Journal",
+        "url": "https://www.wsj.com/economy/example-core-cpi",
+        "ago_hours": 26
+      },
+      {
+        "title": "OPEC+ 決定 12 月維持減產 220 萬桶/日不變",
+        "summary": "OPEC+ 部長級會議決定 12 月維持現有減產規模，並將補償性減產延長至明年一季度。聲明稱將視市場情況靈活調整。",
+        "sentiment": "偏多",
+        "topics": ["原油", "opec", "增產", "能源"],
+        "instruments": ["CL", "XLE"],
+        "confidence": 0.83,
+        "source": "Reuters",
+        "url": "https://www.reuters.com/business/energy/example-opec-meeting",
+        "ago_hours": 7
+      },
+      {
+        "title": "美國 EIA 原油庫存意外增加 520 萬桶",
+        "summary": "EIA 週報顯示原油庫存增加 520 萬桶，遠超預期的 80 萬桶；汽油庫存同步累積。油價當日回落 1.8%。",
+        "sentiment": "偏空",
+        "topics": ["原油", "庫存", "能源"],
+        "instruments": ["CL", "XLE"],
+        "confidence": 0.74,
+        "source": "Bloomberg",
+        "url": "https://www.bloomberg.com/markets/example-eia-inventory",
+        "ago_hours": 9
+      },
+      {
+        "title": "銅價創三個月新高，中國電網投資提速帶動需求預期",
+        "summary": "倫銅突破每噸 10,200 美元，創三個月新高。中國電網年度投資計劃上調 12%，市場預期四季度銅需求環比改善。",
+        "sentiment": "偏多",
+        "topics": ["銅", "商品", "中國", "庫存"],
+        "instruments": ["HG", "XLE", "HSI"],
+        "confidence": 0.66,
+        "source": "財新",
+        "url": "https://www.caixin.com/example-copper-price",
+        "ago_hours": 15
+      },
+      {
+        "title": "中國 10 月社融超預期，M1 同比增速轉正",
+        "summary": "央行數據顯示 10 月社會融資規模增量 2.1 萬億元，高於預期；M1 同比增長 0.8%，為連續六個月負增長後首次轉正。",
+        "sentiment": "偏多",
+        "topics": ["中國", "人民幣", "政策", "港股"],
+        "instruments": ["HSI", "USDCNH", "KWEB"],
+        "confidence": 0.79,
+        "source": "財新",
+        "url": "https://www.caixin.com/example-total-social-financing",
+        "ago_hours": 10
+      },
+      {
+        "title": "南向資金連續八日淨流入，累計 420 億港元",
+        "summary": "港股通南向資金連續八個交易日淨買入，累計淨流入 420 億港元，主要集中於科技與高股息板塊。",
+        "sentiment": "偏多",
+        "topics": ["港股", "南向", "資金流", "恒指"],
+        "instruments": ["HSI", "HSCEI", "0700.HK"],
+        "confidence": 0.72,
+        "source": "South China Morning Post",
+        "url": "https://www.scmp.com/business/example-southbound-flow",
+        "ago_hours": 5
+      },
+      {
+        "title": "恒指成分股季度調整，三家科技公司獲納入",
+        "summary": "恒生指數公司公布季度檢討結果，三家科技公司獲納入恒指，權重調整將於下月生效。被動資金預計流入約 38 億港元。",
+        "sentiment": "偏多",
+        "topics": ["港股", "恒指", "資金流"],
+        "instruments": ["HSI", "KWEB"],
+        "confidence": 0.61,
+        "source": "信報",
+        "url": "https://www.hkej.com/example-hsi-rebalance",
+        "ago_hours": 18
+      },
+      {
+        "title": "市場監管總局發布平台經濟合規指引徵求意見稿",
+        "summary": "徵求意見稿明確平台「二選一」、算法定價與數據使用的合規邊界，為期一個月徵求意見。業界認為細則較預期溫和，未涉及分拆。",
+        "sentiment": "偏多",
+        "topics": ["監管", "政策", "合規", "指引"],
+        "instruments": ["KWEB", "0700.HK", "9988.HK"],
+        "confidence": 0.73,
+        "source": "新華社",
+        "url": "https://www.xinhuanet.com/example-platform-guideline",
+        "ago_hours": 11
+      },
+      {
+        "title": "歐盟 AI 法案高風險模型條款推遲至 2027 年生效",
+        "summary": "歐盟委員會確認，AI 法案中針對高風險基礎模型的合規義務將推遲至 2027 年，給企業更長過渡期。業界視為監管節奏放緩。",
+        "sentiment": "偏多",
+        "topics": ["監管", "人工智能", "法規", "科技"],
+        "instruments": ["NDX", "SOX"],
+        "confidence": 0.69,
+        "source": "Financial Times",
+        "url": "https://www.ft.com/content/example-eu-ai-act-delay",
+        "ago_hours": 22
+      },
+      {
+        "title": "比特幣現貨 ETF 單週淨流入 18 億美元，創三個月新高",
+        "summary": "美國比特幣現貨 ETF 上週合計淨流入 18 億美元，為三個月以來最高。機構配置需求回升，乙太坊 ETF 同步錄得淨流入。",
+        "sentiment": "偏多",
+        "topics": ["比特幣", "btc", "加密", "資金流"],
+        "instruments": ["BTC", "ETH", "COIN"],
+        "confidence": 0.76,
+        "source": "CoinDesk",
+        "url": "https://www.coindesk.com/markets/example-btc-etf-flow",
+        "ago_hours": 6
+      },
+      {
+        "title": "美國財政部發布穩定幣發行方準備金規則草案",
+        "summary": "草案要求穩定幣發行方持有 1:1 高流動性儲備，並按月披露組成。業界認為合規成本上升，但長期有利於頭部發行方。",
+        "sentiment": "中性",
+        "topics": ["穩定幣", "監管", "加密", "合規"],
+        "instruments": ["BTC", "COIN"],
+        "confidence": 0.7,
+        "source": "Reuters",
+        "url": "https://www.reuters.com/technology/example-stablecoin-rule",
+        "ago_hours": 28
+      },
+      {
+        "title": "紅海航運保險費率回升，兩家航運公司改道好望角",
+        "summary": "紅海航線戰爭險費率一週內上漲 40%，兩家歐洲航運公司宣布部分航次改道好望角，預計亞歐航線運期延長 10–14 天。",
+        "sentiment": "偏空",
+        "topics": ["地緣", "航運", "紅海", "衝突"],
+        "instruments": ["BDI", "CL", "VIX"],
+        "confidence": 0.71,
+        "source": "Reuters",
+        "url": "https://www.reuters.com/world/example-red-sea-insurance",
+        "ago_hours": 13
+      },
+      {
+        "title": "標普 500 三季度盈利同比增 8.4%，超預期比例 76%",
+        "summary": "FactSet 統計顯示，標普 500 已有 92% 成分股公布三季度業績，盈利同比增長 8.4%，76% 超出預期，科技與金融貢獻最大。",
+        "sentiment": "偏多",
+        "topics": ["財報", "業績", "盈利", "營收"],
+        "instruments": ["SPX", "NDX"],
+        "confidence": 0.8,
+        "source": "Bloomberg",
+        "url": "https://www.bloomberg.com/markets/example-sp500-earnings",
+        "ago_hours": 30
+      }
+    ]
+  },
+  "a2": {
+    "agent": "A2 政要監控",
+    "sampled": true,
+    "events": [
+      {
+        "title": "美國貿易代表：將重新評估關鍵行業關稅，不排除提高稅率",
+        "summary": "美國貿易代表在參議院聽證會上表示，將重新評估機械、電子與新能源行業的關稅結構，若談判無進展不排除提高稅率。表態與 USTR 同日發布的複審公告一致。",
+        "direction": "偏空",
+        "entities": ["USTR", "美國貿易代表"],
+        "markets": ["美股", "港股", "外匯"],
+        "confidence": 0.82,
+        "source": "Reuters",
+        "url": "https://www.reuters.com/world/us/example-ustr-testimony",
+        "ago_hours": 4
+      },
+      {
+        "title": "美聯儲主席：通脹路徑仍不確定，不急於調整政策",
+        "summary": "美聯儲主席在經濟俱樂部講話中稱，通脹雖有進展但路徑仍不確定，政策需要保持耐心。問答環節未排除 12 月行動，但強調取決於數據。",
+        "direction": "偏空",
+        "entities": ["美聯儲", "FOMC"],
+        "markets": ["美股", "美債", "黃金"],
+        "confidence": 0.84,
+        "source": "Bloomberg",
+        "url": "https://www.bloomberg.com/news/example-fed-chair-speech",
+        "ago_hours": 3
+      },
+      {
+        "title": "中國商務部：將擴大服務業開放試點，包括電信與醫療",
+        "summary": "商務部在新聞發布會上表示，將在自貿試驗區擴大電信、醫療、教育等服務業開放試點，並簡化外資准入負面清單。",
+        "direction": "偏多",
+        "entities": ["商務部"],
+        "markets": ["港股", "A股", "人民幣"],
+        "confidence": 0.74,
+        "source": "新華社",
+        "url": "https://www.xinhuanet.com/example-mofcom-opening",
+        "ago_hours": 9
+      },
+      {
+        "title": "歐盟貿易專員：若談判無進展，將啟動電動車關稅複審",
+        "summary": "歐盟貿易專員表示，願意與中方就價格承諾繼續談判，但若三個月內無實質進展，將啟動關稅稅率複審程序。",
+        "direction": "偏空",
+        "entities": ["歐盟委員會"],
+        "markets": ["港股", "歐元", "汽車股"],
+        "confidence": 0.71,
+        "source": "Financial Times",
+        "url": "https://www.ft.com/content/example-eu-trade-commissioner",
+        "ago_hours": 14
+      },
+      {
+        "title": "日本央行行長：若通脹持續達標將考慮調整寬鬆政策",
+        "summary": "日本央行行長在國會表示，若工資與物價形成良性循環，將考慮調整貨幣寬鬆力度。日圓兌美元短線走強 0.6%。",
+        "direction": "偏空",
+        "entities": ["日本央行"],
+        "markets": ["外匯", "日股", "美債"],
+        "confidence": 0.76,
+        "source": "Nikkei",
+        "url": "https://asia.nikkei.com/example-boj-governor",
+        "ago_hours": 7
+      },
+      {
+        "title": "美國財長：穩定幣立法將在本會期推進",
+        "summary": "財長在金融服務委員會聽證時表示，穩定幣立法是本會期優先事項，將與財政部準備金規則草案配套推進。",
+        "direction": "偏多",
+        "entities": ["財政部", "國會"],
+        "markets": ["加密資產", "美元"],
+        "confidence": 0.68,
+        "source": "Reuters",
+        "url": "https://www.reuters.com/technology/example-treasury-stablecoin",
+        "ago_hours": 16
+      },
+      {
+        "title": "中國工信部：加快先進製程設備與材料國產化",
+        "summary": "工信部在行業會議上提出，將通過專項資金支持先進製程設備、光刻膠與大硅片國產化，目標 2027 年關鍵環節自給率提升至 40%。",
+        "direction": "偏多",
+        "entities": ["工信部"],
+        "markets": ["A股", "港股", "半導體"],
+        "confidence": 0.73,
+        "source": "財新",
+        "url": "https://www.caixin.com/example-miit-localization",
+        "ago_hours": 20
+      },
+      {
+        "title": "美國商務部長：出口管制將覆蓋更多設備品類",
+        "summary": "商務部長在接受採訪時稱，現行出口管制「仍有漏洞」，將把更多半導體設備與零部件納入清單，具體名單會在數週內公布。",
+        "direction": "偏空",
+        "entities": ["商務部", "BIS"],
+        "markets": ["美股", "半導體", "港股"],
+        "confidence": 0.78,
+        "source": "Wall Street Journal",
+        "url": "https://www.wsj.com/politics/example-commerce-secretary",
+        "ago_hours": 8
+      },
+      {
+        "title": "美國能源部長：不排除釋放戰略儲備以平抑油價",
+        "summary": "能源部長表示，若汽油價格繼續上行，不排除動用戰略石油儲備。此番表態與 OPEC+ 維持減產的決定同日出現。",
+        "direction": "偏空",
+        "entities": ["能源部", "DOE"],
+        "markets": ["原油", "能源股", "通脹"],
+        "confidence": 0.72,
+        "source": "Bloomberg",
+        "url": "https://www.bloomberg.com/news/example-doe-spr",
+        "ago_hours": 6
+      }
+    ]
+  }
+}
