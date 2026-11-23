@@ -5,3 +5,7 @@
 engine/skills/** -text
 engine/vendor/investment_skill_sources/** -text
 engine/vendor/trading_skills/** -text
+
+# Preserve bytes checked by the A2 code and data manifests.
+a2-crawler/** -text
+a2-public-data/** -text

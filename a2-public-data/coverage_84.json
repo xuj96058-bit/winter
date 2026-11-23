@@ -1,0 +1,611 @@
+[
+  {
+    "number": 1,
+    "name": "Apollo",
+    "coverage": "sec_metadata",
+    "ticker": "APO",
+    "records": 43,
+    "filer_role": "issuer"
+  },
+  {
+    "number": 2,
+    "name": "SEC Form 4",
+    "coverage": "limited_form_4",
+    "records": 340
+  },
+  {
+    "number": 3,
+    "name": "Haver Analytics",
+    "coverage": "publisher_research_links",
+    "records": 13,
+    "scope_note": "官网经济评论索引，提供文章标题、日期和链接。Haver 宏观数据库另有客户许可。"
+  },
+  {
+    "number": 4,
+    "name": "J.P. Morgan",
+    "coverage": "sec_metadata",
+    "ticker": "JPM",
+    "records": 27,
+    "filer_role": "issuer"
+  },
+  {
+    "number": 5,
+    "name": "UBS",
+    "coverage": "sec_metadata",
+    "ticker": "UBS",
+    "records": 30,
+    "filer_role": "issuer"
+  },
+  {
+    "number": 6,
+    "name": "HKEX DI",
+    "coverage": "permission_required",
+    "reason": "港交所网站条款限制程序化访问。待确认获准的 DI 数据接口或授权导出。"
+  },
+  {
+    "number": 7,
+    "name": "Serenity",
+    "coverage": "official_api_required",
+    "reason": "此项是 X 账号，待配置获准的官方接口；现保留原账号链接。"
+  },
+  {
+    "number": 8,
+    "name": "パウロ（Paul）",
+    "coverage": "official_api_required",
+    "reason": "此项是 X 账号，待配置获准的官方接口；现保留原账号链接。"
+  },
+  {
+    "number": 9,
+    "name": "FUNDA",
+    "coverage": "permission_required",
+    "reason": "FUNDA 条款要求系统化采集取得书面许可。"
+  },
+  {
+    "number": 10,
+    "name": "SemiWiki",
+    "coverage": "permission_required",
+    "reason": "SemiWiki 有公开 RSS，发布方对内容使用有单独限制，暂未入库。"
+  },
+  {
+    "number": 11,
+    "name": "All-In Podcast",
+    "coverage": "publisher_episode_links",
+    "records": 8,
+    "scope_note": "官网节目目录的标题、日期和官方播放链接。"
+  },
+  {
+    "number": 12,
+    "name": "Bloomberg",
+    "coverage": "publisher_episode_links",
+    "records": 110,
+    "scope_note": "Bloomberg 官方节目 Odd Lots 与 Surveillance 的单集索引。"
+  },
+  {
+    "number": 13,
+    "name": "Goldman Sachs",
+    "coverage": "sec_metadata",
+    "ticker": "GS",
+    "records": 27,
+    "filer_role": "issuer"
+  },
+  {
+    "number": 14,
+    "name": "Robert Friedland",
+    "coverage": "sec_person_metadata",
+    "ticker": null,
+    "records": 25,
+    "filer_role": "person",
+    "scope_note": "本人权益申报；不含原目录中的白宫活动视频。"
+  },
+  {
+    "number": 15,
+    "name": "Damnang",
+    "coverage": "permission_required",
+    "reason": "此刊由 Substack 托管，平台条款限制自动抓取，保留发布方入口。"
+  },
+  {
+    "number": 16,
+    "name": "ZeroHedge",
+    "coverage": "publisher_article_links",
+    "records": 45,
+    "scope_note": "公开 RSS 文章索引，仅含标题、订阅时间戳及链接。来源为 ZeroHedge，原始材料或发言另行核对。"
+  },
+  {
+    "number": 17,
+    "name": "Jukan",
+    "coverage": "official_api_required",
+    "reason": "此项是 X 账号，待配置获准的官方接口；现保留原账号链接。"
+  },
+  {
+    "number": 18,
+    "name": "Edward Conard／Macro Roundup",
+    "coverage": "publisher_article_links",
+    "records": 6,
+    "scope_note": "官方每日订阅列出的文章短标题、期次日期与目录链接。"
+  },
+  {
+    "number": 19,
+    "name": "Omer Cheema",
+    "coverage": "permission_required",
+    "reason": "此刊由 Substack 托管，平台条款限制自动抓取，保留发布方入口。"
+  },
+  {
+    "number": 20,
+    "name": "Diligent Plane",
+    "coverage": "official_api_required",
+    "reason": "此项是 X 账号，待配置获准的官方接口；现保留原账号链接。"
+  },
+  {
+    "number": 21,
+    "name": "Morgan Stanley",
+    "coverage": "sec_metadata",
+    "ticker": "MS",
+    "records": 29,
+    "filer_role": "issuer"
+  },
+  {
+    "number": 22,
+    "name": "a16z",
+    "coverage": "publisher_episode_links",
+    "records": 101,
+    "scope_note": "发布方公开播客订阅的节目标题、日期和单集链接。范围为该节目。"
+  },
+  {
+    "number": 23,
+    "name": "Jim Bianco／Bianco Research",
+    "coverage": "permission_required",
+    "reason": "Bianco 研究入口需要登录。公开 Rational Dissent 订阅的托管规则跳转到网页，待发布方提供适用的订阅入口。"
+  },
+  {
+    "number": 24,
+    "name": "Peter Berezin",
+    "coverage": "permission_required",
+    "reason": "已核对 Peter Berezin 的 BCA 作者页。BCA 研究材料需取得书面许可。"
+  },
+  {
+    "number": 25,
+    "name": "Barclays",
+    "coverage": "sec_metadata",
+    "ticker": "BCS",
+    "records": 31,
+    "filer_role": "issuer"
+  },
+  {
+    "number": 26,
+    "name": "DoubleLine Capital",
+    "coverage": "sec_institution_metadata",
+    "ticker": null,
+    "records": 6,
+    "filer_role": "institution",
+    "scope_note": "DoubleLine Capital LP 的公开监管申请及修订。"
+  },
+  {
+    "number": 27,
+    "name": "Gavin Baker",
+    "coverage": "sec_institution_metadata",
+    "ticker": null,
+    "records": 25,
+    "filer_role": "institution",
+    "scope_note": "Gavin Baker 所在机构 Atreides 的申报；不代表本人发言或个人持仓。"
+  },
+  {
+    "number": 28,
+    "name": "IMF",
+    "coverage": "official_statistics",
+    "records": 32
+  },
+  {
+    "number": 29,
+    "name": "Jeff Pu",
+    "coverage": "candidate_needs_confirmation",
+    "reason": "已找到海通国际署名 Jeff Pu, CFA 的公开研报入口。与 INVESTAT 标签的对应关系仍待核对，研报存储和分发须获许可。"
+  },
+  {
+    "number": 30,
+    "name": "Fireside Alpha",
+    "coverage": "permission_required",
+    "reason": "此刊由 Substack 托管，平台条款限制自动抓取，保留发布方入口。"
+  },
+  {
+    "number": 31,
+    "name": "Michael Burry／Cassandra Unchained",
+    "coverage": "sec_institution_archive",
+    "ticker": null,
+    "records": 33,
+    "filer_role": "institution",
+    "scope_note": "Scion 的历史 13F 申报索引。伯里曾代表机构签署，个人持仓与通讯文章不在此范围。"
+  },
+  {
+    "number": 32,
+    "name": "SemiAnalysis",
+    "coverage": "permission_required",
+    "reason": "SemiAnalysis 条款限制系统化或自动采集；保留发布方入口。"
+  },
+  {
+    "number": 33,
+    "name": "BlackRock",
+    "coverage": "sec_metadata",
+    "ticker": "BLK",
+    "records": 27,
+    "filer_role": "issuer"
+  },
+  {
+    "number": 34,
+    "name": "Deutsche Bank",
+    "coverage": "sec_metadata",
+    "ticker": "DB",
+    "records": 24,
+    "filer_role": "issuer"
+  },
+  {
+    "number": 35,
+    "name": "Citadel Securities",
+    "coverage": "sec_institution_metadata",
+    "ticker": null,
+    "records": 24,
+    "filer_role": "institution",
+    "scope_note": "Citadel Securities LLC 自身的 FOCUS 申报；与 Citadel Advisors 分列。"
+  },
+  {
+    "number": 36,
+    "name": "Michael Howell／Capital Wars",
+    "coverage": "permission_required",
+    "reason": "此刊由 Substack 托管，平台条款限制自动抓取，保留发布方入口。"
+  },
+  {
+    "number": 37,
+    "name": "Citi",
+    "coverage": "sec_metadata",
+    "ticker": "C",
+    "records": 28,
+    "filer_role": "issuer"
+  },
+  {
+    "number": 38,
+    "name": "ASML",
+    "coverage": "sec_metadata",
+    "ticker": "ASML",
+    "records": 27,
+    "filer_role": "issuer"
+  },
+  {
+    "number": 39,
+    "name": "Mark Minervini",
+    "coverage": "account_required",
+    "reason": "官网的实时评论和交易资讯属于 Private Access 会员服务。"
+  },
+  {
+    "number": 40,
+    "name": "桥水",
+    "coverage": "sec_institution_metadata",
+    "ticker": null,
+    "records": 25,
+    "filer_role": "institution",
+    "scope_note": "桥水的 13F 季度披露；不代表完整或实时持仓。"
+  },
+  {
+    "number": 41,
+    "name": "PIMCO",
+    "coverage": "sec_institution_metadata",
+    "ticker": null,
+    "records": 25,
+    "filer_role": "institution",
+    "scope_note": "PIMCO 自有申报；13F-NT 是通知。"
+  },
+  {
+    "number": 42,
+    "name": "Quinn政经瞭望",
+    "coverage": "official_api_required",
+    "reason": "X 官方嵌入接口已核对原帖的作者名与账号 @quinnoutlook。持续采集仍需获准的 X 官方接口。"
+  },
+  {
+    "number": 43,
+    "name": "Invest with Uncle Scrooge",
+    "coverage": "official_api_required",
+    "reason": "X 官方嵌入接口已核对原帖的作者名与账号 @ScrooogeUncle。持续采集仍需获准的 X 官方接口。"
+  },
+  {
+    "number": 44,
+    "name": "Boston Consulting Group (BCG)",
+    "coverage": "publisher_episode_links",
+    "records": 98,
+    "scope_note": "BCG 官方播客的节目标题、日期及链接。"
+  },
+  {
+    "number": 45,
+    "name": "Rhodium Group",
+    "coverage": "publisher_research_links",
+    "records": 27,
+    "scope_note": "荣鼎参与发布的清洁投资报告索引。ClimateDeck 数据下载仍需登录。"
+  },
+  {
+    "number": 46,
+    "name": "Bison Insights",
+    "coverage": "permission_required",
+    "reason": "此刊由 Substack 托管，平台条款限制自动抓取，保留发布方入口。"
+  },
+  {
+    "number": 47,
+    "name": "BofA",
+    "coverage": "sec_metadata",
+    "ticker": "BAC",
+    "records": 34,
+    "filer_role": "issuer"
+  },
+  {
+    "number": 48,
+    "name": "KKR Global Macro & Asset Allocation",
+    "coverage": "sec_metadata",
+    "ticker": "KKR",
+    "records": 43,
+    "filer_role": "issuer"
+  },
+  {
+    "number": 49,
+    "name": "美国能源信息署（U.S. Energy Information Administration，EIA）",
+    "coverage": "html_body",
+    "records": 30,
+    "notice_records": 29
+  },
+  {
+    "number": 50,
+    "name": "AllianceBernstein",
+    "coverage": "sec_metadata",
+    "ticker": "AB",
+    "records": 43,
+    "filer_role": "issuer"
+  },
+  {
+    "number": 51,
+    "name": "BNY Investment Strategy & Research Group",
+    "coverage": "sec_metadata",
+    "ticker": "BNY",
+    "records": 43,
+    "filer_role": "issuer"
+  },
+  {
+    "number": 52,
+    "name": "Kuveyt Türk Portfolio",
+    "coverage": "official_notice_links",
+    "records": 78,
+    "scope_note": "基金管理人官网的公告索引。KAP 申报接口仍需开通。"
+  },
+  {
+    "number": 53,
+    "name": "KGI Private Wealth",
+    "coverage": "candidate_needs_confirmation",
+    "reason": "已找到 KGI 香港和新加坡的官方财富管理入口。两地均有此业务，需用 INVESTAT 原始文章标题或页眉地区确认栏目。"
+  },
+  {
+    "number": 54,
+    "name": "Allianz Global Investors",
+    "coverage": "sec_institution_metadata",
+    "ticker": null,
+    "records": 25,
+    "filer_role": "institution",
+    "scope_note": "Allianz Global Investors GmbH 自有 13F 申报；13F-NT 是通知。"
+  },
+  {
+    "number": 55,
+    "name": "Eastspring Investments",
+    "coverage": "sec_institution_metadata",
+    "ticker": null,
+    "records": 25,
+    "filer_role": "institution",
+    "scope_note": "仅 Eastspring 新加坡实体的 13F；13F-NT 是通知。"
+  },
+  {
+    "number": 56,
+    "name": "Cboe",
+    "coverage": "sec_metadata",
+    "ticker": "CBOE",
+    "records": 44,
+    "filer_role": "issuer"
+  },
+  {
+    "number": 57,
+    "name": "Meta",
+    "coverage": "sec_metadata",
+    "ticker": "META",
+    "records": 37,
+    "filer_role": "issuer"
+  },
+  {
+    "number": 58,
+    "name": "台积电",
+    "coverage": "sec_metadata",
+    "ticker": "TSM",
+    "records": 31,
+    "filer_role": "issuer"
+  },
+  {
+    "number": 59,
+    "name": "野村",
+    "coverage": "sec_metadata",
+    "ticker": "NMR",
+    "records": 27,
+    "filer_role": "issuer"
+  },
+  {
+    "number": 60,
+    "name": "Macro Voices",
+    "coverage": "publisher_episode_links",
+    "records": 100
+  },
+  {
+    "number": 61,
+    "name": "国泰海通证券",
+    "coverage": "issuer_disclosure_links",
+    "records": 30,
+    "ticker": "601211",
+    "scope_note": "公开公告列表，保留标题、公告日期和原始入口。"
+  },
+  {
+    "number": 62,
+    "name": "Gartner",
+    "coverage": "official_notice_links",
+    "records": 6,
+    "scope_note": "Gartner 新闻室公开公告和新闻稿索引。付费研究和图表另有许可。"
+  },
+  {
+    "number": 63,
+    "name": "财报tracker",
+    "coverage": "source_url_missing",
+    "reason": "公开搜索未找到能对应「财报tracker」标签的原作者。需要 INVESTAT 中一篇带标题和署名的文章，或原始账号主页。"
+  },
+  {
+    "number": 64,
+    "name": "SpaceX",
+    "coverage": "sec_metadata",
+    "ticker": "SPCX",
+    "records": 17,
+    "filer_role": "issuer"
+  },
+  {
+    "number": 65,
+    "name": "Citadel / Ken Griffin",
+    "coverage": "sec_institution_metadata",
+    "ticker": null,
+    "records": 25,
+    "filer_role": "institution",
+    "scope_note": "Citadel Advisors 机构申报；不代表 Ken Griffin 个人持仓或发言。"
+  },
+  {
+    "number": 66,
+    "name": "NVIDIA / Jensen Huang (GTC Berlin)",
+    "coverage": "sec_metadata",
+    "ticker": "NVDA",
+    "records": 44,
+    "filer_role": "issuer"
+  },
+  {
+    "number": 67,
+    "name": "Tesla",
+    "coverage": "sec_metadata",
+    "ticker": "TSLA",
+    "records": 43,
+    "filer_role": "issuer"
+  },
+  {
+    "number": 68,
+    "name": "IBM",
+    "coverage": "sec_metadata",
+    "ticker": "IBM",
+    "records": 44,
+    "filer_role": "issuer"
+  },
+  {
+    "number": 69,
+    "name": "Lam Research",
+    "coverage": "sec_metadata",
+    "ticker": "LRCX",
+    "records": 43,
+    "filer_role": "issuer"
+  },
+  {
+    "number": 70,
+    "name": "Chamath Palihapitiya",
+    "coverage": "sec_person_metadata",
+    "ticker": null,
+    "records": 25,
+    "filer_role": "person",
+    "scope_note": "Chamath 本人权益申报；不含 Social Capital 全部持仓或个人发言。"
+  },
+  {
+    "number": 71,
+    "name": "Florian",
+    "coverage": "source_url_missing",
+    "reason": "公开结果中有多位金融领域作者名为 Florian。需要 INVESTAT 文章里的完整姓名、机构或原发账号。"
+  },
+  {
+    "number": 72,
+    "name": "Wall St Engine",
+    "coverage": "official_api_required",
+    "reason": "此项是 X 账号，待配置获准的官方接口；现保留原账号链接。"
+  },
+  {
+    "number": 73,
+    "name": "天风证券",
+    "coverage": "issuer_disclosure_links",
+    "records": 25,
+    "ticker": "601162",
+    "scope_note": "公开公告列表，保留标题、公告日期和原始入口。"
+  },
+  {
+    "number": 74,
+    "name": "Bernstein",
+    "coverage": "permission_required",
+    "reason": "Bernstein 官网条款限制未经许可的自动抓取。研究数据接入需获准。"
+  },
+  {
+    "number": 75,
+    "name": "Seeking Alpha",
+    "coverage": "permission_required",
+    "reason": "Seeking Alpha 对自动下载和索引有限制，暂未接入。"
+  },
+  {
+    "number": 76,
+    "name": "TS Lombard",
+    "coverage": "client_access_required",
+    "reason": "原 TS Lombard 官网已转到 GlobalData，研究产品由其提供。"
+  },
+  {
+    "number": 77,
+    "name": "国信证券",
+    "coverage": "issuer_disclosure_links",
+    "records": 30,
+    "ticker": "002736",
+    "scope_note": "公开公告列表，保留标题、公告日期和原始入口。"
+  },
+  {
+    "number": 78,
+    "name": "McKinsey",
+    "coverage": "publisher_episode_links",
+    "records": 100,
+    "scope_note": "麦肯锡授权公开分发的播客节目索引。官网研报采集仍需许可。"
+  },
+  {
+    "number": 79,
+    "name": "Fraunhofer IPT",
+    "coverage": "official_notice_links",
+    "records": 4
+  },
+  {
+    "number": 80,
+    "name": "PXS Research",
+    "coverage": "publisher_research_links",
+    "records": 7,
+    "scope_note": "首页最近更新，保留标题、页面日期和链接。"
+  },
+  {
+    "number": 81,
+    "name": "数据要素社",
+    "coverage": "publisher_article_links",
+    "records": 18,
+    "scope_note": "署名为数据要素社的搜狐号文章索引，保留平台发布日期与链接。"
+  },
+  {
+    "number": 82,
+    "name": "CME Group",
+    "coverage": "sec_metadata",
+    "ticker": "CME",
+    "records": 45,
+    "filer_role": "issuer"
+  },
+  {
+    "number": 83,
+    "name": "Elon Musk",
+    "coverage": "sec_person_metadata",
+    "ticker": null,
+    "records": 25,
+    "filer_role": "person",
+    "scope_note": "本人权益申报；不含访谈、社媒或个人投资组合。"
+  },
+  {
+    "number": 84,
+    "name": "Meta / Patrick Collison访谈",
+    "coverage": "publisher_interview_links",
+    "records": 1,
+    "scope_note": "只收录 2019 年 11 月 25 日 Meta 发布的三人对谈。INVESTAT 原表未填原始链接，采集范围以此场为准。"
+  }
+]

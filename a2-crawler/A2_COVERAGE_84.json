@@ -1,0 +1,975 @@
+{
+  "snapshot_date": "2026-11-21",
+  "catalog_entries": 84,
+  "entries_with_records": 58,
+  "status_counts": {
+    "sec_metadata": 24,
+    "limited_form_4": 1,
+    "publisher_research_links": 3,
+    "permission_required": 13,
+    "official_api_required": 7,
+    "publisher_episode_links": 6,
+    "sec_person_metadata": 3,
+    "publisher_article_links": 3,
+    "sec_institution_metadata": 8,
+    "official_statistics": 1,
+    "candidate_needs_confirmation": 2,
+    "sec_institution_archive": 1,
+    "account_required": 1,
+    "html_body": 1,
+    "official_notice_links": 3,
+    "issuer_disclosure_links": 3,
+    "source_url_missing": 2,
+    "client_access_required": 1,
+    "publisher_interview_links": 1
+  },
+  "note": "Local development snapshot, no filing export. Live counts: GET /api/v1/crawler/coverage.",
+  "items": [
+    {
+      "number": 1,
+      "name": "Apollo",
+      "reference_url": "https://www.apollo.com/wealth/insights-news/insights/daily-spark",
+      "coverage": "sec_metadata",
+      "ticker": "APO",
+      "records": 43,
+      "entry_url": "https://data.sec.gov/submissions/CIK0001858681.json",
+      "filer_role": "issuer",
+      "records_url": "/api/v1/crawler/filings?source_number=1"
+    },
+    {
+      "number": 2,
+      "name": "SEC Form 4",
+      "reference_url": "https://www.sec.gov/submit-filings/forms-index/aboutformsform4",
+      "coverage": "limited_form_4",
+      "form": "4",
+      "scope": "configured_listed_issuers",
+      "records": 340,
+      "records_url": "/api/v1/crawler/filings?form=4"
+    },
+    {
+      "number": 3,
+      "name": "Haver Analytics",
+      "reference_url": "https://www.haver.com/",
+      "coverage": "publisher_research_links",
+      "records": 13,
+      "records_url": "/api/v1/crawler/alerts?source=haver_economy",
+      "entry_url": "https://www.haver.com/economy-in-brief",
+      "scope_note": "官网经济评论索引，提供文章标题、日期和链接。Haver 宏观数据库另有客户许可。"
+    },
+    {
+      "number": 4,
+      "name": "J.P. Morgan",
+      "reference_url": "https://www.jpmorgan.com/insights/research",
+      "coverage": "sec_metadata",
+      "ticker": "JPM",
+      "records": 27,
+      "entry_url": "https://data.sec.gov/submissions/CIK0000019617.json",
+      "filer_role": "issuer",
+      "records_url": "/api/v1/crawler/filings?source_number=4"
+    },
+    {
+      "number": 5,
+      "name": "UBS",
+      "reference_url": "https://www.ubs.com/global/en.html",
+      "coverage": "sec_metadata",
+      "ticker": "UBS",
+      "records": 30,
+      "entry_url": "https://data.sec.gov/submissions/CIK0001610520.json",
+      "filer_role": "issuer",
+      "records_url": "/api/v1/crawler/filings?source_number=5"
+    },
+    {
+      "number": 6,
+      "name": "HKEX DI",
+      "reference_url": "https://www2.hkexnews.hk/Shareholding-Disclosures/Disclosure-of-Interests?sc_lang=en",
+      "coverage": "permission_required",
+      "reason": "港交所网站条款限制程序化访问。待确认获准的 DI 数据接口或授权导出。",
+      "terms_url": "https://www.hkex.com.hk/Global/Exchange/Terms-of-Use?sc_lang=en"
+    },
+    {
+      "number": 7,
+      "name": "Serenity",
+      "reference_url": "https://x.com/aleabitoreddit",
+      "coverage": "official_api_required",
+      "reason": "此项是 X 账号，待配置获准的官方接口；现保留原账号链接。",
+      "terms_url": "https://x.com/en/tos"
+    },
+    {
+      "number": 8,
+      "name": "パウロ（Paul）",
+      "reference_url": "https://x.com/paurooteri",
+      "coverage": "official_api_required",
+      "reason": "此项是 X 账号，待配置获准的官方接口；现保留原账号链接。",
+      "terms_url": "https://x.com/en/tos"
+    },
+    {
+      "number": 9,
+      "name": "FUNDA",
+      "reference_url": "https://funda.ai/",
+      "coverage": "permission_required",
+      "reason": "FUNDA 条款要求系统化采集取得书面许可。",
+      "terms_url": "https://funda.ai/terms"
+    },
+    {
+      "number": 10,
+      "name": "SemiWiki",
+      "reference_url": "https://semiwiki.com/",
+      "coverage": "permission_required",
+      "reason": "SemiWiki 有公开 RSS，发布方对内容使用有单独限制，暂未入库。",
+      "terms_url": "https://semiwiki.com/semiwiki-legal-and-sponsor-disclosure/"
+    },
+    {
+      "number": 11,
+      "name": "All-In Podcast",
+      "reference_url": "https://allin.com/",
+      "coverage": "publisher_episode_links",
+      "records": 8,
+      "records_url": "/api/v1/crawler/alerts?source=allin_episodes",
+      "entry_url": "https://allin.com/episodes",
+      "scope_note": "官网节目目录的标题、日期和官方播放链接。"
+    },
+    {
+      "number": 12,
+      "name": "Bloomberg",
+      "reference_url": "https://www.bloomberg.com/",
+      "coverage": "publisher_episode_links",
+      "records": 109,
+      "records_url": "/api/v1/crawler/alerts?source=bloomberg_podcasts",
+      "channels": [
+        {
+          "source": "bloomberg_odd_lots",
+          "records": 99,
+          "records_url": "/api/v1/crawler/alerts?source=bloomberg_odd_lots"
+        },
+        {
+          "source": "bloomberg_surveillance",
+          "records": 10,
+          "records_url": "/api/v1/crawler/alerts?source=bloomberg_surveillance"
+        }
+      ],
+      "entry_url": "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/8a94442e-5a74-4fa2-8b8d-ae27003a8d6b/982f5071-765c-403d-969d-ae27003a8d83/podcast.rss",
+      "scope_note": "Bloomberg 官方节目 Odd Lots 与 Surveillance 的单集索引。"
+    },
+    {
+      "number": 13,
+      "name": "Goldman Sachs",
+      "reference_url": "https://www.goldmansachs.com/",
+      "coverage": "sec_metadata",
+      "ticker": "GS",
+      "records": 27,
+      "entry_url": "https://data.sec.gov/submissions/CIK0000886982.json",
+      "filer_role": "issuer",
+      "records_url": "/api/v1/crawler/filings?source_number=13"
+    },
+    {
+      "number": 14,
+      "name": "Robert Friedland",
+      "reference_url": "https://www.ivanhoemines.com/events/robert-friedland-at-the-white-house-with-president-donald-trump/",
+      "coverage": "sec_person_metadata",
+      "ticker": null,
+      "records": 25,
+      "entry_url": "https://data.sec.gov/submissions/CIK0000938198.json",
+      "filer_role": "person",
+      "records_url": "/api/v1/crawler/filings?source_number=14",
+      "filer_name": "FRIEDLAND ROBERT M",
+      "scope_note": "本人权益申报；不含原目录中的白宫活动视频。"
+    },
+    {
+      "number": 15,
+      "name": "Damnang",
+      "reference_url": "https://www.damnang.com/",
+      "coverage": "permission_required",
+      "reason": "此刊由 Substack 托管，平台条款限制自动抓取，保留发布方入口。",
+      "terms_url": "https://substack.com/tos"
+    },
+    {
+      "number": 16,
+      "name": "ZeroHedge",
+      "reference_url": "https://www.zerohedge.com/",
+      "coverage": "publisher_article_links",
+      "records": 32,
+      "records_url": "/api/v1/crawler/alerts?source=zerohedge_rss",
+      "entry_url": "https://cms.zerohedge.com/fullrss2.xml",
+      "scope_note": "公开 RSS 文章索引，仅含标题、订阅时间戳及链接。来源为 ZeroHedge，原始材料或发言另行核对。"
+    },
+    {
+      "number": 17,
+      "name": "Jukan",
+      "reference_url": "https://x.com/jukan05",
+      "coverage": "official_api_required",
+      "reason": "此项是 X 账号，待配置获准的官方接口；现保留原账号链接。",
+      "terms_url": "https://x.com/en/tos"
+    },
+    {
+      "number": 18,
+      "name": "Edward Conard／Macro Roundup",
+      "reference_url": "https://www.edwardconard.com/macro-roundup/",
+      "coverage": "publisher_article_links",
+      "records": 6,
+      "records_url": "/api/v1/crawler/alerts?source=macro_roundup",
+      "entry_url": "https://www.edwardconard.com/feed/macro-roundup-daily/",
+      "scope_note": "官方每日订阅列出的文章短标题、期次日期与目录链接。"
+    },
+    {
+      "number": 19,
+      "name": "Omer Cheema",
+      "reference_url": "https://cheemaomer.substack.com/",
+      "coverage": "permission_required",
+      "reason": "此刊由 Substack 托管，平台条款限制自动抓取，保留发布方入口。",
+      "terms_url": "https://substack.com/tos"
+    },
+    {
+      "number": 20,
+      "name": "Diligent Plane",
+      "reference_url": "https://x.com/DiligentPlane",
+      "coverage": "official_api_required",
+      "reason": "此项是 X 账号，待配置获准的官方接口；现保留原账号链接。",
+      "terms_url": "https://x.com/en/tos"
+    },
+    {
+      "number": 21,
+      "name": "Morgan Stanley",
+      "reference_url": "https://www.morganstanley.com/",
+      "coverage": "sec_metadata",
+      "ticker": "MS",
+      "records": 29,
+      "entry_url": "https://data.sec.gov/submissions/CIK0000895421.json",
+      "filer_role": "issuer",
+      "records_url": "/api/v1/crawler/filings?source_number=21"
+    },
+    {
+      "number": 22,
+      "name": "a16z",
+      "reference_url": "https://a16z.com/",
+      "coverage": "publisher_episode_links",
+      "records": 100,
+      "records_url": "/api/v1/crawler/alerts?source=a16z_show",
+      "entry_url": "https://feeds.simplecast.com/JGE3yC0V",
+      "scope_note": "发布方公开播客订阅的节目标题、日期和单集链接。范围为该节目。"
+    },
+    {
+      "number": 23,
+      "name": "Jim Bianco／Bianco Research",
+      "reference_url": "https://www.biancoresearch.com/",
+      "coverage": "permission_required",
+      "reason": "Bianco 研究入口需要登录。公开 Rational Dissent 订阅的托管规则跳转到网页，待发布方提供适用的订阅入口。",
+      "terms_url": "https://www.biancoresearch.com/search-results/",
+      "entry_url": "https://podcasts.apple.com/ca/podcast/rational-dissent/id6794454429"
+    },
+    {
+      "number": 24,
+      "name": "Peter Berezin",
+      "reference_url": "https://www.bcaresearch.com/",
+      "coverage": "permission_required",
+      "reason": "已核对 Peter Berezin 的 BCA 作者页。BCA 研究材料需取得书面许可。",
+      "terms_url": "https://www.bcaresearch.com/marketing/disclaimer-0",
+      "entry_url": "https://www.bcaresearch.com/strategists/peter-berezin"
+    },
+    {
+      "number": 25,
+      "name": "Barclays",
+      "reference_url": "https://home.barclays/",
+      "coverage": "sec_metadata",
+      "ticker": "BCS",
+      "records": 31,
+      "entry_url": "https://data.sec.gov/submissions/CIK0000312069.json",
+      "filer_role": "issuer",
+      "records_url": "/api/v1/crawler/filings?source_number=25"
+    },
+    {
+      "number": 26,
+      "name": "DoubleLine Capital",
+      "reference_url": "https://doubleline.com/",
+      "coverage": "sec_institution_metadata",
+      "ticker": null,
+      "records": 6,
+      "entry_url": "https://data.sec.gov/submissions/CIK0001539747.json",
+      "filer_role": "institution",
+      "records_url": "/api/v1/crawler/filings?source_number=26",
+      "filer_name": "DoubleLine Capital LP",
+      "scope_note": "DoubleLine Capital LP 的公开监管申请及修订。"
+    },
+    {
+      "number": 27,
+      "name": "Gavin Baker",
+      "reference_url": "https://atreidesmgmt.com/team/gavin-baker/",
+      "coverage": "sec_institution_metadata",
+      "ticker": null,
+      "records": 25,
+      "entry_url": "https://data.sec.gov/submissions/CIK0001777813.json",
+      "filer_role": "institution",
+      "records_url": "/api/v1/crawler/filings?source_number=27",
+      "filer_name": "Atreides Management, LP",
+      "scope_note": "Gavin Baker 所在机构 Atreides 的申报；不代表本人发言或个人持仓。",
+      "sample_holdings": {
+        "accession": "0001777813-26-000013",
+        "period": "2026-09-30",
+        "row_count": 46,
+        "source_url": "https://www.sec.gov/Archives/edgar/data/1777813/000177781326000013/ATREIDES13F09302026v2.xml",
+        "filing_url": "https://www.sec.gov/Archives/edgar/data/1777813/000177781326000013/0001777813-26-000013-index.htm"
+      },
+      "holdings_url": "/api/v1/crawler/holdings?source_number=27"
+    },
+    {
+      "number": 28,
+      "name": "IMF",
+      "reference_url": "https://www.imf.org/en/Home",
+      "coverage": "official_statistics",
+      "records": 32,
+      "entry_url": "https://www.imf.org/external/datamapper/datasets/WEO",
+      "records_url": "/api/v1/crawler/macro-series"
+    },
+    {
+      "number": 29,
+      "name": "Jeff Pu",
+      "reference_url": null,
+      "coverage": "candidate_needs_confirmation",
+      "reason": "已找到海通国际署名 Jeff Pu, CFA 的公开研报入口。与 INVESTAT 标签的对应关系仍待核对，研报存储和分发须获许可。",
+      "entry_url": "https://equities.htisec.com/app/public-research/report-view-direct?_S=U2U4dV0urU6cTVWKdRa&language=en",
+      "review_links": [
+        {
+          "label": "海通国际 · Jeff Pu 署名报告",
+          "url": "https://equities.htisec.com/app/public-research/report-view-direct?_S=U2U4dV0urU6cTVWKdRa&language=en"
+        },
+        {
+          "label": "海通国际 · 资料使用条件",
+          "url": "https://www.htisec.com/zh-cn/disclaimers"
+        }
+      ]
+    },
+    {
+      "number": 30,
+      "name": "Fireside Alpha",
+      "reference_url": "https://firesidealpha.substack.com/",
+      "coverage": "permission_required",
+      "reason": "此刊由 Substack 托管，平台条款限制自动抓取，保留发布方入口。",
+      "terms_url": "https://substack.com/tos"
+    },
+    {
+      "number": 31,
+      "name": "Michael Burry／Cassandra Unchained",
+      "reference_url": "https://michaeljburry.substack.com/",
+      "coverage": "sec_institution_archive",
+      "ticker": null,
+      "records": 33,
+      "entry_url": "https://data.sec.gov/submissions/CIK0001649339.json",
+      "filer_role": "institution",
+      "records_url": "/api/v1/crawler/filings?source_number=31",
+      "filer_name": "Scion Asset Management, LLC",
+      "scope_note": "Scion 的历史 13F 申报索引。伯里曾代表机构签署，个人持仓与通讯文章不在此范围。",
+      "sample_holdings": {
+        "accession": "0001649339-25-000007",
+        "period": "2025-09-30",
+        "row_count": 8,
+        "source_url": "https://www.sec.gov/Archives/edgar/data/1649339/000164933925000007/infotable.xml",
+        "filing_url": "https://www.sec.gov/Archives/edgar/data/1649339/000164933925000007/0001649339-25-000007-index.htm"
+      },
+      "holdings_url": "/api/v1/crawler/holdings?source_number=31"
+    },
+    {
+      "number": 32,
+      "name": "SemiAnalysis",
+      "reference_url": "https://semianalysis.com/",
+      "coverage": "permission_required",
+      "reason": "SemiAnalysis 条款限制系统化或自动采集；保留发布方入口。",
+      "terms_url": "https://semianalysis.com/terms-and-conditions/"
+    },
+    {
+      "number": 33,
+      "name": "BlackRock",
+      "reference_url": "https://www.blackrock.com/",
+      "coverage": "sec_metadata",
+      "ticker": "BLK",
+      "records": 27,
+      "entry_url": "https://data.sec.gov/submissions/CIK0002012383.json",
+      "filer_role": "issuer",
+      "records_url": "/api/v1/crawler/filings?source_number=33"
+    },
+    {
+      "number": 34,
+      "name": "Deutsche Bank",
+      "reference_url": "https://www.db.com/",
+      "coverage": "sec_metadata",
+      "ticker": "DB",
+      "records": 24,
+      "entry_url": "https://data.sec.gov/submissions/CIK0001159508.json",
+      "filer_role": "issuer",
+      "records_url": "/api/v1/crawler/filings?source_number=34"
+    },
+    {
+      "number": 35,
+      "name": "Citadel Securities",
+      "reference_url": "https://www.citadelsecurities.com/",
+      "coverage": "sec_institution_metadata",
+      "ticker": null,
+      "records": 24,
+      "entry_url": "https://data.sec.gov/submissions/CIK0001146184.json",
+      "filer_role": "institution",
+      "records_url": "/api/v1/crawler/filings?source_number=35",
+      "filer_name": "CITADEL SECURITIES LLC",
+      "scope_note": "Citadel Securities LLC 自身的 FOCUS 申报；与 Citadel Advisors 分列。"
+    },
+    {
+      "number": 36,
+      "name": "Michael Howell／Capital Wars",
+      "reference_url": "https://capitalwars.substack.com/",
+      "coverage": "permission_required",
+      "reason": "此刊由 Substack 托管，平台条款限制自动抓取，保留发布方入口。",
+      "terms_url": "https://substack.com/tos"
+    },
+    {
+      "number": 37,
+      "name": "Citi",
+      "reference_url": "https://www.citigroup.com/global",
+      "coverage": "sec_metadata",
+      "ticker": "C",
+      "records": 28,
+      "entry_url": "https://data.sec.gov/submissions/CIK0000831001.json",
+      "filer_role": "issuer",
+      "records_url": "/api/v1/crawler/filings?source_number=37"
+    },
+    {
+      "number": 38,
+      "name": "ASML",
+      "reference_url": "https://www.asml.com/en",
+      "coverage": "sec_metadata",
+      "ticker": "ASML",
+      "records": 27,
+      "entry_url": "https://data.sec.gov/submissions/CIK0000937966.json",
+      "filer_role": "issuer",
+      "records_url": "/api/v1/crawler/filings?source_number=38"
+    },
+    {
+      "number": 39,
+      "name": "Mark Minervini",
+      "reference_url": "https://www.minervini.com/",
+      "coverage": "account_required",
+      "reason": "官网的实时评论和交易资讯属于 Private Access 会员服务。",
+      "terms_url": null
+    },
+    {
+      "number": 40,
+      "name": "桥水",
+      "reference_url": "https://www.bridgewater.com/",
+      "coverage": "sec_institution_metadata",
+      "ticker": null,
+      "records": 25,
+      "entry_url": "https://data.sec.gov/submissions/CIK0001350694.json",
+      "filer_role": "institution",
+      "records_url": "/api/v1/crawler/filings?source_number=40",
+      "filer_name": "Bridgewater Associates, LP",
+      "scope_note": "桥水的 13F 季度披露；不代表完整或实时持仓。",
+      "sample_holdings": {
+        "accession": "0001350694-26-000004",
+        "period": "2026-09-30",
+        "row_count": 974,
+        "source_url": "https://www.sec.gov/Archives/edgar/data/1350694/000135069426000004/infotable.xml",
+        "filing_url": "https://www.sec.gov/Archives/edgar/data/1350694/000135069426000004/0001350694-26-000004-index.htm"
+      },
+      "holdings_url": "/api/v1/crawler/holdings?source_number=40",
+      "historical_holdings": [
+        {
+          "accession": "0001350694-26-000003",
+          "period": "2026-06-30",
+          "row_count": 997,
+          "source_url": "https://www.sec.gov/Archives/edgar/data/1350694/000135069426000003/infotable.xml",
+          "filing_url": "https://www.sec.gov/Archives/edgar/data/1350694/000135069426000003/0001350694-26-000003-index.htm"
+        }
+      ]
+    },
+    {
+      "number": 41,
+      "name": "PIMCO",
+      "reference_url": "https://www.pimco.com/",
+      "coverage": "sec_institution_metadata",
+      "ticker": null,
+      "records": 25,
+      "entry_url": "https://data.sec.gov/submissions/CIK0001163368.json",
+      "filer_role": "institution",
+      "records_url": "/api/v1/crawler/filings?source_number=41",
+      "filer_name": "PACIFIC INVESTMENT MANAGEMENT CO LLC",
+      "scope_note": "PIMCO 自有申报；13F-NT 是通知。"
+    },
+    {
+      "number": 42,
+      "name": "Quinn政经瞭望",
+      "reference_url": null,
+      "coverage": "official_api_required",
+      "reason": "X 官方嵌入接口已核对原帖的作者名与账号 @quinnoutlook。持续采集仍需获准的 X 官方接口。",
+      "terms_url": "https://x.com/en/tos",
+      "entry_url": "https://x.com/quinnoutlook",
+      "review_links": [
+        {
+          "label": "Quinn · X 原始账号",
+          "url": "https://x.com/quinnoutlook"
+        },
+        {
+          "label": "Quinn · 已核对署名的原帖",
+          "url": "https://x.com/quinnoutlook/status/2123598375744688383"
+        }
+      ]
+    },
+    {
+      "number": 43,
+      "name": "Invest with Uncle Scrooge",
+      "reference_url": null,
+      "coverage": "official_api_required",
+      "reason": "X 官方嵌入接口已核对原帖的作者名与账号 @ScrooogeUncle。持续采集仍需获准的 X 官方接口。",
+      "terms_url": "https://x.com/en/tos",
+      "entry_url": "https://x.com/ScrooogeUncle",
+      "review_links": [
+        {
+          "label": "Uncle Scrooge · X 原始账号",
+          "url": "https://x.com/ScrooogeUncle"
+        },
+        {
+          "label": "Uncle Scrooge · 已核对署名的原帖",
+          "url": "https://x.com/ScrooogeUncle/status/2121072330927726936"
+        }
+      ]
+    },
+    {
+      "number": 44,
+      "name": "Boston Consulting Group (BCG)",
+      "reference_url": "https://www.bcg.com/",
+      "coverage": "publisher_episode_links",
+      "records": 98,
+      "records_url": "/api/v1/crawler/alerts?source=bcg_podcast",
+      "entry_url": "https://feeds.captivate.fm/the-so-what-from-bcg/",
+      "scope_note": "BCG 官方播客的节目标题、日期及链接。"
+    },
+    {
+      "number": 45,
+      "name": "Rhodium Group",
+      "reference_url": "https://rhg.com/",
+      "coverage": "publisher_research_links",
+      "records": 27,
+      "records_url": "/api/v1/crawler/alerts?source=rhodium_cim",
+      "entry_url": "https://www.cleaninvestmentmonitor.org/reports",
+      "scope_note": "荣鼎参与发布的清洁投资报告索引。ClimateDeck 数据下载仍需登录。"
+    },
+    {
+      "number": 46,
+      "name": "Bison Insights",
+      "reference_url": "https://www.bisoninsights.info/",
+      "coverage": "permission_required",
+      "reason": "此刊由 Substack 托管，平台条款限制自动抓取，保留发布方入口。",
+      "terms_url": "https://substack.com/tos"
+    },
+    {
+      "number": 47,
+      "name": "BofA",
+      "reference_url": "https://www.bankofamerica.com/",
+      "coverage": "sec_metadata",
+      "ticker": "BAC",
+      "records": 34,
+      "entry_url": "https://data.sec.gov/submissions/CIK0000070858.json",
+      "filer_role": "issuer",
+      "records_url": "/api/v1/crawler/filings?source_number=47"
+    },
+    {
+      "number": 48,
+      "name": "KKR Global Macro & Asset Allocation",
+      "reference_url": "https://www.kkr.com/insights",
+      "coverage": "sec_metadata",
+      "ticker": "KKR",
+      "records": 43,
+      "entry_url": "https://data.sec.gov/submissions/CIK0001404912.json",
+      "filer_role": "issuer",
+      "records_url": "/api/v1/crawler/filings?source_number=48"
+    },
+    {
+      "number": 49,
+      "name": "美国能源信息署（U.S. Energy Information Administration，EIA）",
+      "reference_url": "https://www.eia.gov/",
+      "coverage": "html_body",
+      "records": 30,
+      "records_url": "/api/v1/crawler/institutional-documents?source=eia",
+      "notice_records": 29,
+      "notices_url": "/api/v1/crawler/alerts?source=eia_today"
+    },
+    {
+      "number": 50,
+      "name": "AllianceBernstein",
+      "reference_url": "https://www.alliancebernstein.com/",
+      "coverage": "sec_metadata",
+      "ticker": "AB",
+      "records": 43,
+      "entry_url": "https://data.sec.gov/submissions/CIK0000825313.json",
+      "filer_role": "issuer",
+      "records_url": "/api/v1/crawler/filings?source_number=50"
+    },
+    {
+      "number": 51,
+      "name": "BNY Investment Strategy & Research Group",
+      "reference_url": "https://www.bny.com/corporate/global/en.html",
+      "coverage": "sec_metadata",
+      "ticker": "BNY",
+      "records": 43,
+      "entry_url": "https://data.sec.gov/submissions/CIK0001390777.json",
+      "filer_role": "issuer",
+      "records_url": "/api/v1/crawler/filings?source_number=51"
+    },
+    {
+      "number": 52,
+      "name": "Kuveyt Türk Portfolio",
+      "reference_url": "https://www.kuveytturkportfoy.com.tr/en/",
+      "coverage": "official_notice_links",
+      "records": 78,
+      "records_url": "/api/v1/crawler/alerts?source=kuveyt_portfoy",
+      "entry_url": "https://www.kuveytturkportfoy.com.tr/kurumsal/duyurular/",
+      "scope_note": "基金管理人官网的公告索引。KAP 申报接口仍需开通。"
+    },
+    {
+      "number": 53,
+      "name": "KGI Private Wealth",
+      "reference_url": "https://www.kgi.com/en/about-page/kgis",
+      "coverage": "candidate_needs_confirmation",
+      "reason": "已找到 KGI 香港和新加坡的官方财富管理入口。两地均有此业务，需用 INVESTAT 原始文章标题或页眉地区确认栏目。",
+      "entry_url": "https://www.kgi.com/en/about-page/kgis",
+      "review_links": [
+        {
+          "label": "KGI 香港 · 官网",
+          "url": "https://www.kgi.com.hk/en/why-kgis/hong-kong"
+        },
+        {
+          "label": "KGI 新加坡 · 财富管理官网",
+          "url": "https://www.kgieworld.sg/wm/"
+        }
+      ]
+    },
+    {
+      "number": 54,
+      "name": "Allianz Global Investors",
+      "reference_url": "https://www.allianzgi.com/",
+      "coverage": "sec_institution_metadata",
+      "ticker": null,
+      "records": 25,
+      "entry_url": "https://data.sec.gov/submissions/CIK0001549940.json",
+      "filer_role": "institution",
+      "records_url": "/api/v1/crawler/filings?source_number=54",
+      "filer_name": "Allianz Global Investors GmbH",
+      "scope_note": "Allianz Global Investors GmbH 自有 13F 申报；13F-NT 是通知。"
+    },
+    {
+      "number": 55,
+      "name": "Eastspring Investments",
+      "reference_url": "https://www.eastspring.com/",
+      "coverage": "sec_institution_metadata",
+      "ticker": null,
+      "records": 25,
+      "entry_url": "https://data.sec.gov/submissions/CIK0001512287.json",
+      "filer_role": "institution",
+      "records_url": "/api/v1/crawler/filings?source_number=55",
+      "filer_name": "EASTSPRING INVESTMENTS (SINGAPORE) LTD",
+      "scope_note": "仅 Eastspring 新加坡实体的 13F；13F-NT 是通知。"
+    },
+    {
+      "number": 56,
+      "name": "Cboe",
+      "reference_url": "https://www.cboe.com/",
+      "coverage": "sec_metadata",
+      "ticker": "CBOE",
+      "records": 44,
+      "entry_url": "https://data.sec.gov/submissions/CIK0001374310.json",
+      "filer_role": "issuer",
+      "records_url": "/api/v1/crawler/filings?source_number=56",
+      "website_status": "permission_pending",
+      "website_reason": "Cboe 网站条款限制将网站内容保存到电子检索系统；SEC 申报接口独立。"
+    },
+    {
+      "number": 57,
+      "name": "Meta",
+      "reference_url": "https://investor.atmeta.com/",
+      "coverage": "sec_metadata",
+      "ticker": "META",
+      "records": 37,
+      "entry_url": "https://data.sec.gov/submissions/CIK0001326801.json",
+      "filer_role": "issuer",
+      "records_url": "/api/v1/crawler/filings?source_number=57"
+    },
+    {
+      "number": 58,
+      "name": "台积电",
+      "reference_url": "https://www.tsmc.com/english",
+      "coverage": "sec_metadata",
+      "ticker": "TSM",
+      "records": 31,
+      "entry_url": "https://data.sec.gov/submissions/CIK0001046179.json",
+      "filer_role": "issuer",
+      "records_url": "/api/v1/crawler/filings?source_number=58"
+    },
+    {
+      "number": 59,
+      "name": "野村",
+      "reference_url": "https://www.nomura.com/",
+      "coverage": "sec_metadata",
+      "ticker": "NMR",
+      "records": 27,
+      "entry_url": "https://data.sec.gov/submissions/CIK0001163653.json",
+      "filer_role": "issuer",
+      "records_url": "/api/v1/crawler/filings?source_number=59"
+    },
+    {
+      "number": 60,
+      "name": "Macro Voices",
+      "reference_url": "https://www.macrovoices.com/",
+      "coverage": "publisher_episode_links",
+      "records": 100,
+      "records_url": "/api/v1/crawler/alerts?source=macrovoices"
+    },
+    {
+      "number": 61,
+      "name": "国泰海通证券",
+      "reference_url": "https://www.gtht.com/",
+      "coverage": "issuer_disclosure_links",
+      "records": 30,
+      "records_url": "/api/v1/crawler/alerts?source=guotai_haitong",
+      "entry_url": "https://www.cninfo.com.cn/new/disclosure/stock?orgId=qsgn0000116&stockCode=601211",
+      "ticker": "601211",
+      "scope_note": "公开公告列表，保留标题、公告日期和原始入口。"
+    },
+    {
+      "number": 62,
+      "name": "Gartner",
+      "reference_url": "https://www.gartner.com/en",
+      "coverage": "official_notice_links",
+      "records": 6,
+      "records_url": "/api/v1/crawler/alerts?source=gartner_newsroom",
+      "entry_url": "https://www.gartner.com/en/newsroom",
+      "scope_note": "Gartner 新闻室公开公告和新闻稿索引。付费研究和图表另有许可。"
+    },
+    {
+      "number": 63,
+      "name": "财报tracker",
+      "reference_url": null,
+      "coverage": "source_url_missing",
+      "reason": "公开搜索未找到能对应「财报tracker」标签的原作者。需要 INVESTAT 中一篇带标题和署名的文章，或原始账号主页。"
+    },
+    {
+      "number": 64,
+      "name": "SpaceX",
+      "reference_url": "https://www.spacex.com/",
+      "coverage": "sec_metadata",
+      "ticker": "SPCX",
+      "records": 17,
+      "entry_url": "https://data.sec.gov/submissions/CIK0001181412.json",
+      "filer_role": "issuer",
+      "records_url": "/api/v1/crawler/filings?source_number=64"
+    },
+    {
+      "number": 65,
+      "name": "Citadel / Ken Griffin",
+      "reference_url": "https://www.citadel.com/",
+      "coverage": "sec_institution_metadata",
+      "ticker": null,
+      "records": 25,
+      "entry_url": "https://data.sec.gov/submissions/CIK0001423053.json",
+      "filer_role": "institution",
+      "records_url": "/api/v1/crawler/filings?source_number=65",
+      "filer_name": "CITADEL ADVISORS LLC",
+      "scope_note": "Citadel Advisors 机构申报；不代表 Ken Griffin 个人持仓或发言。",
+      "sample_holdings": {
+        "accession": "0001104659-26-128228",
+        "period": "2026-09-30",
+        "row_count": 16527,
+        "source_url": "https://www.sec.gov/Archives/edgar/data/1423053/000110465926128228/infotable.xml",
+        "filing_url": "https://www.sec.gov/Archives/edgar/data/1423053/000110465926128228/0001104659-26-128228-index.htm"
+      },
+      "holdings_url": "/api/v1/crawler/holdings?source_number=65"
+    },
+    {
+      "number": 66,
+      "name": "NVIDIA / Jensen Huang (GTC Berlin)",
+      "reference_url": "https://www.nvidia.com/en-us/",
+      "coverage": "sec_metadata",
+      "ticker": "NVDA",
+      "records": 44,
+      "entry_url": "https://data.sec.gov/submissions/CIK0001045810.json",
+      "filer_role": "issuer",
+      "records_url": "/api/v1/crawler/filings?source_number=66"
+    },
+    {
+      "number": 67,
+      "name": "Tesla",
+      "reference_url": "https://www.tesla.com/",
+      "coverage": "sec_metadata",
+      "ticker": "TSLA",
+      "records": 43,
+      "entry_url": "https://data.sec.gov/submissions/CIK0001318605.json",
+      "filer_role": "issuer",
+      "records_url": "/api/v1/crawler/filings?source_number=67"
+    },
+    {
+      "number": 68,
+      "name": "IBM",
+      "reference_url": "https://www.ibm.com/us-en",
+      "coverage": "sec_metadata",
+      "ticker": "IBM",
+      "records": 44,
+      "entry_url": "https://data.sec.gov/submissions/CIK0000051143.json",
+      "filer_role": "issuer",
+      "records_url": "/api/v1/crawler/filings?source_number=68"
+    },
+    {
+      "number": 69,
+      "name": "Lam Research",
+      "reference_url": "https://www.lamresearch.com/",
+      "coverage": "sec_metadata",
+      "ticker": "LRCX",
+      "records": 43,
+      "entry_url": "https://data.sec.gov/submissions/CIK0000707549.json",
+      "filer_role": "issuer",
+      "records_url": "/api/v1/crawler/filings?source_number=69"
+    },
+    {
+      "number": 70,
+      "name": "Chamath Palihapitiya",
+      "reference_url": "https://www.socialcapital.com/about",
+      "coverage": "sec_person_metadata",
+      "ticker": null,
+      "records": 25,
+      "entry_url": "https://data.sec.gov/submissions/CIK0001715450.json",
+      "filer_role": "person",
+      "records_url": "/api/v1/crawler/filings?source_number=70",
+      "filer_name": "Palihapitiya Chamath",
+      "scope_note": "Chamath 本人权益申报；不含 Social Capital 全部持仓或个人发言。"
+    },
+    {
+      "number": 71,
+      "name": "Florian",
+      "reference_url": null,
+      "coverage": "source_url_missing",
+      "reason": "公开结果中有多位金融领域作者名为 Florian。需要 INVESTAT 文章里的完整姓名、机构或原发账号。"
+    },
+    {
+      "number": 72,
+      "name": "Wall St Engine",
+      "reference_url": "https://x.com/wallstengine",
+      "coverage": "official_api_required",
+      "reason": "此项是 X 账号，待配置获准的官方接口；现保留原账号链接。",
+      "terms_url": "https://x.com/en/tos"
+    },
+    {
+      "number": 73,
+      "name": "天风证券",
+      "reference_url": "https://www.tfzq.com/",
+      "coverage": "issuer_disclosure_links",
+      "records": 25,
+      "records_url": "/api/v1/crawler/alerts?source=tianfeng_securities",
+      "entry_url": "https://www.sse.com.cn/assortment/stock/list/info/announcement/index.shtml?productId=601162",
+      "ticker": "601162",
+      "scope_note": "公开公告列表，保留标题、公告日期和原始入口。"
+    },
+    {
+      "number": 74,
+      "name": "Bernstein",
+      "reference_url": "https://www.bernsteinresearch.com/",
+      "coverage": "permission_required",
+      "reason": "Bernstein 官网条款限制未经许可的自动抓取。研究数据接入需获准。",
+      "terms_url": "https://www.bernsteinresearch.com/brweb/Public/DisplayContent.aspx?c=Terms_Of_Use&f=1"
+    },
+    {
+      "number": 75,
+      "name": "Seeking Alpha",
+      "reference_url": "https://seekingalpha.com/",
+      "coverage": "permission_required",
+      "reason": "Seeking Alpha 对自动下载和索引有限制，暂未接入。",
+      "terms_url": "https://about.seekingalpha.com/terms"
+    },
+    {
+      "number": 76,
+      "name": "TS Lombard",
+      "reference_url": "https://www.tslombard.com/",
+      "coverage": "client_access_required",
+      "reason": "原 TS Lombard 官网已转到 GlobalData，研究产品由其提供。",
+      "terms_url": null,
+      "entry_url": "https://www.globaldata.com/tslombard/"
+    },
+    {
+      "number": 77,
+      "name": "国信证券",
+      "reference_url": "https://www.guosen.com.cn/",
+      "coverage": "issuer_disclosure_links",
+      "records": 30,
+      "records_url": "/api/v1/crawler/alerts?source=guosen_securities",
+      "entry_url": "https://www.cninfo.com.cn/new/disclosure/stock?orgId=9900004734&stockCode=002736",
+      "ticker": "002736",
+      "scope_note": "公开公告列表，保留标题、公告日期和原始入口。"
+    },
+    {
+      "number": 78,
+      "name": "McKinsey",
+      "reference_url": "https://www.mckinsey.com/",
+      "coverage": "publisher_episode_links",
+      "records": 100,
+      "records_url": "/api/v1/crawler/alerts?source=mckinsey_podcast",
+      "entry_url": "https://www.omnycontent.com/d/playlist/708664bd-6843-4623-8066-aede00ce0c8a/3f6f52af-fba1-496d-b11b-af040139456a/bfe0b44a-082f-495a-952a-af0401394590/podcast.rss",
+      "scope_note": "麦肯锡授权公开分发的播客节目索引。官网研报采集仍需许可。"
+    },
+    {
+      "number": 79,
+      "name": "Fraunhofer IPT",
+      "reference_url": "https://www.ipt.fraunhofer.de/en.html",
+      "coverage": "official_notice_links",
+      "records": 4,
+      "records_url": "/api/v1/crawler/alerts?source=fraunhofer_ipt"
+    },
+    {
+      "number": 80,
+      "name": "PXS Research",
+      "reference_url": "https://pxsresearch.com/",
+      "coverage": "publisher_research_links",
+      "records": 7,
+      "records_url": "/api/v1/crawler/alerts?source=pxs_research",
+      "scope_note": "首页最近更新，保留标题、页面日期和链接。"
+    },
+    {
+      "number": 81,
+      "name": "数据要素社",
+      "reference_url": null,
+      "coverage": "publisher_article_links",
+      "records": 18,
+      "records_url": "/api/v1/crawler/alerts?source=sohu_data_elements",
+      "entry_url": "https://mp.sohu.com/profile?xpt=NzEwOTVhYjQtNmU1Mi00MjMzLTg1YzMtZjhlYzE0ZTgyZDQy",
+      "scope_note": "署名为数据要素社的搜狐号文章索引，保留平台发布日期与链接。"
+    },
+    {
+      "number": 82,
+      "name": "CME Group",
+      "reference_url": "https://www.cmegroup.com/",
+      "coverage": "sec_metadata",
+      "ticker": "CME",
+      "records": 45,
+      "entry_url": "https://data.sec.gov/submissions/CIK0001156375.json",
+      "filer_role": "issuer",
+      "records_url": "/api/v1/crawler/filings?source_number=82",
+      "website_status": "access_denied",
+      "website_reason": "CME 投资者关系订阅入口的访问检查返回 403；SEC 申报接口独立。"
+    },
+    {
+      "number": 83,
+      "name": "Elon Musk",
+      "reference_url": "https://www.tesla.com/elon-musk",
+      "coverage": "sec_person_metadata",
+      "ticker": null,
+      "records": 25,
+      "entry_url": "https://data.sec.gov/submissions/CIK0001494730.json",
+      "filer_role": "person",
+      "records_url": "/api/v1/crawler/filings?source_number=83",
+      "filer_name": "Musk Elon",
+      "scope_note": "本人权益申报；不含访谈、社媒或个人投资组合。"
+    },
+    {
+      "number": 84,
+      "name": "Meta / Patrick Collison访谈",
+      "reference_url": null,
+      "coverage": "publisher_interview_links",
+      "records": 1,
+      "records_url": "/api/v1/crawler/alerts?source=meta_collison_interview",
+      "entry_url": "https://about.fb.com/news/2019/11/a-conversation-with-mark-zuckerberg-patrick-collison-and-tyler-cowen/",
+      "scope_note": "只收录 2019 年 11 月 25 日 Meta 发布的三人对谈。INVESTAT 原表未填原始链接，采集范围以此场为准。",
+      "transcript_url": "https://about.fb.com/wp-content/uploads/2019/11/Progress-Challenge-Transcript.pdf"
+    }
+  ]
+}

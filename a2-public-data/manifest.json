@@ -1,0 +1,53 @@
+{
+  "kind": "a2_offline_data_snapshot",
+  "snapshot_at_utc": "2026-11-22T13:59:59.932298+00:00",
+  "catalog_count": 84,
+  "catalog_with_data": 58,
+  "files": {
+    "announcements.jsonl": {
+      "records": 1074,
+      "bytes": 626538,
+      "sha256": "0304caccc4a6b256053d8bc15f22c980680814c620ce77387cb818fd0faf5866"
+    },
+    "public_records.jsonl": {
+      "records": 249,
+      "bytes": 193724,
+      "sha256": "3eeefacc798c480d98a26146f1de0f7afb9577360c76d65a7a13a6c00e9e4406"
+    },
+    "institutional_documents.jsonl": {
+      "records": 54,
+      "bytes": 232034,
+      "sha256": "b79b6afdf15d653e1697f2f6685369648ba1cd527eb6f996918efd48cc0ce7ba"
+    },
+    "sec_filings.jsonl": {
+      "records": 1119,
+      "bytes": 738869,
+      "sha256": "b1eca88fdb34dea3865e69d17ddbc4ec14e9362eb966e538924f2a9298a6e3c9"
+    },
+    "sec_13f_reports.jsonl": {
+      "records": 5,
+      "bytes": 3598,
+      "sha256": "369ab911db8da46764fa8836f667178ee365b1cdb80a966b9517438013f31b51"
+    },
+    "sec_13f_holdings.jsonl": {
+      "records": 18552,
+      "bytes": 6315947,
+      "sha256": "496806e9e4e2b01f8e2bca36fa8e20210038a351935b666318f9b5af1bceb028"
+    },
+    "imf_series.jsonl": {
+      "records": 32,
+      "bytes": 30042,
+      "sha256": "e57a17e37bef73ebeaaf424ca1d3ef0e5cc2eb19df93fd100eb58b5e2f10b7d9"
+    },
+    "coverage_84.json": {
+      "records": null,
+      "bytes": 16747,
+      "sha256": "7c45ac7a13619c640b7149e0de33afa337bd8d879611308fb1a9655ef93b80c3"
+    },
+    "README.md": {
+      "records": null,
+      "bytes": 3386,
+      "sha256": "b4c476a7af4d4c4492a6d45e102fcf052da6c5f5963e7fe2196548a146ca5c11"
+    }
+  }
+}
