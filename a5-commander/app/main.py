@@ -24,6 +24,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
@@ -615,6 +616,65 @@ def bus_send(req: BusSendRequest):
 
 
 # ---------------------------------------------------------------- 記憶
+
+@app.get("/api/v1/winter/review")
+def winter_review(limit: int = 6):
+    """旁路審查 Winter 的輸出：拉它的消息，清洗一遍，回傳「原文 vs 審查後」。
+
+    不改對方任何代碼，也不寫它的資料庫——只讀 HTTP，把差異擺出來。
+    對方沒開（8766 連不上）就老實說連不上，不假裝有結果。
+    """
+    base = settings.winter_api_url.rstrip("/")
+    try:
+        with httpx.Client(timeout=4, trust_env=False) as client:
+            convs = client.get(base + "/api/v1/conversations").json()
+            if not isinstance(convs, list):
+                raise ValueError("會話列表格式不符")
+            convs = convs[:3]
+            out = []
+            for c in convs:
+                cid = c.get("id")
+                if not cid:
+                    continue
+                msgs = client.get(base + "/api/v1/conversations/%s/messages" % cid).json()
+                rows = []
+                for m in (msgs if isinstance(msgs, list) else []):
+                    raw = m.get("content") or ""
+                    if not raw.strip():
+                        continue
+                    verdict = Compliance().apply(raw, check_position=True)
+                    rows.append({
+                        "id": m.get("id"),
+                        "agent": m.get("agent") or "",
+                        "created_at": m.get("created_at") or "",
+                        "original": raw,
+                        "reviewed": verdict["text"],
+                        "changed": verdict["flagged"],
+                        "blocked": verdict["blocked"],
+                        "broken": verdict["broken"],
+                    })
+                out.append({"id": cid, "title": c.get("title") or "（無標題）",
+                            "updated_at": c.get("updated_at") or "",
+                            "messages": rows[-limit:]})
+    except Exception as exc:
+        return {"ok": False, "winter": base,
+                "error": "%s: %s" % (type(exc).__name__, str(exc)[:120]),
+                "hint": "先啟動 Winter（winter.cmd，8766），或在 .env 改 PQ_WINTER_API_URL"}
+
+    changed = sum(1 for c in out for m in c["messages"] if m["changed"])
+    total = sum(len(c["messages"]) for c in out)
+    return {
+        "ok": True,
+        "winter": base,
+        "conversations": out,
+        "summary": {
+            "messages": total,
+            "changed": changed,
+            "blocked": sum(len(m["blocked"]) for c in out for m in c["messages"]),
+            "broken": sum(len(m["broken"]) for c in out for m in c["messages"]),
+        },
+    }
+
 
 @app.post("/api/v1/guard")
 def guard_text(req: GuardRequest):
