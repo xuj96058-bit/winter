@@ -324,15 +324,52 @@ def _a5(path, payload=None):
         return None, f"{type(exc).__name__}: {str(exc)[:120]}"
 
 
+def _round_html(r):
+    """一輪發言：左邊編號，右邊帶色條的卡片。A1 藍、A2 紫。"""
+    who = "A1 新聞面" if r.get("who") == "a1" else "A2 政策面"
+    accent, bg = ("#2563eb", "rgba(37,99,235,.045)") if r.get("who") == "a1" \
+        else ("#7c3aed", "rgba(124,58,237,.045)")
+    return f"""<div style="display:grid;grid-template-columns:40px 1fr;gap:12px;align-items:start">
+  <div style="font:600 10.5px/1.6 ui-monospace,Menlo,monospace;color:#b0b8c4;
+              text-align:right;padding-top:15px;letter-spacing:.06em">{r.get("no") or ""}</div>
+  <div style="border-left:2px solid {accent};background:{bg};
+              border-radius:0 10px 10px 0;padding:12px 15px">
+    <div style="font:500 10px/1.4 ui-monospace,Menlo,monospace;color:{accent};
+                letter-spacing:.07em;margin-bottom:7px">{who}　·　{r.get("label") or ""}</div>
+    <div style="font-size:13.5px;line-height:1.85;color:#334155">{r.get("text") or ""}</div>
+  </div>
+</div>"""
+
+
+def _conflict_html(c, idx):
+    rounds = "".join(_round_html(r) for r in (c.get("rounds") or []))
+    return f"""<div style="border:1px solid #e4e8ef;border-radius:18px;background:#fff;
+                    padding:24px 26px 22px;margin:4px 0 2px;
+                    box-shadow:0 1px 2px rgba(16,24,40,.04),0 18px 40px -34px rgba(16,24,40,.3)">
+  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px">
+    <span style="font:600 10.5px/1 ui-monospace,Menlo,monospace;color:#b0b8c4;letter-spacing:.1em">{idx:02d}</span>
+    <span style="font-size:17.5px;font-weight:600;color:#0e131b;letter-spacing:-.01em">{c.get("topic") or ""}</span>
+    <span style="font-size:10px;padding:3px 9px;border-radius:6px;background:#fdf8ef;
+                 color:#8a6420;border:1px solid #eedfc4">方向相反</span>
+  </div>
+  {rounds}
+  <div style="margin-top:18px;padding:14px 16px;border-radius:11px;background:#fdfaf3;
+              border-left:2px solid #d9b978">
+    <div style="font:600 10px/1.4 ui-monospace,Menlo,monospace;color:#8a6420;
+                letter-spacing:.08em;margin-bottom:5px">系統裁決</div>
+    <div style="font-size:12.5px;line-height:1.8;color:#4a3f28">{c.get("resolution") or "—"}</div>
+    <div style="font:600 10px/1.4 ui-monospace,Menlo,monospace;color:#8a6420;
+                letter-spacing:.08em;margin:12px 0 5px">作廢條件</div>
+    <div style="font-size:12.5px;line-height:1.8;color:#4a3f28">{c.get("breaks_if") or "—"}</div>
+  </div>
+</div>"""
+
+
 def show_conflicts():
     """分歧裁決：兩邊各自立論、互相回應，最後由使用者拍板。"""
-    st.caption("A5 從新聞面與政策面裡挑出方向相反的主題，讓兩邊各自立論、再互相回應。"
-               "四輪看完，你來裁 —— 你的立場會記住，下次同主題先說給你聽。")
-
     data, err = _a5("/api/v1/conflicts")
     if not data:
-        st.error("讀不到分歧數據。")
-        st.caption("兩種可能：A5 從沒生成過晨報（快照文件不存在），或者 A5 服務沒開。")
+        st.error("讀不到分歧數據 —— A5 從沒生成過晨報（快照不存在），或者服務沒開。")
         st.code(f"快照：{A5_CONFLICTS_FILE}\n接口：{A5_BASE}/api/v1/conflicts"
                 + (f"\n\n{err}" if err else ""), language="text")
         return
@@ -342,46 +379,60 @@ def show_conflicts():
         st.info("這次沒有檢測到方向相反的分歧 —— 新聞面與政策面看法一致。")
         return
 
-    st.caption(f"主線：{data.get('headline') or '—'}　·　置信度 {data.get('confidence')}")
+    # 頁首
+    conf_score = data.get("confidence")
+    st.markdown(
+        f"""<div style="margin:2px 0 22px">
+  <div style="font:500 10px/1.4 ui-monospace,Menlo,monospace;color:#b0b8c4;
+              letter-spacing:.16em;text-transform:uppercase;margin-bottom:8px">
+    A5 · Conflict Adjudication</div>
+  <div style="font-size:15px;line-height:1.7;color:#334155;max-width:720px">
+    兩邊說法相反時，系統可以做裁決建議，但該拍板的是看這份報告的人。
+    四輪聽完，你逐組表態。</div>
+  <div style="display:flex;gap:18px;margin-top:14px;font:500 11px/1.5 ui-monospace,Menlo,monospace;color:#98a2b1">
+    <span>主線　<b style="color:#334155;font-weight:600">{data.get("headline") or "—"}</b></span>
+    <span>置信度　<b style="color:#334155;font-weight:600">{conf_score if conf_score is not None else "—"}</b></span>
+    <span>分歧　<b style="color:#334155;font-weight:600">{len(conflicts)} 組</b></span>
+  </div>
+</div>""",
+        unsafe_allow_html=True,
+    )
 
     picks = st.session_state.setdefault("winter_stance", {})
     known = data.get("stances") or {}
+    label = {"a1": "A1 新聞面", "a2": "A2 政策面", "neutral": "兩邊都不站"}
 
-    for c in conflicts:
+    for i, c in enumerate(conflicts, 1):
         topic = c["topic"]
-        st.markdown(f"#### {topic}")
-        for r in c.get("rounds") or []:
-            who = "A1 新聞面" if r.get("who") == "a1" else "A2 政策面"
-            with st.container(border=True):
-                st.caption(f"{r.get('no')}　{who}　·　{r.get('label')}")
-                st.write(r.get("text") or "")
-        st.info(f"**系統裁決**　{c.get('resolution') or '—'}\n\n"
-                f"**作廢條件**　{c.get('breaks_if') or '—'}")
+        st.markdown(_conflict_html(c, i), unsafe_allow_html=True)
 
         hist = (known.get(topic) or {}).get("side")
-        label = {"a1": "A1 新聞面", "a2": "A2 政策面", "neutral": "兩邊都不站"}
         if hist and topic not in picks:
             st.caption(f"你上次站了 **{label.get(hist, hist)}**")
+        picked = picks.get(topic)
+        if picked:
+            st.caption(f"✓ 你的裁決：**{label.get(picked, picked)}**（已寫入記憶）")
+
         cols = st.columns([1, 1, 1, 2])
-        for i, (side, text) in enumerate([("a1", "我認同新聞面"), ("a2", "我認同政策面"),
-                                          ("neutral", "兩邊都不站")]):
-            if cols[i].button(text, key=f"st_{topic}_{side}", use_container_width=True):
+        opts = [("a1", "我認同新聞面"), ("a2", "我認同政策面"), ("neutral", "兩邊都不站")]
+        for j, (side, text) in enumerate(opts):
+            if cols[j].button(text, key=f"st_{topic}_{side}", use_container_width=True,
+                              type="primary" if picked == side else "secondary"):
                 _a5("/api/v1/stance", {"topic": topic, "side": side})
                 picks[topic] = side
                 st.rerun()
-        if picks.get(topic):
-            st.success(f"你的裁決：{label.get(picks[topic], picks[topic])}　（已寫入記憶）")
-        st.divider()
+        st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
 
     if len(picks) >= len(conflicts):
-        st.markdown("### 你的裁決書")
+        st.markdown("---")
+        st.markdown("#### 你的裁決書")
         for c in conflicts:
             mine = picks.get(c["topic"])
             sys_side = "a2" if "政策面" in (c.get("resolution") or "") else (
                 "a1" if "新聞面" in (c.get("resolution") or "") else "")
             same = sys_side and mine == sys_side
-            mark = "✓ 與系統一致" if same else "≠ 與系統不同"
-            st.write(f"**{c['topic']}**　你選 {label.get(mine, mine)}　·　{mark}")
+            st.markdown(f"- **{c['topic']}**　你選 {label.get(mine, mine)}　·　"
+                        f"{'✓ 與系統一致' if same else '≠ 與系統不同'}")
         st.caption("立場存在 A5 的語義記憶裡，會隨時間衰減，也可以刪除。"
                    "它影響的是敘述角度，不影響事實判斷。")
 
