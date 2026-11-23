@@ -25,9 +25,18 @@ a5-commander/start.cmd        # 雙擊，自動建 venv、裝依賴、開瀏覽�
 
 跑起來之後看左欄的「智能體基建」頁——那頁是回答「多代理系統有沒有底座」那五個問題。
 
-## 你可以怎麼取用（三種，成本從低到高）
+## 你可以怎麼取用（四種，成本從低到高）
 
-### 1. 只拿合規層（30 分鐘，推薦先做）
+### 1. 只調 API（5 分鐘，最輕，推薦先做）
+
+```
+POST http://127.0.0.1:8130/api/v1/guard
+```
+
+寫入訊息前 POST 一次，拿回清洗後的文本。不用合併代碼、不改你的結構，
+失敗就跳過（範例附降級處理）。完整格式與 Python 範例見 `docs/GUARD-API.md`。
+
+### 2. 拿合規層代碼（30 分鐘，不用起服務）
 
 ```
 a5-commander/app/compliance.py     # 一個檔案，零依賴
@@ -35,9 +44,9 @@ a5-commander/app/compliance.py     # 一個檔案，零依賴
 
 它做三件事：違規措辭改寫、證據引用校驗、A4 未接入時不給倉位。
 接法：在 `Coordinator._message` 寫入前呼叫 `_guard.apply(content, evidence=evidence_pool(artifact))`。
-詳細步驟和自檢指令見 `compliance-for-winter/README.md`（我可以另外發你）。
+好處是不用多跑一個進程；代價是改詞表要重新部署。
 
-### 2. 對接資料（改環境變數即可）
+### 3. 對接資料（改環境變數即可）
 
 A5 讀的是這三個介面，你那邊如果有的話，改 `.env` 就能接上，不用改代碼：
 
@@ -50,7 +59,7 @@ PQ_A3_API_URL   GET  /api/v1/intents?limit=N        ← 這個還沒有，等你
 A3 的契約我按 `{intents:[{instrument, direction, size_range, horizon, logic, evidence_ids}]}` 寫好了，
 欄位名你定，我改適配器就行。
 
-### 3. 整塊當子服務跑（最重）
+### 4. 整塊當子服務跑（最重）
 
 A5 是獨立服務（預設 8130），Winter 是 8766。兩個進程可以並存，
 A5 的晨報可以用 `GET /api/v1/runs?kind=brief&limit=1` 取，嵌進 Winter 的頁面。

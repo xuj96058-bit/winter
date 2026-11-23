@@ -32,6 +32,7 @@ from pydantic import BaseModel, Field
 
 from app import (brains, bus, commander, connectors, guardrails, ledger, memory,
                  promptkit, rag, scheduler, store, telegram, tools)
+from app.compliance import Compliance
 from app.config import settings
 
 STATIC = Path(__file__).parent / "static"
@@ -132,6 +133,13 @@ class ProbeRequest(BaseModel):
     text: str
     source: str = ""
     url: str = ""
+
+
+class GuardRequest(BaseModel):
+    """外部系統（例如 Winter）呼叫合規檢查的入參。"""
+    text: str
+    evidence_ids: list[str] = []      # 呼叫方現有的證據編號；空 = 跳過引用校驗
+    a4_connected: bool = False        # A4 接上後傳 true，才會允許明確倉位
 
 
 class StanceRequest(BaseModel):
@@ -607,6 +615,28 @@ def bus_send(req: BusSendRequest):
 
 
 # ---------------------------------------------------------------- 記憶
+
+@app.post("/api/v1/guard")
+def guard_text(req: GuardRequest):
+    """給外部系統用的合規檢查：送一段文字，回傳清洗後的版本。
+
+    為什麼要有這個端點：隊友的 Winter 有自己的 A5（調度器），不該把兩套代碼合併。
+    正確的整合是服務調服務——他在寫入訊息前 POST 一次這裡，拿到乾淨的文本繼續。
+    合約見 docs/GUARD-API.md。
+    """
+    g = Compliance(a4_connected=bool(req.a4_connected))
+    verdict = g.apply(req.text, allowed_ids=req.evidence_ids or None)
+    return {
+        "text": verdict["text"],
+        "passed": verdict["ok"],
+        "flagged": verdict["flagged"],
+        "blocked": verdict["blocked"],
+        "broken": verdict["broken"],
+        "notes": verdict["notes"],
+        "disclaimer": verdict["disclaimer"],
+        "advisory_only": verdict["advisory_only"],
+    }
+
 
 @app.post("/api/v1/stance")
 def set_stance(req: StanceRequest):
