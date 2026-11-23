@@ -147,25 +147,256 @@ def _send(cid, draft, research_key=None):
     st.rerun()
 
 
-#: A5 晨報服務（PrismQuant Commander）。獨立進程，這裡只用 iframe 嵌進來。
-A5_BRIEF_URL = os.environ.get("A5_BRIEF_URL", "http://127.0.0.1:8130/?embed=1")
+#: A5 服務（PrismQuant Commander）。只取數據，用 Winter 自己的界面渲染。
+A5_BASE = os.environ.get("A5_BASE_URL", "http://127.0.0.1:8130")
+
+#: A5 每次生成晨報時會把分歧寫成這份快照。讀文件比調接口穩：
+#: Streamlit 進程常帶著 HTTP_PROXY，本機請求會被帶進代理然後卡住。
+A5_CONFLICTS_FILE = os.environ.get(
+    "A5_CONFLICTS_FILE",
+    "D:/WorkBuddy檔案/prismquant-a5-commander/data/conflicts.json")
+
+
+def _a5(path, payload=None):
+    """取 A5 的數據。
+
+    分歧優先讀快照文件（A5 每次生成時寫好），讀不到才退回 HTTP。
+    這樣即使 A5 服務沒開、或代理把本機請求吃掉，這一頁照樣能打開。
+    """
+    if path == "/api/v1/conflicts" and payload is None:
+        try:
+            with open(A5_CONFLICTS_FILE, encoding="utf-8") as fh:
+                return json.load(fh), ""
+        except Exception:
+            pass          # 沒有快照 → 走下面的 HTTP
+
+    import http.client
+    from urllib.parse import urlsplit
+    parts = urlsplit(A5_BASE)
+    host = parts.hostname or "127.0.0.1"
+    port = parts.port or 80
+    body = None
+    headers = {}
+    if payload is not None:
+        body = json.dumps(payload).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    try:
+        conn = http.client.HTTPConnection(host, port, timeout=20)
+        conn.request("GET" if body is None else "POST", path, body=body, headers=headers)
+        resp = conn.getresponse()
+        raw = resp.read().decode("utf-8")
+        conn.close()
+        if resp.status >= 400:
+            return None, f"HTTP {resp.status}: {raw[:120]}"
+        return json.loads(raw), ""
+    except Exception as exc:
+        return None, f"{type(exc).__name__}: {str(exc)[:120]}"
+
+
+def _select_conversation():
+    chosen = st.session_state.winter_selected_chat
+    if chosen:
+        st.query_params["conversation"] = chosen
+    elif "conversation" in st.query_params:
+        del st.query_params["conversation"]
+    st.session_state.pop("winter_pending", None)
+
+
+def _activity_title(job):
+    routing = job.get("routing") or {}
+    status = job["status"]
+    if routing.get("source") in ("pending", "classifying"):
+        if status in ("failed", "interrupted"):
+            return "A5 派工未完成"
+        return "A5 等待判斷派工" if routing["source"] == "pending" else "A5 正在判斷派工"
+    label = ROUTE_LABELS.get(job["route"], "A5 派工")
+    if job["route"] == "chat":
+        label = INTENT_LABELS.get(routing.get("intent"), label)
+    state = STATE.get(status, status)
+    if status == "completed" and routing.get("intent") == "clarify":
+        state = "等待你補充"
+    return f"{label} · {state}"
+
+
+def _activity(job):
+    routing = job.get("routing") or {}
+    with st.expander("任務紀錄 · " + _activity_title(job)):
+        source = {"rule": "派工規則", "model": "模型語意判斷", "fallback": "備用派工規則"}.get(routing.get("source"))
+        if source:
+            st.text(" · ".join(filter(None, (source, routing.get("reason")))))
+        cost = routing.get("cost_usd")
+        if isinstance(cost, (int, float)) and (cost > 0 or routing.get("source") == "model"):
+            details = f"A5 派工費用估算上限 US${cost:.4f}"
+            if isinstance(routing.get("cap_usd"), (int, float)):
+                details += f"，本輪總上限 US${routing['cap_usd']:g}"
+            st.caption(details)
+        for event in _api(f"/api/v1/jobs/{job['id']}/events"):
+            st.write(f"{event['agent']} · {event['message']}")
+        st.caption(f"任務 {job['id']} · 追蹤 {job.get('trace_id', '')}")
+
+
+def _messages(cid):
+    jobs = {j["id"]:j for j in _api(f"/api/v1/conversations/{cid}/jobs")}
+    messages = _api(f"/api/v1/conversations/{cid}/messages")
+    seen = set()
+    for item in messages:
+        with st.chat_message("user" if item["role"] == "user" else "assistant"):
+            artifact = item.get("artifact") or {}
+            if item["role"] != "user":
+                label = MODE_LABELS.get(artifact.get("source_mode"))
+                st.caption(" · ".join(x for x in [item.get("agent") or "A5", label] if x))
+            st.markdown(artifact.get("markdown") or item["content"])
+            if artifact:
+                holdout = artifact.get("holdout", {})
+                if holdout.get("nav"):
+                    import pandas as pd
+                    nav = pd.DataFrame(holdout["nav"]).rename(columns={"strategy":"策略", "benchmark":"SPY"})
+                    st.line_chart(nav, x="date", y=["策略","SPY"], x_label="後段留出期間",
+                                  y_label="淨資產（美元）")
+                sources = [s for s in artifact.get("evidence", []) if isinstance(s, dict)]
+                if sources:
+                    with st.expander(f"原始來源（{len(sources)}）"):
+                        for source in sources:
+                            title = source.get("title") or source["id"]
+                            url = source.get("url") or ""
+                            if urlsplit(url).scheme in ("https", "http"):
+                                st.link_button(title, url, icon=":material/open_in_new:",
+                                               key=f"source-{item['id']}-{source['id']}")
+                            else:
+                                st.write(title)
+                            st.caption(" · ".join(str(x) for x in (source.get("id"), source.get("date")) if x))
+                if artifact.get("type") == "report" and artifact.get("hypothesis"):
+                    if st.button("回測這份研報的價格假設", key=f"test-report-{item['id']}", icon=":material/timeline:"):
+                        draft = {"question":"回測這一版研報的價格假設", "route":"a3",
+                                 "options":{"report_job_id":item["job_id"]}, "request_id":uuid4().hex}
+                        st.session_state["winter_pending"] = draft
+                        _send(cid, draft)
+                with st.expander("版本與資料"):
+                    st.json(artifact, expanded=False)
+            job = jobs.get(item.get("job_id"))
+            if item["role"] != "user" and job and job["id"] not in seen:
+                _activity(job)
+                seen.add(job["id"])
+    return jobs
+
+
+def _send(cid, draft, research_key=None):
+    if not cid:
+        cid = _api("/api/v1/conversations", {"title":draft["question"][:65]})["id"]
+        st.query_params["conversation"] = cid
+    draft["conversation_id"] = cid
+    options = draft.get("options", {})
+    uses_connection = (
+        draft.get("route", "auto") != "a3"
+        and options.get("allow_paid") is not False
+        and (not options.get("report_id") or options.get("research_mode") == "weekly_research")
+    )
+    _api("/api/v1/jobs", draft, research_key=research_key if uses_connection else None)
+    st.session_state.pop("winter_pending", None)
+    st.rerun()
+
+
+#: A5 服務（PrismQuant Commander）。只取數據，用 Winter 自己的界面渲染。
+A5_BASE = os.environ.get("A5_BASE_URL", "http://127.0.0.1:8130")
+
+#: A5 每次生成晨報時會把分歧寫成這份快照。讀文件比調接口穩：
+#: Streamlit 進程常帶著 HTTP_PROXY，本機請求會被帶進代理然後卡住。
+A5_CONFLICTS_FILE = os.environ.get(
+    "A5_CONFLICTS_FILE",
+    "D:/WorkBuddy檔案/prismquant-a5-commander/data/conflicts.json")
+
+
+def _a5(path, payload=None):
+    """呼叫 A5 的端點。失敗回 (None, 錯誤字串)，由呼叫方決定怎麼顯示。"""
+    import json as _json
+    from urllib.request import ProxyHandler, Request, build_opener
+    opener = build_opener(ProxyHandler({}))
+    url = A5_BASE + path
+    try:
+        if payload is None:
+            req = Request(url)
+        else:
+            req = Request(url, data=_json.dumps(payload).encode(),
+                          headers={"Content-Type": "application/json"})
+        with opener.open(req, timeout=20) as resp:
+            return _json.loads(resp.read().decode("utf-8")), ""
+    except Exception as exc:
+        return None, f"{type(exc).__name__}: {str(exc)[:120]}"
+
+
+def show_conflicts():
+    """分歧裁決：兩邊各自立論、互相回應，最後由使用者拍板。"""
+    st.caption("A5 從新聞面與政策面裡挑出方向相反的主題，讓兩邊各自立論、再互相回應。"
+               "四輪看完，你來裁 —— 你的立場會記住，下次同主題先說給你聽。")
+
+    data, err = _a5("/api/v1/conflicts")
+    if not data:
+        st.error("讀不到分歧數據。")
+        st.caption("兩種可能：A5 從沒生成過晨報（快照文件不存在），或者 A5 服務沒開。")
+        st.code(f"快照：{A5_CONFLICTS_FILE}\n接口：{A5_BASE}/api/v1/conflicts"
+                + (f"\n\n{err}" if err else ""), language="text")
+        return
+
+    conflicts = data.get("conflicts") or []
+    if not conflicts:
+        st.info("這次沒有檢測到方向相反的分歧 —— 新聞面與政策面看法一致。")
+        return
+
+    st.caption(f"主線：{data.get('headline') or '—'}　·　置信度 {data.get('confidence')}")
+
+    picks = st.session_state.setdefault("winter_stance", {})
+    known = data.get("stances") or {}
+
+    for c in conflicts:
+        topic = c["topic"]
+        st.markdown(f"#### {topic}")
+        for r in c.get("rounds") or []:
+            who = "A1 新聞面" if r.get("who") == "a1" else "A2 政策面"
+            with st.container(border=True):
+                st.caption(f"{r.get('no')}　{who}　·　{r.get('label')}")
+                st.write(r.get("text") or "")
+        st.info(f"**系統裁決**　{c.get('resolution') or '—'}\n\n"
+                f"**作廢條件**　{c.get('breaks_if') or '—'}")
+
+        hist = (known.get(topic) or {}).get("side")
+        label = {"a1": "A1 新聞面", "a2": "A2 政策面", "neutral": "兩邊都不站"}
+        if hist and topic not in picks:
+            st.caption(f"你上次站了 **{label.get(hist, hist)}**")
+        cols = st.columns([1, 1, 1, 2])
+        for i, (side, text) in enumerate([("a1", "我認同新聞面"), ("a2", "我認同政策面"),
+                                          ("neutral", "兩邊都不站")]):
+            if cols[i].button(text, key=f"st_{topic}_{side}", use_container_width=True):
+                _a5("/api/v1/stance", {"topic": topic, "side": side})
+                picks[topic] = side
+                st.rerun()
+        if picks.get(topic):
+            st.success(f"你的裁決：{label.get(picks[topic], picks[topic])}　（已寫入記憶）")
+        st.divider()
+
+    if len(picks) >= len(conflicts):
+        st.markdown("### 你的裁決書")
+        for c in conflicts:
+            mine = picks.get(c["topic"])
+            sys_side = "a2" if "政策面" in (c.get("resolution") or "") else (
+                "a1" if "新聞面" in (c.get("resolution") or "") else "")
+            same = sys_side and mine == sys_side
+            mark = "✓ 與系統一致" if same else "≠ 與系統不同"
+            st.write(f"**{c['topic']}**　你選 {label.get(mine, mine)}　·　{mark}")
+        st.caption("立場存在 A5 的語義記憶裡，會隨時間衰減，也可以刪除。"
+                   "它影響的是敘述角度，不影響事實判斷。")
 
 
 def show_commander(*, openai_key=None):
     from winter_agents.a1 import list_editions
 
-    # 兩個檢視：原本的協作對話，和 A5 的晨報（含四輪交鋒與裁決）
-    # ?view=brief 直接進晨報（方便嵌入、截圖與分享連結）
-    if st.query_params.get("view") == "brief":
-        view = "A5 晨報"
+    # 兩個檢視：協作對話，和 A5 的分歧裁決（四輪交鋒）
+    if st.query_params.get("view") == "conflict":
+        view = "分歧裁決"
     else:
-        view = st.radio("檢視", ["協作對話", "A5 晨報"], horizontal=True,
+        view = st.radio("檢視", ["協作對話", "分歧裁決"], horizontal=True,
                         label_visibility="collapsed", key="winter_a5_view")
-    if view == "A5 晨報":
-        st.caption("A5 把新聞與政策面壓成一份晨報：傳導矩陣、四輪交鋒、你逐組裁決。"
-                   "這頁嵌的是獨立運行的 A5 服務，需要它在 8130 開著。")
-        import streamlit.components.v1 as components
-        components.iframe(A5_BRIEF_URL, height=1250, scrolling=True)
+    if view == "分歧裁決":
+        show_conflicts()
         return
 
     conversations = _api("/api/v1/conversations")
