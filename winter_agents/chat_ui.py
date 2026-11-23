@@ -147,8 +147,26 @@ def _send(cid, draft, research_key=None):
     st.rerun()
 
 
+#: A5 晨報服務（PrismQuant Commander）。獨立進程，這裡只用 iframe 嵌進來。
+A5_BRIEF_URL = os.environ.get("A5_BRIEF_URL", "http://127.0.0.1:8130/?embed=1")
+
+
 def show_commander(*, openai_key=None):
     from winter_agents.a1 import list_editions
+
+    # 兩個檢視：原本的協作對話，和 A5 的晨報（含四輪交鋒與裁決）
+    # ?view=brief 直接進晨報（方便嵌入、截圖與分享連結）
+    if st.query_params.get("view") == "brief":
+        view = "A5 晨報"
+    else:
+        view = st.radio("檢視", ["協作對話", "A5 晨報"], horizontal=True,
+                        label_visibility="collapsed", key="winter_a5_view")
+    if view == "A5 晨報":
+        st.caption("A5 把新聞與政策面壓成一份晨報：傳導矩陣、四輪交鋒、你逐組裁決。"
+                   "這頁嵌的是獨立運行的 A5 服務，需要它在 8130 開著。")
+        import streamlit.components.v1 as components
+        components.iframe(A5_BRIEF_URL, height=1250, scrolling=True)
+        return
 
     conversations = _api("/api/v1/conversations")
     names = {c["id"]: c["title"] for c in conversations}
