@@ -26,7 +26,7 @@ import requests
 
 
 SOURCES = frozenset({"telegram", "investat"})
-SHORT_LIMIT = 250
+SHORT_LIMIT = 3500
 LEASE_SECONDS = 120
 SAFE_ERRORS = {
     "transport": "無法連接 Telegram，稍後重試。",

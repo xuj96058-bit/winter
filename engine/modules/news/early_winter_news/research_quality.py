@@ -676,3 +676,17 @@ def build_research_brief(topic, sources, *, observations=None, as_of=None):
             "requirements": requirements, "missing_required": missing,
             "recommended_catalog_keys": list(dict.fromkeys(recommended)), "ready": not missing,
             "observations": cleaned, "comparisons": comparisons, "warnings": warnings}
+
+
+_CROWDING_TOPIC_RE = re.compile(r"擁擠|拥挤|持倉|持仓|槓桿|杠杆|集中度|crowding|positioning|leverage", re.I)
+
+
+def is_crowding_or_leverage_topic(topic: str, *, research_brief: dict | None = None) -> bool:
+    """Only attach crowding/leverage caveats when the topic or brief profile is relevant."""
+    if isinstance(research_brief, dict):
+        profile_key = (research_brief.get("profile") or {}).get("key")
+        if profile_key == "crowding_leverage":
+            return True
+        if profile_key == "generic":
+            return False
+    return bool(_CROWDING_TOPIC_RE.search(str(topic or "")))

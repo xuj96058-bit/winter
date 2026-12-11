@@ -426,7 +426,10 @@ def _body(title, draft, sources, as_of, *, stage, warnings, findings=(), summary
                 references = "".join(f"[{identifier}]" for identifier in paragraph["source_ids"])
                 lines.extend([paragraph["text"] + (" " + references if references else ""), ""])
     lines.extend(_brief_section(research_brief, sources, report_mode))
-    lines.extend([tr("來源篇數與來源歸屬數不代表獨立事件數、交易擁擠度、槓桿或投資者持倉。", "Source and publisher counts do not measure independent events, market crowding, leverage, or investor holdings."), "", format_sources_appendix(sources)])
+    from .research_quality import is_crowding_or_leverage_topic
+    if is_crowding_or_leverage_topic(title, research_brief=research_brief):
+        lines.extend([tr("來源篇數與來源歸屬數不代表獨立事件數、交易擁擠度、槓桿或投資者持倉。", "Source and publisher counts do not measure independent events, market crowding, leverage, or investor holdings."), ""])
+    lines.append(format_sources_appendix(sources))
     return "\n".join(lines)
 
 

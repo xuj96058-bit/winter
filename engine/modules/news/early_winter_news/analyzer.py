@@ -68,10 +68,10 @@ def parse_analysis_response(response) -> AnalysisResult:
 ENTITY_TO_TICKER = {
     "NVIDIA": "NVDA", "英伟达": "NVDA", "英偉達": "NVDA", "英偉达": "NVDA",
     "Apple": "AAPL", "蘋果": "AAPL", "苹果": "AAPL",
-    "Microsoft": "MSFT", "微软": "MSFT",
+    "Microsoft": "MSFT", "微软": "MSFT", "微軟": "MSFT",
     "Amazon": "AMZN", "亞馬遜": "AMZN", "亚马逊": "AMZN",
     "Tesla": "TSLA", "特斯拉": "TSLA",
-    "Meta": "META", "徵象": "META", "Facebook": "META",
+    "Meta": "META", "Meta Platforms": "META", "Facebook": "META",
     "Google": "GOOGL", "Alphabet": "GOOGL", "谷歌": "GOOGL",
     "Cisco": "CSCO", "思科": "CSCO",
     "TSMC": "TSM", "台積電": "TSM", "台积电": "TSM",
@@ -80,7 +80,7 @@ ENTITY_TO_TICKER = {
     "Intel": "INTC", "英特爾": "INTC",
     "QQQ": "QQQ", "Nasdaq": "QQQ", "納指": "QQQ", "纳指": "QQQ",
     "SPY": "SPY", "S&P 500": "SPY", "標普": "SPY",
-    "Fed": "TLT", "聯邦儲備": "TLT", "美聯儲": "TLT", "美联储": "TLT",
+    "Fed": "TLT", "Federal Reserve": "TLT", "聯邦儲備": "TLT", "美聯儲": "TLT", "美联储": "TLT",
     "Treasury": "TLT", "美債": "TLT",
     "Berkshire": "BRK.B", "伯克希爾": "BRK.B",
     "JPMorgan": "JPM", "摩根大通": "JPM",
@@ -98,17 +98,32 @@ def normalize_entity(name: str) -> str:
     return re.sub(r"\s+", "", name).strip()
 
 
+def _is_ascii_key(text: str) -> bool:
+    return all(ord(c) < 128 for c in text)
+
+
 def map_entities_to_tickers(entities: list[str]) -> dict[str, str]:
     mapping = {}
     for ent in entities:
-        norm = normalize_entity(ent)
+        raw = str(ent or "").strip()
+        norm = normalize_entity(raw)
+        if not norm:
+            continue
+        if raw in ENTITY_TO_TICKER:
+            mapping[norm] = ENTITY_TO_TICKER[raw]
+            continue
         if norm in ENTITY_TO_TICKER:
             mapping[norm] = ENTITY_TO_TICKER[norm]
             continue
         for key, ticker in ENTITY_TO_TICKER.items():
-            if key.lower() == norm.lower() or key.lower() in norm.lower() or norm.lower() in key.lower():
-                mapping[norm] = ticker
-                break
+            if _is_ascii_key(key):
+                if re.search(rf"(?<![A-Za-z0-9]){re.escape(key)}(?![A-Za-z0-9])", raw, re.IGNORECASE):
+                    mapping[norm] = ticker
+                    break
+            else:
+                if key in norm:
+                    mapping[norm] = ticker
+                    break
     return mapping
 
 

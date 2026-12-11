@@ -881,7 +881,10 @@ def generate_research_report(topic, sources, *, api_key: str, provider: str = "d
         lines.extend([tr(f"> 數字核對提示：{review_warnings[0]}", f"> Figures to check: {review_warnings[0]}"), ""])
     for field, heading in _SECTIONS:
         lines.extend([f"## {report_label(heading)}", "", getattr(draft, field).strip(), ""])
-    lines.extend([tr("來源篇數與來源歸屬數不代表獨立事件數、交易擁擠度或投資者持倉。", "Source and publisher counts do not measure independent events, market crowding, or investor holdings."), "", format_sources_appendix(checked)])
+    from .research_quality import is_crowding_or_leverage_topic
+    if is_crowding_or_leverage_topic(topic):
+        lines.extend([tr("來源篇數與來源歸屬數不代表獨立事件數、交易擁擠度或投資者持倉。", "Source and publisher counts do not measure independent events, market crowding, or investor holdings."), ""])
+    lines.append(format_sources_appendix(checked))
     metadata = {"provider": provider, "model": selected_model, "report_scope": report_scope, "output_language": output_language}
     if repaired:
         metadata["citation_repaired"] = True
