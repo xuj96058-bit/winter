@@ -103,6 +103,27 @@ def read_status(root=ROOT):
         return {}
 
 
+def compute_telegram_gap(last_success_iso: str | None, *, now: datetime | None = None, max_gap_hours: float = 12.0) -> dict:
+    """Flag potential missed Telegram messages when background sync was stopped too long."""
+    if not last_success_iso:
+        return {"gap_warning": False, "gap_start": None, "gap_end": None, "gap_hours": 0.0}
+    now_dt = now or datetime.now(timezone.utc)
+    if now_dt.tzinfo is None:
+        now_dt = now_dt.replace(tzinfo=timezone.utc)
+    prev_dt = datetime.fromisoformat(str(last_success_iso).replace("Z", "+00:00"))
+    if prev_dt.tzinfo is None:
+        prev_dt = prev_dt.replace(tzinfo=timezone.utc)
+    hours = max(0.0, (now_dt - prev_dt).total_seconds() / 3600.0)
+    if hours > max_gap_hours:
+        return {
+            "gap_warning": True,
+            "gap_start": prev_dt.isoformat(),
+            "gap_end": now_dt.isoformat(),
+            "gap_hours": round(hours, 1),
+        }
+    return {"gap_warning": False, "gap_start": None, "gap_end": None, "gap_hours": round(hours, 1)}
+
+
 def request_stop(root=ROOT):
     path = data_dir(root) / "news-service.stop"
     path.parent.mkdir(parents=True, exist_ok=True)

@@ -155,14 +155,14 @@ def post_process_impacts(result: AnalysisResult, *, universe_path=None) -> Analy
     return result
 
 
-def get_client(*, api_key: str | None = None, base_url: str | None = None) -> OpenAI:
+def get_client(*, api_key: str | None = None, base_url: str | None = None, timeout: float = 45.0) -> OpenAI:
     # A web session passes its own credentials without changing process-wide
     # environment variables shared by other visitors and command-line jobs.
     api_key = (os.getenv("OPENAI_API_KEY", "") if api_key is None else api_key).strip()
     base_url = base_url if base_url is not None else os.getenv("OPENAI_BASE_URL", "https://api.deepseek.com")
     if not api_key:
         raise RuntimeError("請設定環境變數 OPENAI_API_KEY")
-    return OpenAI(api_key=api_key, base_url=base_url)
+    return OpenAI(api_key=api_key, base_url=base_url, timeout=timeout, max_retries=0)
 
 
 @report_generation

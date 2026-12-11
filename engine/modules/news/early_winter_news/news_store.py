@@ -162,6 +162,10 @@ class NewsStore:
         self.connection = sqlite3.connect(str(path), timeout=30)
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
+        self.connection.execute("PRAGMA busy_timeout = 30000")
+        if str(path) != ":memory:":
+            self.connection.execute("PRAGMA journal_mode = WAL")
+            self.connection.execute("PRAGMA synchronous = NORMAL")
         self.connection.executescript("""
             CREATE TABLE IF NOT EXISTS articles (
                 id TEXT PRIMARY KEY,
@@ -199,7 +203,28 @@ class NewsStore:
             CREATE TABLE IF NOT EXISTS inbox_expired_sources (source_key TEXT PRIMARY KEY, fields_json TEXT NOT NULL);
         """)
         self._initialize_search()
+        self._migrate_analysis_tracking()
         initialize_notifications(self.connection)
+
+    def _migrate_analysis_tracking(self) -> None:
+        """Idempotent additive migration for bounded 3-attempt tracking and CAS worker writes."""
+        existing = {row[1] for row in self.connection.execute("PRAGMA table_info(articles)")}
+        additions = (
+            ("analysis_attempts", "INTEGER NOT NULL DEFAULT 0"),
+            ("analysis_config_version", "TEXT"),
+            ("analysis_claim_token", "TEXT"),
+            ("analysis_lease_until", "TEXT"),
+            ("claimed_content_hash", "TEXT"),
+            ("claimed_config_version", "TEXT"),
+        )
+        with self.connection:
+            for col, ddl in additions:
+                if col not in existing:
+                    self.connection.execute(f"ALTER TABLE articles ADD COLUMN {col} {ddl}")
+            self.connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_articles_claim "
+                "ON articles(status, analysis_attempts, analysis_lease_until)"
+            )
 
     def _initialize_search(self) -> None:
         """Additive migration; old IDs, analysis and timestamps are untouched."""
@@ -379,7 +404,8 @@ class NewsStore:
                         self.connection.execute(
                             "UPDATE articles SET canonical_url = ?, metadata_json = ?, fingerprint = ?, "
                             "content_hash = ?, published_sort = ?, last_seen = ?, updated_at = ?, "
-                            "status = 'pending', analysis_json = NULL, analyzed_at = NULL, error = NULL "
+                            "status = 'pending', analysis_json = NULL, analyzed_at = NULL, error = NULL, "
+                            "analysis_attempts = 0, analysis_claim_token = NULL, analysis_lease_until = NULL "
                             "WHERE id = ?",
                             (canonical, _json(article), fingerprint, signature, published_sort,
                              now, now, article_id),
@@ -458,6 +484,7 @@ class NewsStore:
         if limit == 0:
             return []
         query = ("SELECT * FROM articles WHERE status IN ('pending', 'error') "
+                 "AND COALESCE(analysis_attempts, 0) < 3 "
                  "ORDER BY status = 'error', published_sort IS NULL, published_sort DESC, first_seen DESC, id")
         rows = self.connection.execute(query, ()) if require_text else self.connection.execute(query + " LIMIT ?", (limit,))
         selected = []
@@ -473,37 +500,158 @@ class NewsStore:
                 break
         return selected
 
-    def mark_analyzed(self, article_id: str, analysis: dict, *, expected_content_hash: str | None = None) -> None:
-        """Save a result; optional hash prevents a concurrent edit getting a stale result."""
+    def claim_pending(
+        self,
+        limit: int = 20,
+        *,
+        config_version: str = "v1",
+        max_attempts: int = 3,
+        lease_seconds: int = 180,
+        require_text: bool = False,
+    ) -> list[dict]:
+        """Atomically claim retryable articles, consuming one attempt and issuing a CAS token."""
+        import uuid
+
+        if limit <= 0:
+            return []
+        now_dt = datetime.now(timezone.utc)
+        now_iso = now_dt.isoformat(timespec="microseconds")
+        lease_until = (now_dt + timedelta(seconds=lease_seconds)).isoformat(timespec="microseconds")
+        claimed: list[dict] = []
+
+        # Commit any prior implicit read state before starting an IMMEDIATE write transaction.
+        if self.connection.in_transaction:
+            self.connection.commit()
+        self.connection.execute("BEGIN IMMEDIATE")
+        try:
+            rows = self.connection.execute(
+                """SELECT * FROM articles
+                   WHERE status IN ('pending', 'error')
+                     AND COALESCE(analysis_attempts, 0) < ?
+                     AND (analysis_claim_token IS NULL OR analysis_lease_until <= ?)
+                   ORDER BY status = 'error', published_sort IS NULL, published_sort DESC, first_seen DESC, id""",
+                (max_attempts, now_iso),
+            ).fetchall()
+            for row in rows:
+                if require_text:
+                    meta = json.loads(row["metadata_json"])
+                    body = meta.get("content") or meta.get("summary") or ""
+                    if (meta.get("content_scope") in {"title_only", "filing_notice"} or not body.strip()
+                            or body.strip() == meta["title"].strip()):
+                        continue
+                token = f"tok_{uuid.uuid4().hex}"
+                cur = self.connection.execute(
+                    """UPDATE articles
+                       SET analysis_attempts = COALESCE(analysis_attempts, 0) + 1,
+                           analysis_claim_token = ?,
+                           analysis_lease_until = ?,
+                           claimed_content_hash = content_hash,
+                           claimed_config_version = ?,
+                           updated_at = ?
+                       WHERE id = ?
+                         AND content_hash = ?
+                         AND COALESCE(analysis_attempts, 0) < ?
+                         AND (analysis_claim_token IS NULL OR analysis_lease_until <= ?)""",
+                    (token, lease_until, config_version, now_iso, row["id"], row["content_hash"], max_attempts, now_iso),
+                )
+                if cur.rowcount == 1:
+                    rec = self._record(row)
+                    rec["claim_token"] = token
+                    rec["claimed_content_hash"] = row["content_hash"]
+                    rec["claimed_config_version"] = config_version
+                    rec["analysis_attempts"] = int(row["analysis_attempts"] or 0) + 1
+                    claimed.append(rec)
+                    if len(claimed) >= limit:
+                        break
+            self.connection.commit()
+        except Exception:
+            self.connection.rollback()
+            raise
+        return claimed
+
+    def mark_analyzed(
+        self,
+        article_id: str,
+        analysis: dict,
+        *,
+        expected_content_hash: str | None = None,
+        claim_token: str | None = None,
+        config_version: str | None = None,
+    ) -> bool:
+        """Save a result; optional content hash + CAS token prevent stale worker overwrites."""
         if not isinstance(analysis, dict):
             raise TypeError("analysis must be a dictionary")
+        now_iso = _now()
         with self.connection:
             row = self.connection.execute("SELECT content_hash FROM articles WHERE id = ?", (article_id,)).fetchone()
             if row is None:
                 raise KeyError(article_id)
+            if claim_token is not None:
+                res = self.connection.execute(
+                    """UPDATE articles
+                       SET status = 'analyzed', analysis_json = ?, analyzed_at = ?, error = NULL,
+                           analysis_config_version = COALESCE(?, claimed_config_version),
+                           analysis_claim_token = NULL, analysis_lease_until = NULL, updated_at = ?
+                       WHERE id = ? AND analysis_claim_token = ?
+                         AND (? IS NULL OR content_hash = ?)
+                         AND (? IS NULL OR claimed_config_version = ?)""",
+                    (_json(analysis), now_iso, config_version, now_iso, article_id, claim_token,
+                     expected_content_hash, expected_content_hash, config_version, config_version),
+                )
+                return res.rowcount == 1
             if expected_content_hash is not None and expected_content_hash != row["content_hash"]:
                 raise ValueError("Article changed during analysis; result was not saved")
             result = self.connection.execute(
-                "UPDATE articles SET status = 'analyzed', analysis_json = ?, analyzed_at = ?, error = NULL "
-                "WHERE id = ? AND (? IS NULL OR content_hash = ?)",
-                (_json(analysis), _now(), article_id, expected_content_hash, expected_content_hash),
+                """UPDATE articles
+                   SET status = 'analyzed', analysis_json = ?, analyzed_at = ?, error = NULL,
+                       analysis_claim_token = NULL, analysis_lease_until = NULL, updated_at = ?
+                   WHERE id = ? AND (? IS NULL OR content_hash = ?)""",
+                (_json(analysis), now_iso, now_iso, article_id, expected_content_hash, expected_content_hash),
             )
             if not result.rowcount:
                 raise ValueError("Article changed during analysis; result was not saved")
+            return True
 
-    def mark_error(self, article_id: str, safe_error: str) -> None:
-        """Keep the article retryable. Pass a safe error category, never a raw API exception."""
-        # Defense in depth for familiar credential formats. Callers should still
-        # supply a short, non-sensitive category such as 'TimeoutError'.
+    def mark_error(
+        self,
+        article_id: str,
+        safe_error: str,
+        *,
+        claim_token: str | None = None,
+        expected_content_hash: str | None = None,
+        config_version: str | None = None,
+    ) -> bool:
+        """Conditionally mark an error; a late worker can never wipe a newer analyzed result."""
         safe_error = re.sub(r"(?i)\b(?:sk-[A-Za-z0-9_-]+|bearer\s+\S+)", "[redacted]", str(safe_error))
         safe_error = re.sub(r"(?i)((?:api[_-]?key|authorization|token)\s*[:=]\s*)[^\s,;]+", r"\1[redacted]", safe_error)
+        now_iso = _now()
         with self.connection:
-            result = self.connection.execute(
-                "UPDATE articles SET status = 'error', error = ?, analysis_json = NULL, analyzed_at = NULL WHERE id = ?",
-                (safe_error[:500], article_id),
-            )
-            if not result.rowcount:
+            if claim_token is not None:
+                res = self.connection.execute(
+                    """UPDATE articles
+                       SET status = 'error', error = ?, analysis_claim_token = NULL,
+                           analysis_lease_until = NULL, updated_at = ?
+                       WHERE id = ? AND analysis_claim_token = ?
+                         AND status != 'analyzed'
+                         AND (? IS NULL OR content_hash = ?)
+                         AND (? IS NULL OR claimed_config_version = ?)""",
+                    (safe_error[:500], now_iso, article_id, claim_token,
+                     expected_content_hash, expected_content_hash, config_version, config_version),
+                )
+                return res.rowcount == 1
+            row = self.connection.execute("SELECT status FROM articles WHERE id = ?", (article_id,)).fetchone()
+            if row is None:
                 raise KeyError(article_id)
+            if row["status"] == "analyzed":
+                return False
+            self.connection.execute(
+                """UPDATE articles
+                   SET status = 'error', error = ?, analysis_json = NULL, analyzed_at = NULL,
+                       analysis_claim_token = NULL, analysis_lease_until = NULL, updated_at = ?
+                   WHERE id = ? AND status != 'analyzed'""",
+                (safe_error[:500], now_iso, article_id),
+            )
+            return True
 
     def export_articles(self) -> list[dict]:
         rows = self.connection.execute(
