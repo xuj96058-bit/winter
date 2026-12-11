@@ -1,3 +1,6 @@
+import runtime as _winter_runtime
+_winter_runtime.configure(preserve_test_env=True)
+
 import tempfile
 import unittest
 from pathlib import Path

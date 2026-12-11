@@ -20,8 +20,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import feedparser
 import requests
 
+from .paths import config_dir
 
-DEFAULT_SOURCES = Path(__file__).resolve().parents[1] / "config" / "news_sources.json"
+
+DEFAULT_SOURCES = config_dir() / "news_sources.json"
 MAX_RESPONSE_BYTES = 5 * 1024 * 1024
 USER_AGENT = "news-finance-reader/1.0 (+https://github.com/xuj96058-bit/news)"
 _RETRY_STATUSES = {429, 500, 502, 503, 504}

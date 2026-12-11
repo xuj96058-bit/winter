@@ -1,3 +1,6 @@
+import runtime as _winter_runtime
+_winter_runtime.configure(preserve_test_env=True)
+
 from contextlib import closing
 import json
 from pathlib import Path

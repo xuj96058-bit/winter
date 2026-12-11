@@ -1,4 +1,7 @@
 """End-to-end assistant tests on dated public-source fixtures, without a cloud model."""
+import runtime as _winter_runtime
+_winter_runtime.configure(preserve_test_env=True)
+
 import tempfile
 import unittest
 from unittest.mock import Mock, patch

@@ -3,6 +3,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 
 def collect(journal, data_dir, source_ids=None, fetcher=None):
+    import runtime
+    runtime.configure(preserve_test_env=True)
     from analysis import analyze_article
     from early_winter_news.feeds import fetch_source, load_sources
     sources = {source.id:source for source in load_sources() if source.enabled}

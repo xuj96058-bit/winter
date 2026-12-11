@@ -1,3 +1,6 @@
+import runtime as _winter_runtime
+_winter_runtime.configure(preserve_test_env=True)
+
 from datetime import datetime, timezone
 from contextlib import ExitStack
 import json

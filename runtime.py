@@ -5,25 +5,36 @@ import sys
 
 ROOT = Path(__file__).resolve().parent
 ENGINE = ROOT / "engine"
+NEWS_ROOT = ENGINE / "modules" / "news"
 
 
-def configure():
-    for name in tuple(os.environ):
-        if name.startswith("EARLY_WINTER_") and name.endswith(("_DB", "_DIR", "_ROOT", "_PATH", "_PYTHON")):
-            os.environ.pop(name)
-    os.environ.update(
-        PYTHONDONTWRITEBYTECODE="1",
-        PYTHONUTF8="1",
-        NEWS_DATA_DIR=str(ENGINE / "modules/news/data"),
-        EARLY_WINTER_WORKBENCH_DB=str(ENGINE / ".local/workbench.sqlite3"),
-        EARLY_WINTER_KNOWLEDGE_DB=str(ENGINE / "memory_training/private/knowledge.db"),
-        EARLY_WINTER_WEEKLY_DB=str(ENGINE / "memory_training/private/weekly_market.sqlite3"),
-        EARLY_WINTER_NDX_DATA_DIR=str(ENGINE / ".local/ndxbots"),
-    )
-    imports = [ROOT, ENGINE / "src", ENGINE / "vendor/ndxbots/src", ENGINE, ENGINE / "modules/news"]
+def configure(*, preserve_test_env: bool = False):
+    preserve = preserve_test_env or os.environ.get("WINTER_ISOLATED_TEST") == "1"
+    if not preserve:
+        for name in tuple(os.environ):
+            if name.startswith("EARLY_WINTER_") and name.endswith(("_DB", "_DIR", "_ROOT", "_PATH", "_PYTHON")):
+                os.environ.pop(name)
+    defaults = {
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONUTF8": "1",
+        "NEWS_DATA_DIR": str(NEWS_ROOT / "data"),
+        "EARLY_WINTER_WORKBENCH_DB": str(ENGINE / ".local/workbench.sqlite3"),
+        "EARLY_WINTER_KNOWLEDGE_DB": str(ENGINE / "memory_training/private/knowledge.db"),
+        "EARLY_WINTER_WEEKLY_DB": str(ENGINE / "memory_training/private/weekly_market.sqlite3"),
+        "EARLY_WINTER_NDX_DATA_DIR": str(ENGINE / ".local/ndxbots"),
+    }
+    if preserve:
+        for key, value in defaults.items():
+            os.environ.setdefault(key, value)
+    else:
+        os.environ.update(defaults)
+
+    imports = [ROOT, ENGINE / "src", ENGINE / "vendor/ndxbots/src", ENGINE, NEWS_ROOT]
+    if (ROOT / "early_winter_news").exists():
+        imports = [NEWS_ROOT, *imports[:-1]]
     local = list(map(str, imports))
     sys.path[:] = local + [p for p in sys.path if p not in local]
-    os.environ["PYTHONPATH"] = os.pathsep.join(map(str, imports))
+    os.environ["PYTHONPATH"] = os.pathsep.join(local)
 
 
 def initialize_local_stores():
