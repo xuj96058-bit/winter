@@ -12,8 +12,11 @@ __pycache__/
 *.py[co]
 *.log
 *.log.*
-*.lock
+news-service.lock
 *.auto.lock
+data/**/*.lock
+.local/*.lock
+engine/.local/*.lock
 *.sqlite*
 *.db
 *.db-wal

@@ -459,10 +459,11 @@ class Coordinator:
 
     def __init__(self, data_root, *, a1_runner=None, a3_runner=None, start_worker=True,
                  lease_seconds=60, intent_classifier=None, news_journal=None, workflow=None, workbench_sources=None,
-                 strategy_assistant=None, worker_count=1):
+                 strategy_assistant=None, worker_count=1, daily_limit_usd=research_budget.DAILY_LIMIT_USD):
         self.data_root = Path(data_root).resolve()
         self.data_root.mkdir(parents=True, exist_ok=True)
         self.db_path = self.data_root / "winter_a5.sqlite3"
+        self._daily_limit_usd = float(daily_limit_usd)
         self._runners = {"a1": a1_runner, "a3": a3_runner}
         from .department_workflow import DepartmentWorkflow
         self.workflow = workflow if workflow is not None else DepartmentWorkflow(self.data_root)
@@ -1464,6 +1465,9 @@ class Coordinator:
                 self._event(db, job["id"], "A5", "classifying", t("助手正在判斷提問目的及對話引用", "The assistant is identifying the task and its conversation references."))
         cap = routing["cap_usd"]
         cost = ROUTER_RESERVE_USD
+        classify_started = time.monotonic()
+        routing_res = None
+        job_limit_usd = float(job["options"].get("task_budget_usd", cap))
         try:
             if routing["source"] == "classifying":
                 raise ValueError("interrupted classification")
@@ -1481,11 +1485,34 @@ class Coordinator:
                         raise IntentUnavailable("The custom classifier cannot select the requested model.") from None
                 else:
                     kwargs["model"] = model
+            if self._intent_classifier is classify_intent:
+                kwargs.update(
+                    budget_db=self.db_path,
+                    job_id=job["id"],
+                    job_limit_usd=job_limit_usd,
+                    daily_limit_usd=self._daily_limit_usd,
+                )
+            else:
+                routing_res = research_budget.reserve_paid_call(
+                    self.db_path,
+                    job_id=job["id"],
+                    stage="routing",
+                    requested_usd=ROUTER_RESERVE_USD,
+                    job_limit_usd=job_limit_usd,
+                    daily_limit_usd=self._daily_limit_usd,
+                )
+                if routing_res is None:
+                    cost = 0.0
+                    raise IntentUnavailable("今日付費預算上限已達，改用本機派工規則。", 0.0)
+                research_budget.mark_call_in_flight(self.db_path, routing_res["reservation_id"])
             decision = self._intent_classifier(job["question"], history, key, max_usd=ROUTER_RESERVE_USD, **kwargs)
             cost = float(decision["cost_usd"])
             if not math.isfinite(cost) or cost < 0:
                 cost = ROUTER_RESERVE_USD
                 raise ValueError("invalid cost")
+            if routing_res is not None:
+                research_budget.settle_paid_call(self.db_path, routing_res["reservation_id"], actual_usd=cost)
+                routing_res = None
             decision = dict(decision, source="model")
             selected = _INTENT_ROUTE[decision["intent"]]
             ref = decision.get("reference_job_id")
@@ -1516,15 +1543,34 @@ class Coordinator:
                     selected = "chat"
                     decision.update(intent="clarify", question=t("這次要驗證哪一版 A1 研報，或要用哪個標的和交易規則？", "Which A1 report should I test, or which instrument and trading rule should I use?"))
         except IntentIdentityMismatch as exc:
+            if routing_res is not None:
+                est_cost = exc.cost_usd if type(exc.cost_usd) in (int, float) and math.isfinite(exc.cost_usd) and exc.cost_usd >= 0 else None
+                research_budget.settle_paid_call(
+                    self.db_path, routing_res["reservation_id"], actual_usd=est_cost, conservative_estimate=True
+                )
+                routing_res = None
             decision = dict(exc.record, source="provider_mismatch", cap_usd=cap, cost_usd=exc.cost_usd)
             with self._db(write=True) as db:
                 self._ensure_owner(db, job["id"], token)
                 db.execute("UPDATE jobs SET routing=? WHERE id=?", (_dump(decision), job["id"]))
+                coordinator_store.record_timings(
+                    db, job["id"], classify_ms=round((time.monotonic() - classify_started) * 1000.0, 2)
+                )
             raise ValueError(t("派工回應的模型或服務層與請求不符，已停止本輪研究。",
                                "The routing provider reported a different model or service tier. Research stopped.")) from None
         except Exception as exc:
             reported_cost = getattr(exc, "cost_usd", cost)
             cost = reported_cost if type(reported_cost) in (int, float) and math.isfinite(reported_cost) and reported_cost >= 0 else ROUTER_RESERVE_USD
+            if routing_res is not None:
+                if cost == 0.0:
+                    research_budget.settle_paid_call(
+                        self.db_path, routing_res["reservation_id"], actual_usd=0.0, released=True
+                    )
+                else:
+                    research_budget.settle_paid_call(
+                        self.db_path, routing_res["reservation_id"], actual_usd=cost, conservative_estimate=True
+                    )
+                routing_res = None
             # No confident semantic answer. Use a known specialist or ask for the missing intent.
             selected = job["route"]
             decision = _rule_decision(job["question"], selected, False, language)
@@ -1546,6 +1592,9 @@ class Coordinator:
             self._ensure_owner(db, job["id"], token)
             db.execute("UPDATE jobs SET route=?,routing=?,options=?,report_job_id=?,as_of=? WHERE id=?",
                        (selected, _dump(decision), _dump(options), pin, cutoff, job["id"]))
+            coordinator_store.record_timings(
+                db, job["id"], classify_ms=round((time.monotonic() - classify_started) * 1000.0, 2)
+            )
             self._event(db, job["id"], "A5", "routed", decision["reason"], intent=decision["intent"], route=selected)
         if not options.get("autonomous_research") and options.get("research_mode") == "investment_research" and options["max_usd"] < 0.1:
             raise ValueError(t("派工後剩餘預算不足以啟動完整投資研判。", "The budget remaining after routing is too small to start investment research."))
@@ -1767,6 +1816,22 @@ class Coordinator:
             return opts.get("research_mode") in ("investment_research", "weekly_research") and opts.get("allow_paid") is True
         return step == "strategy_draft" and research_budget.is_paid_allowed(opts)
 
+    @staticmethod
+    def _daily_budget_stage(job, step):
+        """Every paid coordinator stage must pass through the shared HK daily US$5 ledger."""
+        opts = job["options"]
+        if not research_budget.is_paid_allowed(opts):
+            return False
+        if job["routing"].get("intent") in ("department_tool", "blend_research", "report_command"):
+            return False
+        if job["routing"].get("intent") == "costco_acceptance":
+            return step == "a1" and job["routing"].get("costco_mode") == "run"
+        if step == "a1":
+            return opts.get("research_provider") != "local_qwen" and opts.get("research_mode") in (
+                "investment_research", "weekly_research"
+            )
+        return step == "strategy_draft"
+
     def _previous_news(self, job):
         from .equity import _cutoff
         from .daily_news_retrieval import follows_portfolio_event, prior_event_exposure, scoped_question
@@ -1792,12 +1857,13 @@ class Coordinator:
             return row["id"], row["as_of"], news
         return None
 
-    def _execute(self, job, token):
+    def _execute(self, job, token, *, exec_started=None):
         language = job["options"].get("output_language", "zh-Hant")
         t = wording(language)
         result = job["result"] or {}
         agent, step, request = "A5", "chat", None
-        started = time.monotonic()
+        exec_started = time.monotonic() if exec_started is None else exec_started
+        started = exec_started
         try:
             job = self._complete_routing(job, token)
             self._pin_lookup(job, token)
@@ -1951,35 +2017,112 @@ class Coordinator:
                     self._event(db, job["id"], agent, "dispatched", dispatch_message, **details)
                 stage_job = job
                 funds = self._budget_stage(job, step)
+                daily_funds = funds or self._daily_budget_stage(job, step)
                 references = self._stage_references(job, payload, step)
                 ceiling = 0.0
+                daily_res = None
                 if funds:
                     with self._db(write=True) as db:
                         self._ensure_owner(db, job["id"], token)
                         ceiling = research_budget.reserve(db, job, step)
                     if ceiling is not None:
                         stage_job = dict(job, options=dict(job["options"], max_usd=ceiling))
+                elif daily_funds:
+                    ceiling = float(job["options"].get("max_usd", research_budget.DEFAULT_LIMIT))
                 if funds and ceiling is None:
                     raise ValueError(t("此階段已有費用保留，先前請求的結果待核對。", "An earlier request has a pending budget reservation."))
                 minimum = 0.05 if job["options"].get("research_mode") == "weekly_research" else 0.10
                 offline = (not tool_job and step == "a1" and job["options"].get("autonomous_research")
                            and job["options"].get("research_provider") != "local_qwen"
                            and job["options"].get("research_mode") in ("investment_research", "weekly_research")
-                           and (job["options"].get("allow_paid") is False or (funds and ceiling < minimum)
+                           and (job["options"].get("allow_paid") is False or (daily_funds and ceiling < minimum)
                                 or (self._runners["a1"] is None and not self._research_keys.get(job["id"]) and not _environment_connection())))
+                if daily_funds and ceiling > 0 and not offline:
+                    min_req = (
+                        minimum
+                        if (step == "a1" and job["routing"].get("intent") != "costco_acceptance")
+                        else min(ceiling, 1e-6)
+                    )
+                    job_cap = float(job["options"].get("task_budget_usd", job["options"].get("max_usd", ceiling)))
+                    daily_res = research_budget.reserve_paid_call(
+                        self.db_path,
+                        job_id=job["id"],
+                        stage=step,
+                        requested_usd=ceiling,
+                        job_limit_usd=job_cap,
+                        daily_limit_usd=self._daily_limit_usd,
+                        min_usd=min_req,
+                    )
+                    if daily_res is None:
+                        ceiling = 0.0
+                        if (not tool_job and step == "a1" and job["options"].get("autonomous_research")
+                                and job["options"].get("research_provider") != "local_qwen"
+                                and job["options"].get("research_mode") in ("investment_research", "weekly_research")):
+                            offline = True
+                        elif step == "strategy_draft" or job["routing"].get("intent") == "costco_acceptance":
+                            stage_job = dict(job, options=dict(job["options"], max_usd=0.0))
+                        else:
+                            if funds:
+                                with self._db(write=True) as db:
+                                    self._ensure_owner(db, job["id"], token)
+                                    db.execute("UPDATE research_stage_budget SET charged=0.0 WHERE job_id=? AND stage=?",
+                                               (job["id"], step))
+                            raise ValueError(t(
+                                "今日付費研究預算上限（US$5）已用盡，請明天再試或改用本機資料。",
+                                "Daily paid research budget limit (US$5) reached. Try again tomorrow or use local records.",
+                            ))
+                    else:
+                        ceiling = daily_res["reserved_usd"]
+                        stage_job = dict(job, options=dict(job["options"], max_usd=ceiling))
                 if offline:
                     stage_job = dict(job, options=dict(job["options"], research_mode="archive", allow_paid=False))
                 if step == "strategy_draft" and (job["options"].get("allow_paid") is False or (funds and not ceiling)):
                     self._strategy_keys.pop(job["id"], None)
+                if daily_res is not None:
+                    research_budget.mark_call_in_flight(self.db_path, daily_res["reservation_id"])
                 try:
                     artifact = self._run_stage(stage_job, step, result, token, request, references)
                 except ValueError as exc:
                     if not offline or step != "a1":
+                        if daily_res is not None:
+                            research_budget.settle_paid_call(
+                                self.db_path, daily_res["reservation_id"], actual_usd=None, conservative_estimate=True
+                            )
+                            daily_res = None
                         raise
                     title = t("本機研究資料", "Local research coverage")
                     note = t("現有資料不足以完成這項分析。", "The available records are insufficient for the analysis.")
                     artifact = dict(type="report", title=title, summary=note, markdown=note, status="insufficient_evidence",
                                     source_mode="archive", as_of=job["as_of"], evidence=[], evidence_ids=[], limitation=str(exc))
+                except Exception:
+                    if daily_res is not None:
+                        research_budget.settle_paid_call(
+                            self.db_path, daily_res["reservation_id"], actual_usd=None, conservative_estimate=True
+                        )
+                        daily_res = None
+                    raise
+                if daily_res is not None:
+                    stage_charged = research_budget.charge(artifact, ceiling, stage=step, offline=offline)
+                    has_receipt = any(
+                        isinstance(artifact.get(k), dict)
+                        and any(
+                            type(artifact[k].get(f)) in (float, int) and math.isfinite(artifact[k][f]) and artifact[k][f] >= 0
+                            for f in ("estimated_upper_usd", "cost_usd", "estimate_ceiling_usd")
+                        )
+                        for k in ("costs", "cost", "model_usage")
+                    ) if isinstance(artifact, dict) else False
+                    if stage_charged == 0.0 and (offline or (isinstance(artifact, dict) and artifact.get("budget_gap")) or not has_receipt):
+                        research_budget.settle_paid_call(
+                            self.db_path, daily_res["reservation_id"], actual_usd=0.0, released=True
+                        )
+                    else:
+                        research_budget.settle_paid_call(
+                            self.db_path,
+                            daily_res["reservation_id"],
+                            actual_usd=stage_charged,
+                            conservative_estimate=not has_receipt,
+                        )
+                    daily_res = None
                 notes = {}
                 if job["options"].get("continue_archive_id") and isinstance(artifact, dict):
                     notes["archive_context"] = dict(id=job["options"]["continue_archive_id"], revision=job["routing"]["archive_revision"],
@@ -2026,24 +2169,41 @@ class Coordinator:
                     self.workflow.record_backtest(job["id"], artifact)
             a1_result = result.get("a1") or {}
             partial = not disclosure and a1_result.get("source_mode") == "investment_research" and a1_result.get("status") == "incomplete"
-            self._finish(job, token, incomplete=partial and not job["options"].get("autonomous_research"), waiting=bool(result.get("clarification")) or partial)
+            self._finish(
+                job,
+                token,
+                incomplete=partial and not job["options"].get("autonomous_research"),
+                waiting=bool(result.get("clarification")) or partial,
+                exec_started=exec_started,
+            )
         except _LeaseLost:
             return
         except Exception as exc:
             # Preserve operational context without including arbitrary raw provider/request data in the trace.
             reason = str(exc)[:400] if isinstance(exc, ValueError) else type(exc).__name__
             try:
-                self._finish(job, token, error=reason or type(exc).__name__, agent=agent, step=step,
-                             request=request, latency_ms=int((time.monotonic() - started) * 1000))
+                self._finish(
+                    job,
+                    token,
+                    error=reason or type(exc).__name__,
+                    agent=agent,
+                    step=step,
+                    request=request,
+                    latency_ms=int((time.monotonic() - started) * 1000),
+                    exec_started=exec_started,
+                )
             except _LeaseLost:
                 return
 
-    def _finish(self, job, token, *, error=None, agent="A5", step="chat", request=None, latency_ms=0, incomplete=False, waiting=False):
+    def _finish(self, job, token, *, error=None, agent="A5", step="chat", request=None, latency_ms=0, incomplete=False, waiting=False, exec_started=None):
         t = wording(job["options"].get("output_language"))
         with self._db(write=True) as db:
             self._ensure_owner(db, job["id"], token)
             status = "failed" if error or incomplete else "completed"
             now = _now()
+            if exec_started is not None:
+                exec_ms = round((time.monotonic() - exec_started) * 1000.0, 2)
+                coordinator_store.record_timings(db, job["id"], execution_ms=exec_ms)
             db.execute(
                 """UPDATE jobs SET status = ?, error = ?, finished_at = ?, lease_owner = NULL,
                        lease_until = NULL WHERE id = ?""",
@@ -2079,10 +2239,7 @@ class Coordinator:
         heartbeat.start()
         try:
             exec_started = time.monotonic()
-            self._execute(job, token)
-            exec_ms = round((time.monotonic() - exec_started) * 1000.0, 2)
-            with self._db(write=True) as db:
-                coordinator_store.record_timings(db, job["id"], execution_ms=exec_ms)
+            self._execute(job, token, exec_started=exec_started)
         finally:
             self._research_keys.pop(job["id"], None)
             self._strategy_keys.pop(job["id"], None)

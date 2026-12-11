@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 import requests
 
-from .analysis_errors import ModelResponseError, ProviderAPIError, ProviderConfigurationError
+from .analysis_errors import ModelResponseError, ProviderAPIError, ProviderConfigurationError, ProviderTimeoutError
 
 
 @dataclass(frozen=True)
@@ -151,7 +151,7 @@ def claude_completion(*, model: str, api_key: str, system: str, user: str,
             timeout=timeout, allow_redirects=False,
         )
     except requests.Timeout:
-        raise TimeoutError("anthropic_timeout") from None
+        raise ProviderTimeoutError() from None
     except requests.RequestException:
         raise ProviderAPIError() from None
     try:

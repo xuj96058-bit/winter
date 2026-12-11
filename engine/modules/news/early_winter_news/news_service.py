@@ -93,14 +93,22 @@ def service_running(root=ROOT):
     return True
 
 
-def read_status(root=ROOT):
+def read_status(root=ROOT, *, now: datetime | None = None):
     try:
         data = json.loads((data_dir(root) / "news-service-status.json").read_text(encoding="utf-8"))
         if not isinstance(data, dict):
-            return {}
-        return data
+            data = {}
     except (OSError, ValueError):
-        return {}
+        data = {}
+    tg_path = data_dir(root) / "telegram.sqlite3"
+    if tg_path.is_file():
+        try:
+            with TelegramStore(tg_path) as store:
+                tg_status = store.get_status()
+            data["telegram_gap"] = compute_telegram_gap(tg_status.get("last_success_at"), now=now)
+        except Exception:
+            pass
+    return data
 
 
 def compute_telegram_gap(last_success_iso: str | None, *, now: datetime | None = None, max_gap_hours: float = 12.0) -> dict:
@@ -199,10 +207,12 @@ def configure_investat_schedule(store, notify_config):
             )
 
 
-def telegram_cycle(root, telegram_config, notify_config):
+def telegram_cycle(root, telegram_config, notify_config, *, now: datetime | None = None):
     path = data_dir(root) / "telegram.sqlite3"
     with TelegramStore(path) as store:
         active = has_route(store.connection, "telegram", notify_config)
+        prev_last_success = store.get_status().get("last_success_at")
+    gap = compute_telegram_gap(prev_last_success, now=now)
     # Receiver leases are shared with the existing Streamlit receiver; no
     # second receiver is ever created for the outbound bot.
     result = sync_once(telegram_config, path, max_batches=100 if not active else 10)
@@ -210,8 +220,14 @@ def telegram_cycle(root, telegram_config, notify_config):
         with TelegramStore(path) as store:
             configure_route(store.connection, "telegram", notify_config)
         active = True
-    return {"status": result["status"], "route_active": active,
-            "added": result.get("added", 0), "updated": result.get("updated", 0)}
+    return {
+        "status": result["status"],
+        "route_active": active,
+        "added": result.get("added", 0),
+        "updated": result.get("updated", 0),
+        "last_success_at": prev_last_success,
+        **gap,
+    }
 
 
 def collection_cycle(store, notify_config, *, investat_token="", managed_schedule=False):
@@ -303,7 +319,11 @@ class NewsService:
                 if self.notify_config:
                     result = telegram_cycle(self.root, self.telegram_config, self.notify_config)
                 else:
-                    result = sync_once(self.telegram_config, data_dir(self.root) / "telegram.sqlite3")
+                    tg_path = data_dir(self.root) / "telegram.sqlite3"
+                    with TelegramStore(tg_path) as store:
+                        prev_last_success = store.get_status().get("last_success_at")
+                    gap = compute_telegram_gap(prev_last_success)
+                    result = {**sync_once(self.telegram_config, tg_path), **gap}
             except Exception:
                 result = {"status": "error"}
             self.status("telegram", result)

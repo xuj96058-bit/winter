@@ -85,16 +85,29 @@ def daily_budget_status(
     daily_limit_usd: float = DAILY_LIMIT_USD,
     now: datetime | None = None,
 ) -> dict:
-    ensure_daily_schema(db)
-    day = hk_today(now)
+    try:
+        ensure_daily_schema(db)
+    except sqlite3.OperationalError:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='daily_budget_ledger'").fetchone():
+            return {
+                "hk_date": hk_today(now),
+                "daily_limit_usd": daily_limit_usd,
+                "settled_usd": 0.0,
+                "reserved_usd": 0.0,
+                "available_usd": round(float(daily_limit_usd), 6),
+                "conservative_estimated_usd": 0.0,
+            }
+    ts = _utc_now(now)
+    now_iso = ts.isoformat()
+    day = hk_today(ts)
     rows = db.execute(
-        "SELECT state, reserved_usd, charged_usd, conservative_estimate FROM daily_budget_ledger WHERE hk_date=?",
+        "SELECT state, reserved_usd, charged_usd, conservative_estimate, lease_until FROM daily_budget_ledger WHERE hk_date=?",
         (day,),
     ).fetchall()
     settled = 0.0
     uncertain_estimated = 0.0
     reserved = 0.0
-    for state, res_usd, chg_usd, is_est in rows:
+    for state, res_usd, chg_usd, is_est, lease_until in rows:
         if state == "settled":
             settled += float(chg_usd or 0.0)
             if is_est:
@@ -103,8 +116,17 @@ def daily_budget_status(
             amt = float(chg_usd if chg_usd is not None else res_usd)
             settled += amt
             uncertain_estimated += amt
-        elif state in ("reserved_unsubmitted", "in_flight"):
+        elif state == "reserved_unsubmitted":
+            if lease_until and str(lease_until) <= now_iso:
+                continue
             reserved += float(res_usd)
+        elif state == "in_flight":
+            if lease_until and str(lease_until) <= now_iso:
+                amt = float(res_usd)
+                settled += amt
+                uncertain_estimated += amt
+            else:
+                reserved += float(res_usd)
     settled = round(settled, 6)
     reserved = round(reserved, 6)
     available = max(0.0, round(daily_limit_usd - settled - reserved, 6))
@@ -127,6 +149,7 @@ def reserve_paid_call(
     job_limit_usd: float,
     daily_limit_usd: float = DAILY_LIMIT_USD,
     lease_seconds: int = DEFAULT_LEASE_SECONDS,
+    min_usd: float | None = None,
     now: datetime | None = None,
 ) -> dict | None:
     amount = round(float(requested_usd), 6)
@@ -160,7 +183,13 @@ def reserve_paid_call(
             job_spent, prev_attempt = float(job_used[0]), int(job_used[1])
             job_remaining = round(job_limit_usd - job_spent, 6)
             day_stat = daily_budget_status(db, daily_limit_usd=daily_limit_usd, now=ts)
-            if amount > job_remaining + 1e-9 or amount > day_stat["available_usd"] + 1e-9:
+            if min_usd is not None:
+                effective = round(min(amount, job_remaining, day_stat["available_usd"]), 6)
+                if effective <= 0 or effective + 1e-9 < float(min_usd):
+                    db.execute("ROLLBACK")
+                    return None
+                amount = effective
+            elif amount > job_remaining + 1e-9 or amount > day_stat["available_usd"] + 1e-9:
                 db.execute("ROLLBACK")
                 return None
             db.execute(
@@ -269,6 +298,22 @@ def task_limit(data_root=None):
         if db.execute("SELECT 1 FROM sqlite_master WHERE name='research_settings'").fetchone():
             return current_limit(db)
     return DEFAULT_LIMIT
+
+
+def daily_budget_summary(data_root=None, *, daily_limit_usd: float = DAILY_LIMIT_USD, now: datetime | None = None) -> dict:
+    """Read-only daily budget snapshot for UI and status views."""
+    path = _file(data_root)
+    if not path.is_file():
+        return {
+            "hk_date": hk_today(now),
+            "daily_limit_usd": daily_limit_usd,
+            "settled_usd": 0.0,
+            "reserved_usd": 0.0,
+            "available_usd": round(float(daily_limit_usd), 6),
+            "conservative_estimated_usd": 0.0,
+        }
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        return daily_budget_status(db, daily_limit_usd=daily_limit_usd, now=now)
 
 
 def current_limit(db):

@@ -369,10 +369,13 @@ def _text_links(text, entities):
 def sync_once(config, db_path=DEFAULT_DB_PATH, now=None, client=None, max_batches=10):
     if not isinstance(max_batches, int) or isinstance(max_batches, bool) or not 1 <= max_batches <= 100:
         raise ValueError("max_batches must be between 1 and 100")
+    from .news_service import compute_telegram_gap
     result = {"status": "ok", "added": 0, "updated": 0, "ignored": 0, "pruned": 0, "error": None}
     client = client or TelegramClient(config)
     owner = uuid.uuid4().hex
     with TelegramStore(db_path) as store:
+        prev_last_success = store.get_status().get("last_success_at")
+        result.update(compute_telegram_gap(prev_last_success, now=now))
         result["pruned"] = store.prune(now)
         if not store.claim(config, owner):
             result["status"] = "busy"

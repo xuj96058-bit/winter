@@ -24,6 +24,7 @@ from requests.exceptions import Timeout as RequestsTimeout
 
 from .analysis_errors import ModelResponseError, ProviderAPIError, ProviderConfigurationError
 from .llm_providers import claude_completion, configure_provider_request, get_provider, validate_provider_model
+from .llm_transport import LONG_REPORT_POLICY, execute_with_retry
 
 
 MAX_ARTICLES = 30
@@ -790,8 +791,19 @@ def generate_research_report(topic, sources, *, api_key: str, provider: str = "d
     def request_raw(system, request_user, *, repairing=False):
         progress = (lambda _stage, size: _progress(on_progress, "repairing", size)) if repairing else on_progress
         if provider == "anthropic":
-            response = _nonstream_content(claude_completion(model=selected_model, api_key=key,
-                                                            system=system, user=request_user))
+            response = _nonstream_content(
+                execute_with_retry(
+                    lambda attempt_timeout: claude_completion(
+                        model=selected_model,
+                        api_key=key,
+                        system=system,
+                        user=request_user,
+                        long_report=True,
+                        timeout=(min(10.0, attempt_timeout), attempt_timeout),
+                    ),
+                    policy=LONG_REPORT_POLICY,
+                )
+            )
             if time.monotonic() > deadline:
                 raise ResearchError("generation_timeout")
             _progress(progress, "receiving", len(response))
@@ -810,8 +822,12 @@ def generate_research_report(topic, sources, *, api_key: str, provider: str = "d
             if remaining <= 0:
                 raise ResearchError("generation_timeout")
             request["timeout"] = min(60.0, remaining)
-        return _stream_content(client.chat.completions.create(**configure_provider_request(provider, request)), on_progress=progress,
-                               register_cancel=register_cancel, deadline=deadline)
+        prepared = configure_provider_request(provider, request)
+        stream = execute_with_retry(
+            lambda _attempt_timeout: client.chat.completions.create(**prepared),
+            policy=LONG_REPORT_POLICY,
+        )
+        return _stream_content(stream, on_progress=progress, register_cancel=register_cancel, deadline=deadline)
 
     try:
         _progress(on_progress, "requesting")

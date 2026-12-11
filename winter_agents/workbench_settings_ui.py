@@ -6,7 +6,20 @@ from .chat_ui import tr
 
 
 def _budget():
-    from .research_budget import set_task_limit, task_limit
+    from .research_budget import daily_budget_summary, set_task_limit, task_limit
+    daily = daily_budget_summary()
+    summary_line = tr(
+        f"今日預算（香港時間 {daily['hk_date']}，上限 US${daily['daily_limit_usd']:.2f}）："
+        f"已結算 US${daily['settled_usd']:.2f} · 已預留 US${daily['reserved_usd']:.2f} · 可用餘額 US${daily['available_usd']:.2f}",
+        f"Daily budget (HK {daily['hk_date']}, limit US${daily['daily_limit_usd']:.2f}): "
+        f"Settled US${daily['settled_usd']:.2f} · Reserved US${daily['reserved_usd']:.2f} · Available US${daily['available_usd']:.2f}",
+    )
+    if daily["conservative_estimated_usd"] > 0:
+        summary_line += tr(
+            f"（含保守估算 US${daily['conservative_estimated_usd']:.2f}）",
+            f" (includes conservative estimate US${daily['conservative_estimated_usd']:.2f})",
+        )
+    st.caption(summary_line)
     with st.form("winter_research_budget"):
         limit = st.number_input(tr("每項研究的部門共用上限（美元）", "Shared spending limit per task (USD)"),
                                 min_value=0.0, max_value=15.0, step=0.05, value=float(task_limit()))

@@ -316,6 +316,7 @@ def main(argv=None):
         print(msg, file=sys.stderr)
         return 1
     os.environ["WINTER_COMMANDER_URL"] = url
+    os.environ.setdefault("WINTER_BUDGET_DB", str(args.state_dir.resolve() / "winter_a5.sqlite3"))
     with httpd:
         initialize_local_stores()
         private = ROOT / "engine/memory_training/private"

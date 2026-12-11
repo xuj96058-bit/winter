@@ -31,6 +31,13 @@ class ProviderAPIError(RuntimeError):
         super().__init__("Provider request failed")
 
 
+class ProviderTimeoutError(ProviderAPIError, TimeoutError):
+    """Provider request timed out; both a safe ProviderAPIError and a TimeoutError."""
+
+    def __init__(self):
+        ProviderAPIError.__init__(self, status_code=None)
+
+
 def analysis_error_message(error):
     if isinstance(error, AnalyzerReloadRequired):
         return "網頁仍載入更新前的分析模組，請重新啟動 Streamlit，再重新整理頁面。"

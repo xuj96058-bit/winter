@@ -119,17 +119,43 @@ def collect_sec(store, *, universe_path=DEFAULT_UNIVERSE, max_pages=10, timeout=
                 "sources": [{"source_id": "sec", "status": "error", "error": str(exc)}]}
 
 
-def analyze_pending(store, *, limit=10, analyzer=None, universe_path=None):
-    """Analyze unchanged inbox items once, retaining safe errors for retries."""
+def analyze_pending(
+    store,
+    *,
+    limit=10,
+    analyzer=None,
+    universe_path=None,
+    config_version="v1",
+    max_attempts=3,
+    lease_seconds=180,
+):
+    """Analyze unchanged inbox items once via atomic CAS claims and max-attempt enforcement."""
     if limit < 1:
         raise ValueError("Analysis limit must be positive")
     if analyzer is None:
         from .analyzer import analyze_news
         analyzer = lambda text: analyze_news(text, universe_path=universe_path)
-    results = {"analyzed": 0, "failed": 0, "insufficient_content": 0}
-    for article in store.pending(limit=limit, require_text=True):
+    results = {"analyzed": 0, "failed": 0, "insufficient_content": 0, "stale_skipped": 0}
+    claimed = store.claim_pending(
+        limit=limit,
+        config_version=config_version,
+        max_attempts=max_attempts,
+        lease_seconds=lease_seconds,
+        require_text=True,
+    )
+    for article in claimed:
+        claim_token = article["claim_token"]
+        expected_hash = article.get("claimed_content_hash") or article["content_hash"]
+        claimed_version = article.get("claimed_config_version") or config_version
         body = article.get("content") or article.get("summary") or ""
         if not body.strip() or body.strip() == article["title"].strip():
+            store.mark_error(
+                article["id"],
+                "insufficient_content",
+                claim_token=claim_token,
+                expected_content_hash=expected_hash,
+                config_version=claimed_version,
+            )
             results["insufficient_content"] += 1
             continue
         source_names = ", ".join(dict.fromkeys(
@@ -142,12 +168,29 @@ def analyze_pending(store, *, limit=10, analyzer=None, universe_path=None):
         try:
             result = analyzer(text)
             analysis = result.model_dump() if hasattr(result, "model_dump") else result
-            store.mark_analyzed(article["id"], analysis,
-                                expected_content_hash=article["content_hash"])
-            results["analyzed"] += 1
+            saved = store.mark_analyzed(
+                article["id"],
+                analysis,
+                expected_content_hash=expected_hash,
+                claim_token=claim_token,
+                config_version=claimed_version,
+            )
+            if saved:
+                results["analyzed"] += 1
+            else:
+                results["stale_skipped"] += 1
         except Exception as exc:
-            store.mark_error(article["id"], type(exc).__name__)
-            results["failed"] += 1
+            updated = store.mark_error(
+                article["id"],
+                type(exc).__name__,
+                claim_token=claim_token,
+                expected_content_hash=expected_hash,
+                config_version=claimed_version,
+            )
+            if updated:
+                results["failed"] += 1
+            else:
+                results["stale_skipped"] += 1
     return results
 
 

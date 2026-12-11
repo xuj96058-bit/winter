@@ -20,6 +20,7 @@ from .report_language import report_generation, report_label, report_prompt, tr
 
 from .analysis_errors import ModelResponseError, ProviderAPIError, ProviderConfigurationError
 from .llm_providers import claude_completion, configure_provider_request, get_provider, validate_provider_model
+from .llm_transport import LONG_REPORT_POLICY, execute_with_retry
 from .research_quality import build_research_brief
 from .research import (
     MAX_PROMPT_CHARS, MAX_REPORT_TOKENS, MAX_RESPONSE_CHARS, ResearchError,
@@ -573,7 +574,19 @@ def generate_research_workflow(topic, sources, *, api_key: str, provider: str = 
         progress = (lambda _stage, size: _progress(on_progress, "reviewing", size)) if reviewing else on_progress
         _progress(progress, "requesting")
         if provider == "anthropic":
-            raw = _nonstream_content(claude_completion(model=selected_model, api_key=key, system=system, user=request_user))
+            raw = _nonstream_content(
+                execute_with_retry(
+                    lambda attempt_timeout: claude_completion(
+                        model=selected_model,
+                        api_key=key,
+                        system=system,
+                        user=request_user,
+                        long_report=True,
+                        timeout=(min(10.0, attempt_timeout), attempt_timeout),
+                    ),
+                    policy=LONG_REPORT_POLICY,
+                )
+            )
             if time.monotonic() > deadline:
                 raise ResearchError("generation_timeout")
             _progress(progress, "receiving", len(raw))
@@ -587,7 +600,13 @@ def generate_research_workflow(topic, sources, *, api_key: str, provider: str = 
             request.update(temperature=0.2, max_tokens=MAX_REPORT_TOKENS)
         if provider == "deepseek":
             request["extra_body"] = {"thinking": {"type": "disabled"}}
-        captured = _CapturedStream(client.chat.completions.create(**configure_provider_request(provider, request)))
+        prepared = configure_provider_request(provider, request)
+        captured = _CapturedStream(
+            execute_with_retry(
+                lambda _attempt_timeout: client.chat.completions.create(**prepared),
+                policy=LONG_REPORT_POLICY,
+            )
+        )
         try:
             return _stream_content(captured, on_progress=progress,
                                    register_cancel=register_cancel, deadline=deadline)

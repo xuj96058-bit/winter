@@ -16,6 +16,7 @@ from openai import OpenAI
 
 from .analysis_errors import ModelResponseError, ProviderAPIError, ProviderConfigurationError
 from .llm_providers import claude_completion, configure_provider_request, get_provider, validate_provider_model
+from .llm_transport import LONG_REPORT_POLICY, execute_with_retry
 from .research import (MAX_PROMPT_CHARS, MAX_RESPONSE_CHARS, ResearchError,
     _date_label, _markdown_text, _number_values, _nonstream_content, _progress,
     _stream_content, _transport_timed_out, _validated_sources, prepare_evidence)
@@ -268,7 +269,19 @@ def generate_argumentative_report(topic, sources, *, api_key, provider="deepseek
         calls += 1
         stage_deadline = min(deadline, time.monotonic() + ESSAY_STAGE_SECONDS)
         if provider == "anthropic":
-            value = _nonstream_content(claude_completion(model=model, api_key=key, system=system, user=user))
+            value = _nonstream_content(
+                execute_with_retry(
+                    lambda attempt_timeout: claude_completion(
+                        model=model,
+                        api_key=key,
+                        system=system,
+                        user=user,
+                        long_report=True,
+                        timeout=(min(10.0, attempt_timeout), attempt_timeout),
+                    ),
+                    policy=LONG_REPORT_POLICY,
+                )
+            )
             if time.monotonic() > stage_deadline:
                 raise ResearchError("generation_timeout")
             return value
@@ -282,7 +295,13 @@ def generate_argumentative_report(topic, sources, *, api_key, provider="deepseek
                 extra_body={"thinking": {"type": "enabled"}, "reasoning_effort": "high"})
         else:
             params.update(max_tokens=8000, temperature=0.2)
-        captured = _CapturedStream(client.chat.completions.create(**configure_provider_request(provider, params)))
+        prepared = configure_provider_request(provider, params)
+        captured = _CapturedStream(
+            execute_with_retry(
+                lambda _attempt_timeout: client.chat.completions.create(**prepared),
+                policy=LONG_REPORT_POLICY,
+            )
+        )
         try:
             return _stream_content(captured, deadline=stage_deadline, register_cancel=register_cancel,
                 max_chunks=50000,

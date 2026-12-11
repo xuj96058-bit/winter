@@ -273,7 +273,7 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertEqual(arguments["headers"]["x-api-key"], KEY)
         self.assertEqual(arguments["headers"]["anthropic-version"], "2023-06-01")
         self.assertFalse(arguments["allow_redirects"])
-        self.assertEqual(arguments["timeout"], (10, 90))
+        self.assertEqual(arguments["timeout"], (10.0, 45.0))
         self.assertEqual(arguments["json"]["model"], "claude-sonnet-5")
         self.assertIn("system", arguments["json"])
         self.assertNotIn("response_format", arguments["json"])
@@ -304,17 +304,19 @@ class ProviderRoutingTests(unittest.TestCase):
                 response.close.assert_called_once()
 
     def test_claude_http_status_errors_and_redirects_never_expose_response(self):
-        for status in (301, 302, 307, 308, 400, 401, 403, 429, 500):
-            with self.subTest(status=status):
-                response = self.claude_response(status=status)
-                response.text = KEY + " sensitive-provider-response"
-                with self.assertRaises(ProviderAPIError) as caught:
-                    analyze_news("Synthetic news", provider="anthropic", api_key=KEY)
-                self.assertEqual(caught.exception.status_code, status)
-                self.assertNotIn(KEY, str(caught.exception))
-                self.assertNotIn("sensitive-provider-response", analysis_error_message(caught.exception))
-                response.json.assert_not_called()
-                response.close.assert_called_once()
+        with patch("early_winter_news.llm_transport.time.sleep"):
+            for status in (301, 302, 307, 308, 400, 401, 403, 429, 500):
+                with self.subTest(status=status):
+                    response = self.claude_response(status=status)
+                    response.text = KEY + " sensitive-provider-response"
+                    with self.assertRaises(ProviderAPIError) as caught:
+                        analyze_news("Synthetic news", provider="anthropic", api_key=KEY)
+                    self.assertEqual(caught.exception.status_code, status)
+                    self.assertNotIn(KEY, str(caught.exception))
+                    self.assertNotIn("sensitive-provider-response", analysis_error_message(caught.exception))
+                    response.json.assert_not_called()
+                    expected_calls = 3 if status in (429, 500) else 1
+                    self.assertEqual(response.close.call_count, expected_calls)
 
     def test_claude_invalid_http_json_has_safe_error(self):
         response = self.claude_response()
@@ -327,8 +329,9 @@ class ProviderRoutingTests(unittest.TestCase):
 
     def test_claude_timeout_does_not_echo_request_details(self):
         self.post.side_effect = requests.Timeout(KEY + " sensitive-request-details")
-        with self.assertRaises(ProviderAPIError) as caught:
-            analyze_news("Synthetic news", provider="anthropic", api_key=KEY)
+        with patch("early_winter_news.llm_transport.time.sleep"):
+            with self.assertRaises(ProviderAPIError) as caught:
+                analyze_news("Synthetic news", provider="anthropic", api_key=KEY)
         self.assertIsNone(caught.exception.status_code)
         self.assertNotIn(KEY, str(caught.exception))
         self.assertNotIn("sensitive-request-details", analysis_error_message(caught.exception))

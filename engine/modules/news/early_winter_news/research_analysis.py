@@ -9,6 +9,7 @@ from openai import OpenAI
 from .analysis_errors import ModelResponseError, ProviderAPIError, ProviderConfigurationError
 from .report_language import report_generation, tr
 from .llm_providers import claude_completion, configure_provider_request, get_provider, validate_provider_model
+from .llm_transport import LONG_REPORT_POLICY, execute_with_retry
 from .research import (
     MAX_PROMPT_CHARS, MAX_REPORT_TOKENS, ResearchError, _date_label,
     _nonstream_content, _progress, _stream_content, _text,
@@ -71,8 +72,19 @@ def extract_research_observations(topic, sources, *, api_key, provider="deepseek
     try:
         _progress(on_progress, "requesting")
         if provider == "anthropic":
-            raw = _nonstream_content(claude_completion(
-                model=selected_model, api_key=key, system=system, user=user))
+            raw = _nonstream_content(
+                execute_with_retry(
+                    lambda attempt_timeout: claude_completion(
+                        model=selected_model,
+                        api_key=key,
+                        system=system,
+                        user=user,
+                        long_report=True,
+                        timeout=(min(10.0, attempt_timeout), attempt_timeout),
+                    ),
+                    policy=LONG_REPORT_POLICY,
+                )
+            )
         else:
             if client is None:
                 client = OpenAI(api_key=key, base_url=selected.base_url, timeout=60.0, max_retries=0)
@@ -91,8 +103,12 @@ def extract_research_observations(topic, sources, *, api_key, provider="deepseek
                 request.update(temperature=0.1, max_tokens=MAX_REPORT_TOKENS)
             if provider == "deepseek":
                 request["extra_body"] = {"thinking": {"type": "disabled"}}
-            raw = _stream_content(client.chat.completions.create(**configure_provider_request(provider, request)), on_progress=on_progress,
-                                  register_cancel=register_cancel, deadline=deadline)
+            prepared = configure_provider_request(provider, request)
+            stream = execute_with_retry(
+                lambda _attempt_timeout: client.chat.completions.create(**prepared),
+                policy=LONG_REPORT_POLICY,
+            )
+            raw = _stream_content(stream, on_progress=on_progress, register_cancel=register_cancel, deadline=deadline)
         if time.monotonic() > deadline:
             raise ResearchError("generation_timeout")
         _progress(on_progress, "validating", len(raw))

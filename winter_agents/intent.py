@@ -68,14 +68,14 @@ def _recent_turns(history, api_key):
     return turns
 
 
-def _post(body, key):
+def _post(body, key, timeout=12):
     # The desktop chat transport uses a longer read timeout. A5 has its own short deadline.
     from early_winter.workbench.chat import _NoRedirect
     request = Request("https://api.openai.com/v1/responses", data=body, method="POST",
                       headers={"Content-Type": "application/json"})
     request.add_unredirected_header("Authorization", "Bearer " + key)
     try:
-        with build_opener(_NoRedirect()).open(request, timeout=12) as response:
+        with build_opener(_NoRedirect()).open(request, timeout=timeout) as response:
             raw = response.read(65537)
     except HTTPError as exc:
         exc.close()
@@ -83,6 +83,13 @@ def _post(body, key):
     if len(raw) > 65536:
         raise ValueError("response too large")
     return json.loads(raw)
+
+
+_DEFAULT_POST = _post
+
+
+class _BudgetExhausted(RuntimeError):
+    pass
 
 
 def _validate(decision, history):
@@ -115,11 +122,25 @@ def _validate(decision, history):
     return decision
 
 
-def classify_intent(question, history, api_key, *, max_usd, output_language="zh-Hant", model=MODEL):
+def classify_intent(
+    question,
+    history,
+    api_key,
+    *,
+    max_usd,
+    output_language="zh-Hant",
+    model=MODEL,
+    budget_db=None,
+    job_id=None,
+    job_limit_usd=None,
+    daily_limit_usd=None,
+):
     """Return a validated routing decision. This call cannot invoke any investment or trading tool."""
     from early_winter.workbench.research_api import Budget, RATES, provider_response_identity
     from early_winter.workbench.task_model import _responses_result
     from early_winter.workbench.task_store import clean
+    from early_winter_news.llm_transport import INTERACTIVE_CLASSIFY_POLICY, classify_error, execute_with_retry
+    from . import research_budget
 
     if (not isinstance(api_key, str) or not api_key or len(api_key) > 4096
             or any(not 33 <= ord(c) <= 126 for c in api_key)):
@@ -164,15 +185,73 @@ def classify_intent(question, history, api_key, *, max_usd, output_language="zh-
         raise IntentUnavailable("本輪派工預算不足以送出這次分類。")
     body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
     cost = reserve
+    effective_job_limit = float(job_limit_usd) if job_limit_usd is not None else float(limit)
+    effective_daily_limit = float(daily_limit_usd) if daily_limit_usd is not None else research_budget.DAILY_LIMIT_USD
+
+    def _compute_usage_cost(resp_data):
+        usage = resp_data.get("usage") if isinstance(resp_data, dict) else None
+        if isinstance(usage, dict):
+            inp, out = usage.get("input_tokens"), usage.get("output_tokens")
+            if type(inp) is int and inp >= 0 and type(out) is int and out >= 0:
+                return (inp * input_rate + out * output_rate) / 1_000_000
+        return None
+
+    def _before_attempt(_attempt):
+        if budget_db is None:
+            return None
+        res = research_budget.reserve_paid_call(
+            budget_db,
+            job_id=str(job_id or "intent"),
+            stage="routing",
+            requested_usd=reserve,
+            job_limit_usd=effective_job_limit,
+            daily_limit_usd=effective_daily_limit,
+        )
+        if res is None:
+            raise _BudgetExhausted("daily_budget_exhausted")
+        return res["reservation_id"]
+
+    def _in_flight(rid):
+        if budget_db is not None and rid is not None:
+            research_budget.mark_call_in_flight(budget_db, rid)
+
+    def _attempt_outcome(rid, status, outcome_payload):
+        if budget_db is None or rid is None:
+            return
+        if status == "ok":
+            actual = _compute_usage_cost(outcome_payload)
+            research_budget.settle_paid_call(
+                budget_db,
+                rid,
+                actual_usd=actual,
+                conservative_estimate=(actual is None),
+            )
+        elif status == "uncertain_timeout":
+            research_budget.settle_paid_call(
+                budget_db, rid, actual_usd=None, conservative_estimate=True
+            )
+        else:
+            research_budget.settle_paid_call(budget_db, rid, actual_usd=0.0, released=True)
+
+    def _send(attempt_timeout):
+        if _post is _DEFAULT_POST:
+            return _post(body, api_key, timeout=min(12.0, float(attempt_timeout)))
+        return _post(body, api_key)
+
     try:
-        data = _post(body, api_key)
+        data = execute_with_retry(
+            _send,
+            policy=INTERACTIVE_CLASSIFY_POLICY,
+            on_before_attempt=_before_attempt,
+            on_in_flight=_in_flight,
+            on_attempt_outcome=_attempt_outcome,
+        )
         metadata, conflict = provider_response_identity(data, model, api_key)
         if conflict:
             raise IntentIdentityMismatch(conflict, reserve, model, metadata)
-        usage = data.get("usage") or {}
-        inp, out = usage.get("input_tokens"), usage.get("output_tokens")
-        if type(inp) is int and inp >= 0 and type(out) is int and out >= 0:
-            cost = (inp * input_rate + out * output_rate) / 1_000_000
+        actual = _compute_usage_cost(data)
+        if actual is not None:
+            cost = actual
         result = _responses_result(data, {_FUNCTION}, model)
         if result.get("kind") != "tool" or result.get("name") != _FUNCTION:
             raise ValueError("missing decision")
@@ -180,5 +259,9 @@ def classify_intent(question, history, api_key, *, max_usd, output_language="zh-
         return dict(clean(decision, (api_key,)), cost_usd=cost, model=model, **metadata)
     except IntentIdentityMismatch:
         raise
-    except Exception:
-        raise IntentUnavailable("語意派工暫時無法取得有效判斷。", cost) from None
+    except _BudgetExhausted:
+        raise IntentUnavailable("今日付費預算上限已達，改用本機派工規則。", 0.0) from None
+    except Exception as exc:
+        category, _ = classify_error(exc)
+        failed_cost = reserve if (category == "timeout_uncertain" or isinstance(exc, ValueError)) else 0.0
+        raise IntentUnavailable("語意派工暫時無法取得有效判斷。", failed_cost) from None
