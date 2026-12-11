@@ -362,7 +362,7 @@ def _research_options(options, question, as_of, today, route):
         return options
     if options.setdefault("research_mode", "archive" if archive else "investment_research") == "investment_research":
         options.setdefault("max_usd", 3.0)
-        options.setdefault("allow_paid", True)
+        options.setdefault("allow_paid", False)
     return options
 
 
@@ -478,6 +478,7 @@ class Coordinator:
             db.executescript(_SCHEMA)
             db.execute(research_budget.SETTINGS_SCHEMA)
             db.execute(research_budget.STAGE_SCHEMA)
+            research_budget.ensure_daily_schema(db)
         # Legacy jobs stored their caller's options verbatim. Keep that snapshot for replay.
         with self._db(write=True) as db:
             if not any(row["name"] == "requested_options" for row in db.execute("PRAGMA table_info(jobs)")):
@@ -799,10 +800,10 @@ class Coordinator:
             if (continuation or archive) and not custom and selected_route == "chat" and routing["intent"] == "chat" and not control:
                 selected_route, routing = "a1", _rule_decision(question, "a1", False, language)
             if not custom and not (continuation or archive) and _needs_interpretation(question, options, route, selected_route):
-                key = (research_api_key or _environment_connection()) if options.get("allow_paid", True) is True else None
+                key = (research_api_key or _environment_connection()) if research_budget.is_paid_allowed(options) else None
                 cap = options.get("max_usd", 3.0)
                 valid_cap = type(cap) in (int, float) and math.isfinite(cap) and 0.1 <= cap <= 15
-                if key and options.get("allow_paid", True) is True and valid_cap and not (requested_date and requested_date != now[:10]):
+                if key and research_budget.is_paid_allowed(options) and valid_cap and not (requested_date and requested_date != now[:10]):
                     routing = {"source": "pending", "cap_usd": cap}
                 elif selected_route == "chat" and not _artifact_query(question):
                     routing = {"source": "fallback", "intent": "chat", "reason": t("本輪由助手在本機回覆。", "The assistant will answer locally for this turn.")}
@@ -861,7 +862,7 @@ class Coordinator:
                      and options.get("research_mode") in ("investment_research", "weekly_research"))):
                 # The worker sees this only after the SQLite transaction commits.
                 self._research_keys[job_id] = research_api_key
-            if strategy_api_key and selected_route == "strategy_draft" and options.get("allow_paid", True) is True:
+            if strategy_api_key and selected_route == "strategy_draft" and research_budget.is_paid_allowed(options):
                 self._strategy_keys[job_id] = strategy_api_key
         self._ready.set()
         return job
@@ -1728,7 +1729,7 @@ class Coordinator:
                     and job["options"].get("research_provider") != "local_qwen"
                     and job["options"].get("allow_paid") is not True):
                 raise ValueError(t("本輪已停用模型費用，Earlywinter 完整投資研判尚未執行。", "Model spending is disabled for this turn. Investment research was not run."))
-            if key and job["options"].get("allow_paid") is not False:
+            if key and research_budget.is_paid_allowed(job["options"]):
                 task["research_api_key"] = key
         runner = self._runners[step]
         if runner is None:
@@ -1764,7 +1765,7 @@ class Coordinator:
             return step == "a1" and job["routing"]["costco_mode"] == "run" and opts.get("allow_paid") is True
         if step == "a1":
             return opts.get("research_mode") in ("investment_research", "weekly_research") and opts.get("allow_paid") is True
-        return step == "strategy_draft" and opts.get("allow_paid", True) is True
+        return step == "strategy_draft" and research_budget.is_paid_allowed(opts)
 
     def _previous_news(self, job):
         from .equity import _cutoff

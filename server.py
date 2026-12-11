@@ -106,6 +106,10 @@ class Handler(NewsHandler):
                              "daily_news_worker": self.server.daily_news.snapshot()["worker_online"]})
             elif path == DAILY_NEWS_PATH:
                 self.output(self.server.daily_news.snapshot())
+            elif path == "/api/v1/budget/daily":
+                from winter_agents import research_budget
+                with self.server.a5._db() as db:
+                    self.output(research_budget.daily_budget_status(db))
             elif path == AUTO_RUN_PATH:
                 from winter_agents import news_signal_auto
                 self.output(dict(news_signal_auto.status(), local_trading_traces=self.server.a5.local_trading_traces()))

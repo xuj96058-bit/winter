@@ -169,6 +169,20 @@ class GatewayTests(unittest.TestCase):
         with self.assertRaises(OrderError):
             gateway(env="PAPER")
 
+    def test_real_blocked_by_default_without_winter_allow_real_env(self):
+        client, ctx, api = gateway(env="REAL", acc_id=202)
+        with patch.dict("os.environ", {}, clear=True):
+            with self.assertRaisesRegex(OrderError, "WINTER_ALLOW_REAL"):
+                client.place_order(self.request, submit=True, confirm_real=True)
+            with self.assertRaisesRegex(OrderError, "WINTER_ALLOW_REAL"):
+                client.cancel_order("987654321", submit=True, confirm_real=True)
+            with self.assertRaisesRegex(OrderError, "WINTER_ALLOW_REAL"):
+                client.accounts()
+        api.OpenSecTradeContext.assert_not_called()
+        ctx.place_order.assert_not_called()
+        ctx.unlock_trade.assert_not_called()
+
+    @patch.dict("os.environ", {"WINTER_ALLOW_REAL": "1"})
     def test_real_account_checked_before_unlock_and_submission(self):
         client, ctx, _ = gateway(env="REAL", acc_id=202)
         events = []
@@ -183,6 +197,7 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(ctx.place_order.call_args.kwargs["trd_env"], "REAL")
         ctx.close.assert_called_once()
 
+    @patch.dict("os.environ", {"WINTER_ALLOW_REAL": "1"})
     def test_real_gui_session_does_not_call_unlock_without_password(self):
         client, ctx, _ = gateway(env="REAL", acc_id=202)
         client.place_order(self.request, submit=True, confirm_real=True)
@@ -190,6 +205,7 @@ class GatewayTests(unittest.TestCase):
         ctx.place_order.assert_called_once()
         ctx.close.assert_called_once()
 
+    @patch.dict("os.environ", {"WINTER_ALLOW_REAL": "1"})
     def test_account_mismatch_cannot_unlock_or_send(self):
         for rows in [[account(202)], [account(202, "REAL", markets=["HK"])],
                      [account(202, "REAL", status="DISABLED")],
@@ -252,6 +268,7 @@ class GatewayTests(unittest.TestCase):
                 ctx.place_order.assert_called_once()
                 ctx.close.assert_called_once()
 
+    @patch.dict("os.environ", {"WINTER_ALLOW_REAL": "1"})
     def test_unlock_error_is_sanitized_and_cannot_send(self):
         for response in [(-1, "secret"), RuntimeError("secret")]:
             with self.subTest(response=response):
@@ -276,6 +293,7 @@ class GatewayTests(unittest.TestCase):
         ctx.place_order.assert_not_called()
         ctx.close.assert_called_once()
 
+    @patch.dict("os.environ", {"WINTER_ALLOW_REAL": "1"})
     def test_orders_refreshes_explicit_account_and_order_id_without_unlocking(self):
         client, ctx, _ = gateway(env="REAL", acc_id=202)
         client.orders(" 987654321 ")
@@ -293,6 +311,7 @@ class GatewayTests(unittest.TestCase):
         ctx.order_list_query.assert_called_once()
         ctx.close.assert_called_once()
 
+    @patch.dict("os.environ", {"WINTER_ALLOW_REAL": "1"})
     def test_cancel_routes_exact_order_account_and_environment(self):
         client, ctx, _ = gateway(env="REAL", acc_id=202)
         client.cancel_order("987654321", submit=True, confirm_real=True)
@@ -366,7 +385,7 @@ class CommandLineTests(unittest.TestCase):
             ({}, [], None, 0),
         ]:
             with self.subTest(flags=flags, environment=bool(environment)), \
-                 patch.dict("os.environ", environment, clear=True), \
+                 patch.dict("os.environ", {"WINTER_ALLOW_REAL": "1", **environment}, clear=True), \
                  patch("ndxbots.order.getpass.getpass", return_value="from-prompt") as prompt, \
                  patch.object(FutuOrderClient, "place_order", return_value={"submitted": True}) as place, \
                  redirect_stdout(io.StringIO()) as output:

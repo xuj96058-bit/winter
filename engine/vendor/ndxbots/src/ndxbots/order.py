@@ -113,8 +113,16 @@ class FutuOrderClient:
                 raise OrderError("Install dependencies first: pip install -e .") from exc
         return self._api
 
+    def _ensure_real_env_enabled(self) -> None:
+        if self.env == "REAL" and os.environ.get("WINTER_ALLOW_REAL") != "1":
+            raise OrderError(
+                "REAL broker access is disabled by default. "
+                "Set WINTER_ALLOW_REAL=1 explicitly to allow REAL connections or mutations."
+            )
+
     @contextmanager
     def _session(self) -> Iterator:
+        self._ensure_real_env_enabled()
         api = self._sdk()
         firm = getattr(api.SecurityFirm, self.security_firm, None)
         if firm is None or self.security_firm.startswith("_") or callable(firm):
@@ -179,8 +187,11 @@ class FutuOrderClient:
             self._require_account()
             if self.env == "REAL" and confirm_real is not True:
                 raise OrderError("REAL submission requires --confirm-real")
+            if self.env == "REAL":
+                self._ensure_real_env_enabled()
 
     def _unlock(self, ctx, api, password: str | None) -> None:
+        self._ensure_real_env_enabled()
         # GUI OpenD is unlocked in its UI; a password is optional for console OpenD.
         if self.env == "REAL" and password is not None:
             if not password:
