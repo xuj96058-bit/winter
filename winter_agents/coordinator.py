@@ -21,7 +21,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
-from . import announcement_workflow, assistant_research, department_queries, department_tools, gs_quant_dialog, portfolio_draft, report_strategy, research_budget, scenario_chat_rules, scenario_dialog, strategy_drafts
+from . import announcement_workflow, assistant_research, coordinator_routing, coordinator_store, department_queries, department_tools, gs_quant_dialog, portfolio_draft, report_strategy, research_budget, scenario_chat_rules, scenario_dialog, strategy_drafts
 from . import assistant_conversation
 from .intent import MODEL as DEFAULT_RESEARCH_MODEL, ROUTER_RESERVE_USD, IntentIdentityMismatch, IntentUnavailable, classify_intent
 from .output_language import source_quote, wording
@@ -359,10 +359,13 @@ def _research_options(options, question, as_of, today, route):
     options = dict(options)
     if options.get("research_provider") == "local_qwen":
         options.setdefault("research_mode", "archive" if archive else "investment_research")
-        return options
-    if options.setdefault("research_mode", "archive" if archive else "investment_research") == "investment_research":
-        options.setdefault("max_usd", 3.0)
         options.setdefault("allow_paid", False)
+        return options
+    paid_allowed = research_budget.is_paid_allowed(options)
+    options.setdefault("allow_paid", paid_allowed)
+    default_mode = "archive" if (archive or not paid_allowed) else "investment_research"
+    if options.setdefault("research_mode", default_mode) == "investment_research":
+        options.setdefault("max_usd", 3.0)
     return options
 
 
@@ -456,7 +459,7 @@ class Coordinator:
 
     def __init__(self, data_root, *, a1_runner=None, a3_runner=None, start_worker=True,
                  lease_seconds=60, intent_classifier=None, news_journal=None, workflow=None, workbench_sources=None,
-                 strategy_assistant=None):
+                 strategy_assistant=None, worker_count=1):
         self.data_root = Path(data_root).resolve()
         self.data_root.mkdir(parents=True, exist_ok=True)
         self.db_path = self.data_root / "winter_a5.sqlite3"
@@ -472,6 +475,7 @@ class Coordinator:
         self._lease_seconds = max(1.0, float(lease_seconds))
         self._stop = threading.Event()
         self._ready = threading.Event()
+        self._workers = []
         self._worker = None
         with self._db() as db:
             db.execute("PRAGMA journal_mode = WAL")
@@ -479,6 +483,7 @@ class Coordinator:
             db.execute(research_budget.SETTINGS_SCHEMA)
             db.execute(research_budget.STAGE_SCHEMA)
             research_budget.ensure_daily_schema(db)
+            coordinator_store.ensure_timing_schema(db)
         # Legacy jobs stored their caller's options verbatim. Keep that snapshot for replay.
         with self._db(write=True) as db:
             if not any(row["name"] == "requested_options" for row in db.execute("PRAGMA table_info(jobs)")):
@@ -486,8 +491,11 @@ class Coordinator:
             if not any(row["name"] == "routing" for row in db.execute("PRAGMA table_info(jobs)")):
                 db.execute("ALTER TABLE jobs ADD COLUMN routing TEXT")
         if start_worker:
-            self._worker = threading.Thread(target=self._work, name="winter-a5", daemon=True)
-            self._worker.start()
+            for idx in range(max(1, int(worker_count))):
+                worker = threading.Thread(target=self._work, name=f"winter-a5-{idx + 1}", daemon=True)
+                worker.start()
+                self._workers.append(worker)
+            self._worker = self._workers[0]
 
     @contextmanager
     def _db(self, *, write=False):
@@ -505,8 +513,8 @@ class Coordinator:
     def close(self):
         self._stop.set()
         self._ready.set()
-        if self._worker is not None:
-            self._worker.join(timeout=2)
+        for worker in self._workers:
+            worker.join(timeout=2)
 
     def create_conversation(self, title=None):
         title = (title or "").strip()[:100] or "新對話"
@@ -718,11 +726,13 @@ class Coordinator:
                                   reference_job_id=continuation)
             if comparison is None and not options.get("report_id"):
                 comparison = vibe_paper_dialog.dispatch(question, route, options)
-            if (not local_research and route == "auto" and options.get("autonomous_research") and not pinned_id and not _ORDER_REQUEST.search(question)
+            if (coordinator_routing.allow_legacy_special_route(options, "costco_acceptance")
+                    and not local_research and route == "auto" and options.get("autonomous_research") and not pinned_id and not _ORDER_REQUEST.search(question)
                     and costco_research.dispatch(question)):
                 comparison = dict(source="rule", intent="costco_acceptance", costco_mode="view" if costco_research.viewing(question) else "run")
                 disclosure = None
-            if (route == "auto" and options.get("autonomous_research") and not pinned_id and not _ORDER_REQUEST.search(question)
+            if (coordinator_routing.allow_legacy_special_route(options, "qqq_cash")
+                    and route == "auto" and options.get("autonomous_research") and not pinned_id and not _ORDER_REQUEST.search(question)
                     and (comparison is None or comparison.get("blend_idea"))):
                 prior_qqq = False
                 if qqq_cash_research.followup(question):
@@ -733,6 +743,9 @@ class Coordinator:
                         archive and archive.get("detail", {}).get("confirmation_id") == qqq_study.CONFIRMATION)
                 if qqq_cash_research.matches(question) or (prior_qqq and not (set(department_queries.requested_symbols(question)) - {"QQQ"})):
                     comparison = dict(source="rule", intent="qqq_cash")
+            explicit_tool_route = coordinator_routing.resolve_explicit_tool(options)
+            if comparison is None and explicit_tool_route is not None:
+                comparison = explicit_tool_route
             if (comparison and comparison.get("vibe_paper_view") == "authorization" and archive
                     and re.fullmatch(r"VF-[0-9a-f]{64}", str(archive.get("revision", "")))):
                 comparison.setdefault("paper_report_id", archive["revision"])
@@ -1197,24 +1210,17 @@ class Coordinator:
 
     def _claim(self):
         now = time.time()
+        now_iso = _now()
+        token = _identifier("worker")
         with self._db(write=True) as db:
-            row = db.execute(
-                """SELECT j.* FROM jobs AS j LEFT JOIN jobs AS parent ON parent.id = j.report_job_id
-                   WHERE (j.status = 'queued' OR (j.status = 'running' AND j.lease_until < ?))
-                   AND (parent.id IS NULL OR parent.status IN ('completed', 'failed') OR parent.result <> '{}')
-                   AND NOT EXISTS (SELECT 1 FROM jobs earlier WHERE earlier.conversation_id=j.conversation_id
-                       AND earlier.rowid<j.rowid AND earlier.status IN ('queued','running'))
-                   ORDER BY j.rowid LIMIT 1""",
-                (now,),
-            ).fetchone()
+            row = coordinator_store.claim_next_job(
+                db, now_epoch=now, now_iso=now_iso, lease_seconds=self._lease_seconds, token=token
+            )
             if row is None:
                 return None, None
-            token = _identifier("worker")
-            db.execute(
-                """UPDATE jobs SET status = 'running', lease_owner = ?, lease_until = ?,
-                       started_at = COALESCE(started_at, ?) WHERE id = ?""",
-                (token, now + self._lease_seconds, _now(), row["id"]),
-            )
+            created_dt = datetime.fromisoformat(row["created_at"].replace("Z", "+00:00"))
+            queue_ms = max(0.0, round((datetime.now(timezone.utc) - created_dt).total_seconds() * 1000.0, 2))
+            coordinator_store.record_timings(db, row["id"], queue_ms=queue_ms)
             t = wording(json.loads(row["options"]).get("output_language"))
             if row["status"] == "running":
                 self._event(db, row["id"], "A5", "resumed", t("服務重新接手未完成的任務", "The service resumed the unfinished job."))
@@ -1225,18 +1231,12 @@ class Coordinator:
     def _renew(self, job_id, token, done):
         while not done.wait(self._lease_seconds / 3):
             with self._db(write=True) as db:
-                changed = db.execute(
-                    "UPDATE jobs SET lease_until = ? WHERE id = ? AND lease_owner = ? AND status = 'running'",
-                    (time.time() + self._lease_seconds, job_id, token),
-                ).rowcount
-            if not changed:
-                return
+                if not coordinator_store.renew_lease(db, job_id, token, lease_seconds=self._lease_seconds):
+                    return
 
     @staticmethod
     def _ensure_owner(db, job_id, token):
-        if db.execute(
-            "SELECT 1 FROM jobs WHERE id = ? AND lease_owner = ? AND status = 'running'", (job_id, token)
-        ).fetchone() is None:
+        if not coordinator_store.owns_lease(db, job_id, token):
             raise _LeaseLost
 
     def _reply_to_chat(self, job):
@@ -2078,7 +2078,11 @@ class Coordinator:
         )
         heartbeat.start()
         try:
+            exec_started = time.monotonic()
             self._execute(job, token)
+            exec_ms = round((time.monotonic() - exec_started) * 1000.0, 2)
+            with self._db(write=True) as db:
+                coordinator_store.record_timings(db, job["id"], execution_ms=exec_ms)
         finally:
             self._research_keys.pop(job["id"], None)
             self._strategy_keys.pop(job["id"], None)
