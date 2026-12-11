@@ -14,6 +14,7 @@ import requests
 from urllib3.exceptions import ReadTimeoutError
 
 from . import env as _env  # Load the project's .env through the existing loader.
+from . import investat_credentials
 
 
 MCP_URL = "https://investat.ai/api/mcp/feed"
@@ -76,8 +77,10 @@ def _retry_after(value, *, now=None):
 
 
 def get_token(token: Optional[str] = None) -> str:
-    """Resolve an explicit token or the .env/system default, without changing it."""
-    value = os.getenv("INVESTAT_MCP_TOKEN") if token is None else token
+    """Prefer an explicit argument, then the saved token, then the environment."""
+    value = token
+    if value is None:
+        value = investat_credentials.saved_token() or os.getenv("INVESTAT_MCP_TOKEN")
     if not value:
         raise InvestatError("missing_token")
     if not isinstance(value, str) or "\r" in value or "\n" in value:

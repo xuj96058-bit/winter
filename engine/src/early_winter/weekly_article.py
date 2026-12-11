@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import date
 import math
 
+from .weekly_language import language_text, market_text
 from .weekly_archive import load_report, save_report
 from .weekly_research import _escape, _stamp, _url
 
@@ -100,6 +101,7 @@ def _reference_order(report, sources):
 
 def edited_blocks(report):
     """Markdown and figure objects in their authored reading order, shared by all renderers."""
+    tr = language_text(report.get("output_language", "zh-Hant"))
     article = report.get("weekly_editorial") or {}
     sources = {row["id"]: row for row in report["evidence"]}
     order = _reference_order(report, sources)
@@ -138,8 +140,8 @@ def edited_blocks(report):
 
     yield "text", "# " + report["title"]
     standalone = not article and len(report.get("studies", [])) == 1
-    credit = "Earlywinter 專題研報" if standalone else "Earlywinter"
-    yield "text", f"資料截至 {report['week_end']} ｜ {credit}"
+    credit = tr("Earlywinter 專題研報", "Earlywinter research note") if standalone else "Earlywinter"
+    yield "text", tr(f"資料截至 {report['week_end']} ｜ {credit}", f"Data through {report['week_end']} | {credit}")
     lead_in_sections = article.get("editor") == "analyst" or bool(
         article.get("sections") and report.get("summary") == article["sections"][0]["analysis"])
     if article and not lead_in_sections and report.get("summary"):
@@ -149,45 +151,47 @@ def edited_blocks(report):
         yield "text", article["review_note"]
     for study in report.get("studies", []):
         if not standalone:
-            yield "text", "## 專題研報 · " + study["title"]
+            yield "text", tr("## 專題研報 · ", "## Research note · ") + study["title"]
         if study.get("question") and study["question"] != study["title"]:
             yield "text", study["question"]
         yield from section_blocks(study["sections"], lead=True)
         if study.get("review_note"):
             yield "text", study["review_note"]
     if report["opportunities"]:
-        yield "text", "## 投資追蹤"
+        yield "text", tr("## 投資追蹤", "## Investment watchlist")
     for idea in report["opportunities"]:
         yield "text", "### " + idea["title"]
-        yield "text", f"{idea['symbol']} 相對 {idea['benchmark']} ｜ {idea['horizon']}"
+        yield "text", tr(f"{idea['symbol']} 相對 {idea['benchmark']} ｜ {idea['horizon']}", f"{idea['symbol']} versus {idea['benchmark']} | {idea['horizon']}")
         yield "text", idea["thesis"] + "　" + citations(idea["evidence_ids"])
         yield "text", idea["pricing"]
         yield "text", idea["catalyst"]
         yield "text", idea["invalidation"]
-    yield "text", "## 資料來源"
+    yield "text", tr("## 資料來源", "## Sources")
     coverage_note = article.get("coverage_note") or report.get("coverage", {}).get("note")
     if coverage_note:
         yield "text", coverage_note
     notes = []
     for ref in order:
         source = sources[ref]
-        title = _escape(source.get("label") or source.get("title") or ref)
+        name = source.get("label") or source.get("title") or ref
+        title = _escape(tr(name, market_text(name)))
         url = _url(source.get("source_url") or source.get("url"))
         period = str(source.get("published_at") or source.get("end_date") or "")[:10]
         if source.get("start_date") and source.get("end_date"):
-            period = str(source["start_date"]) + " 至 " + str(source["end_date"])
-        attribution = " · ".join(str(x) for x in (source.get("source") or source.get("publisher"), period) if x)
+            period = str(source["start_date"]) + tr(" 至 ", " to ") + str(source["end_date"])
+        attribution = " · ".join(str(x) for x in (tr(source.get("source"), market_text(source.get("source"))) or source.get("publisher"), period) if x)
         notes.append(f"{numbers[ref]}. " + (f"[{title}]({url})" if url else title) + "　" + _escape(attribution))
     yield "text", "\n".join(notes)
 
 
 def edited_markdown(report):
+    tr = language_text(report.get("output_language", "zh-Hant"))
     blocks = []
     for kind, value in edited_blocks(report):
         if kind == "text":
             blocks.append(value)
             continue
-        lines = ["| 項目 | " + _escape(value["unit"]) + " |", "|---|---:|"]
+        lines = [tr("| 項目 | ", "| Item | ") + _escape(value["unit"]) + " |", "|---|---:|"]
         lines += [f"| {_escape(p['label'])} | {p['value']:,} |" for p in value["points"]]
         blocks.append("\n".join(lines))
     return "\n\n".join(blocks)

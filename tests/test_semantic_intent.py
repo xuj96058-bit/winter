@@ -15,7 +15,7 @@ class SemanticIntentTests(unittest.TestCase):
                                                     str(engine / "vendor/ndxbots/src"), *sys.path]))
         self.key = "test-only-credential"
         self.decision = dict(intent="research", reason="詢問按月投入的時機。",
-                             question="", reference_job_id="", followup=False)
+                             question="", reference_job_id="", followup=False, answer="")
 
     def response(self, decision, usage=None):
         return {"status": "completed", "output": [

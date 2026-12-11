@@ -1,4 +1,6 @@
+from contextlib import closing
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -46,6 +48,20 @@ class EquityResearchTests(unittest.TestCase):
 
     def research(self, question, when="2026-11-19", **context):
         return a1.run_report({"question": question, "as_of": when, **context}, lambda _: None)
+
+    def test_news_leads_add_matching_dated_content_to_existing_company_evidence(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(equity, "PRIVATE", Path(temp)):
+            with closing(sqlite3.connect(Path(temp) / "research.sqlite3")) as db:
+                db.execute("CREATE TABLE research_sources (body_json, available_at, published_at)")
+                for name, day in (("newest", 5), ("next", 4), ("lead", 3), ("later", 6), ("other", 2)):
+                    stamp = f"2026-01-{day:02}T11:00:00Z"
+                    record = {"id": name, "url": "https://example.org/" + name, "title": name, "text": "Filed results",
+                              "entities": ["AMD" if name == "other" else "COST"], "published_at": stamp, "captured_at": stamp}
+                    db.execute("INSERT INTO research_sources VALUES(?,?,?)", (json.dumps(record), stamp, stamp))
+                db.commit()
+            urls = {"https://example.org/" + name for name in ("lead", "later", "other")}
+            rows = equity._research_sources("COST", equity._cutoff("2026-01-06T10:59:59Z"), urls)
+            self.assertEqual([row["id"] for row in rows], ["newest", "next", "lead"])
 
     def test_named_stock_uses_dated_issuer_results_and_market_specific_quote(self):
         result = self.research("中芯國際,值得買入嗎")

@@ -29,7 +29,7 @@ def import_chat_files(store, uploads):
                 raise ValueError("每份文件最多 20 MB。")
             # Preserve the file extension for long titles in the source picker.
             title = filename if len(filename) <= 200 else filename[:200 - len(suffix)] + suffix
-            source = store.import_source(filename, upload.getvalue(), title=title)
+            source = store.import_source(filename, upload.getvalue(), title=title, share_pdf=False)
         except ValueError as error:
             errors.append(f"{filename or '未命名檔案'}：{error}")
         except (OSError, sqlite3.Error):

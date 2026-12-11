@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .report_language import tr
+
 import re
 
 from .analysis_errors import ModelResponseError, ProviderConfigurationError
@@ -94,7 +96,7 @@ def merge_search_sources(sources, supplements):
         identifier = f"S{index}"
         included = content[:min(3000, remaining)]
         added.append({"id": identifier, "title": title, "url": url,
-            "content": included, "publisher": _text(raw.get("publisher"), 240) or "xAI 搜尋整理",
+            "content": included, "publisher": _text(raw.get("publisher"), 240) or tr("xAI 搜尋整理", 'xAI search summary'),
             "source_type": "search", "content_scope": "search_summary",
             "retrieved_at": _text(raw.get("retrieved_at"), 120) or None,
             "publication_date": _date_label(raw.get("publication_date")),
@@ -142,8 +144,8 @@ def parse_research_change(value, sources):
 
 def unavailable_research_change():
     return {"status": "insufficient",
-            "new_information": {"text": "尚未取得可核對的前後研究比較。", "source_ids": []},
-            "reason": {"text": "前次結論仍為歷史假說，不能據此認定已被本次資料支持或推翻。", "source_ids": []}}
+            "new_information": {"text": tr("尚未取得可核對的前後研究比較。", "There is no verifiable comparison with the prior research."), "source_ids": []},
+            "reason": {"text": tr("前次結論仍為歷史假說，不能據此認定已被本次資料支持或推翻。", "The previous conclusion remains a historical hypothesis. Its status is unresolved."), "source_ids": []}}
 
 
 def change_paragraphs(draft):

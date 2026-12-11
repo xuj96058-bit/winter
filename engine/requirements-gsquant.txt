@@ -1,0 +1,8 @@
+# Dedicated CPython 3.12 environment, independent of Winter and Qlib.
+# From the Winter root on Windows:
+# py -3.12 -m venv engine/.venv-gsquant
+# engine/.venv-gsquant/Scripts/python -m pip install -r engine/requirements-gsquant.txt
+gs-quant==2.3.4
+pandas==3.1.2
+numpy==2.5.5
+scipy==1.18.1

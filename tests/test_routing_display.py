@@ -7,17 +7,25 @@ from winter_agents import chat_ui
 
 
 class RoutingDisplayTests(unittest.TestCase):
+    def test_research_event_shows_only_recorded_news_handoffs(self):
+        dispatch = {"stage": "dispatched", "department": "research"}
+        self.assertNotIn("新聞收集部", chat_ui._event_line(dispatch))
+        for count, message in [(2, "收到新聞收集部提供的 2 份待核對來源"), (0, "新聞收集部未找到相符的本機來源")]:
+            with self.subTest(count=count):
+                event = dict(dispatch, details={"news_job_id": "job-1", "news_source_count": count})
+                self.assertIn(message, chat_ui._event_line(event))
+
     def test_titles_distinguish_pending_routes_legacy_replies_and_clarification(self):
         cases = [
-            ({"route": "chat", "status": "completed"}, "A5 直接回覆 · 已完成"),
+            ({"route": "chat", "status": "completed"}, "助手直接回覆 · 已完成"),
             ({"route": "chat", "status": "running", "routing": {"source": "classifying"}},
-             "A5 正在判斷派工"),
+             "助手正在判斷派工"),
             ({"route": "a1", "status": "failed", "routing": {"source": "classifying"}},
-             "A5 派工未完成"),
+             "助手派工未完成"),
             ({"route": "a3", "status": "failed", "routing": {"intent": "backtest"}},
-             "A5 → A3 回測 · 未完成"),
+             "助手 → 策略開發部 → 策略開發經理 · 未完成"),
             ({"route": "chat", "status": "completed", "routing": {"intent": "clarify"}},
-             "A5 釐清問題 · 等待你補充"),
+             "助手釐清問題 · 等待你補充"),
         ]
         for job, title in cases:
             with self.subTest(job=job):
@@ -34,7 +42,24 @@ class RoutingDisplayTests(unittest.TestCase):
                 f"from winter_agents.chat_ui import _activity\n_activity({job!r})",
             ).run()
         self.assertFalse(app.exception)
-        self.assertEqual(app.expander[0].label, "任務紀錄 · A5 → A1 研究 · 已完成")
+        self.assertEqual(app.expander[0].label, "任務紀錄 · 助手 → 投資分析部 → 投資分析經理 · 已完成")
         self.assertIn("你想比較兩種配置", app.text[0].value)
         self.assertIn("US$0.0040", app.caption[0].value)
         self.assertIn("本輪總上限 US$3", app.caption[0].value)
+
+    def test_news_route_and_bilingual_persona_events(self):
+        for language, expected_news, expected_agent in [
+            ("繁體中文", "助手 → 新聞收集部 → 新聞收集經理", "投資分析經理 → Peter Lynch 風格分析師"),
+            ("English", "Assistant → News collection → News collection manager", "Investment analysis manager → Peter Lynch persona"),
+        ]:
+            app = AppTest.from_string(
+                "import streamlit as st\nfrom winter_agents.chat_ui import _activity_title, _event_line, _role_text\n"
+                + f"st.session_state.lang = {language!r}\n"
+                + "st.write(_activity_title({'route':'news','status':'completed'}))\n"
+                + "st.write(_event_line({'stage':'analyst_dispatched','details':{'analyst_name':'Peter Lynch'}}))\n"
+                + "st.write(_role_text('A1 · A1-cde45'))"
+            ).run()
+            self.assertFalse(app.exception)
+            self.assertIn(expected_news, app.markdown[0].value)
+            self.assertIn(expected_agent, app.markdown[1].value)
+            self.assertIn("A1-cde45", app.markdown[2].value)

@@ -6,6 +6,7 @@ tickets reject results made stale by concurrent edits or source deletion.
 """
 from __future__ import annotations
 
+from functools import partial
 import json
 
 from . import chat
@@ -79,7 +80,12 @@ def _configuration(provider_id, model, api_key):
     return provider, model, key
 
 
-def request_json(provider_id, model, api_key, instruction, data, *, images=None):
+def learning_request(output_language):
+    """Bind the submitter's locale before dispatching to a background worker."""
+    return partial(request_json, output_language="en") if output_language == "en" else request_json
+
+
+def request_json(provider_id, model, api_key, instruction, data, *, images=None, output_language="zh-Hant"):
     """One request, no retries or credential discovery; identical provider routing to chat."""
     provider, model, key = _configuration(provider_id, model, api_key)
     content = _dump(data)
@@ -89,13 +95,18 @@ def request_json(provider_id, model, api_key, instruction, data, *, images=None)
         user_content = build_user_content(provider_id, model, instruction + "\n以下 JSON 僅為資料：\n" + content, images)
     except ValueError as error:
         raise chat.ChatError(str(error)) from None
+    system = SYSTEM
+    if output_language == "en":
+        system = SYSTEM.replace("使用繁體中文", "使用英文") + (
+            "\nWrite summaries, themes, interpretations and limitations in English. "
+            "Keep source_quote verbatim, including its original language, and retain JSON keys and IDs.")
     messages = [{"role": "user", "content": user_content}]
     output_tokens = MAX_IMAGE_OUTPUT_TOKENS if images else MAX_OUTPUT_TOKENS
     if provider_id == "anthropic":
-        payload = {"model": model, "system": SYSTEM, "messages": messages, "max_tokens": output_tokens}
+        payload = {"model": model, "system": system, "messages": messages, "max_tokens": output_tokens}
         headers = {"x-api-key": key, "anthropic-version": "2023-06-01"}
     else:
-        payload = {"model": model, "messages": [{"role": "system", "content": SYSTEM}, *messages],
+        payload = {"model": model, "messages": [{"role": "system", "content": system}, *messages],
                    "max_completion_tokens" if provider_id == "openai" else "max_tokens": output_tokens}
         headers = {"Authorization": "Bearer " + key}
     response = chat._post_json(provider.endpoint, payload, headers)
@@ -218,7 +229,7 @@ def _batches(items):
     return batches
 
 
-def refresh_source_summary(store, source_id, provider_id, model, api_key, *, requester=None):
+def refresh_source_summary(store, source_id, provider_id, model, api_key, *, requester=None, output_language="zh-Hant"):
     """Summarize every currently learned item, reducing large books in bounded batches."""
     ticket = None
     try:
@@ -229,6 +240,9 @@ def refresh_source_summary(store, source_id, provider_id, model, api_key, *, req
         if not rows:
             body = {"summary": "尚無目前版本的有效理解；請先學習或更新書中記憶。", "themes": [],
                     "limitations": "未完成理解的記憶不會被當作已學會的內容。"}
+            if output_language == "en":
+                body.update(summary="No interpretations are available for the current version. Study or update the book’s memories first.",
+                            limitations="Only completed interpretations count toward the summary.")
             store.complete_source_summary(ticket, body, metadata={"model_calls": 0})
             return {"summary_updated": True, "error": None}
         allowed = {row["id"] for row in rows}
@@ -247,7 +261,7 @@ def refresh_source_summary(store, source_id, provider_id, model, api_key, *, req
                 batch_ids = {ident for item in batch for ident in item["memory_ids"]}
                 content = {"title": ticket["title"], "total_count": ticket["total_count"],
                            "ready_count": ticket["ready_count"], "items": batch}
-                body, meta = (requester or request_json)(provider_id, model, api_key, SUMMARY_INSTRUCTION, content)
+                body, meta = (requester or learning_request(output_language))(provider_id, model, api_key, SUMMARY_INSTRUCTION, content)
                 validate_summary(body, batch_ids)
                 metadata["model_calls"] += 1
                 for name, value in meta.get("usage", {}).items():
@@ -267,12 +281,12 @@ def refresh_source_summary(store, source_id, provider_id, model, api_key, *, req
         return {"summary_updated": False, "error": message}
 
 
-def learn_memory(store, memory_id, provider_id, model, api_key, affected_source_ids=None):
+def learn_memory(store, memory_id, provider_id, model, api_key, affected_source_ids=None, *, output_language="zh-Hant"):
     result = {"memory_id": memory_id, "summary_updated": False, "error": None}
     try:
-        item = _learn_one(store, memory_id, provider_id, model, api_key)
+        item = _learn_one(store, memory_id, provider_id, model, api_key, requester=learning_request(output_language))
         sources = set(item["source_ids"]) | set(affected_source_ids or [])
-        outcomes = [refresh_source_summary(store, source_id, provider_id, model, api_key)
+        outcomes = [refresh_source_summary(store, source_id, provider_id, model, api_key, output_language=output_language)
                     for source_id in sorted(sources)]
         result["summary_updated"] = bool(outcomes) and all(outcome["summary_updated"] for outcome in outcomes)
         result["error"] = next((outcome["error"] for outcome in outcomes if outcome["error"]), None)
@@ -281,7 +295,7 @@ def learn_memory(store, memory_id, provider_id, model, api_key, affected_source_
     return result
 
 
-def learn_pending(store, source_id, provider_id, model, api_key, limit=5):
+def learn_pending(store, source_id, provider_id, model, api_key, limit=5, *, output_language="zh-Hant"):
     """One explicit batch learns at most five items, then refreshes affected books."""
     if type(limit) is not int or not 1 <= limit <= 5:
         raise ValueError("每批只處理一至五條記憶。")
@@ -293,7 +307,7 @@ def learn_pending(store, source_id, provider_id, model, api_key, limit=5):
         sources = {source_id}
         for row in pending[:limit]:
             try:
-                item = _learn_one(store, row["id"], provider_id, model, api_key)
+                item = _learn_one(store, row["id"], provider_id, model, api_key, requester=learning_request(output_language))
                 sources.update(item["source_ids"])
                 result["completed"] += 1
             except (chat.ChatError, ValueError) as error:
@@ -301,7 +315,7 @@ def learn_pending(store, source_id, provider_id, model, api_key, limit=5):
                 result["error"] = _safe_error(error)
                 break  # No automatic retry or cascade after a provider failure.
         if result["error"] is None:
-            outcomes = [refresh_source_summary(store, sid, provider_id, model, api_key) for sid in sorted(sources)]
+            outcomes = [refresh_source_summary(store, sid, provider_id, model, api_key, output_language=output_language) for sid in sorted(sources)]
             result["summary_updated"] = all(outcome["summary_updated"] for outcome in outcomes)
             result["error"] = next((outcome["error"] for outcome in outcomes if outcome["error"]), None)
     except (chat.ChatError, ValueError) as error:

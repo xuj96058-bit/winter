@@ -59,6 +59,14 @@ citations 列出正文引用的 ID，gaps 誠實列出未解決問題。保存�
 """
 
 
+def _task_system(language):
+    if language == "en":
+        return SYSTEM.replace("使用繁體中文", "使用英文") + (
+            "\nWrite the report title, body, gaps and other reader-facing text in English, regardless of "
+            "the language of the objective or evidence. Preserve source quotations, citation IDs, data and schema keys.")
+    return SYSTEM
+
+
 def _key(knowledge, identifier):
     return str(knowledge.path.resolve()), identifier
 
@@ -134,7 +142,7 @@ def _public(knowledge, record, body):
     result["harness"] = harness.public_metadata(body.get("harness"))
     if result["resumable"]:
         try:
-            harness.validate_execution(body.get("harness"), current_core=SYSTEM)
+            harness.validate_execution(body.get("harness"), current_core=_task_system(body.get("output_language")))
         except (ValueError, OSError, TypeError, KeyError):
             result["resumable"] = False
             code = "harness_changed"
@@ -180,7 +188,7 @@ def start_task(knowledge_store, objective, *, provider_id, model, api_key, sourc
                retrieval_mode=None, as_of=None, max_steps=12, max_search_calls=2,
                timeout_seconds=600, background=True, model_step=None, tools_factory=None,
                harness_config=None, experiment_id=None, financial_news_enabled=False, chat_id=None,
-               weekly_report_id=None, experiment_selection=None, include_relations=True):
+               weekly_report_id=None, experiment_selection=None, include_relations=True, output_language="zh-Hant"):
     if not isinstance(objective, str) or not 1 <= len(objective.strip()) <= 4000:
         raise ValueError("研究目標須為 1–4000 字。")
     if chat_id is not None and (not isinstance(chat_id, str) or not re.fullmatch(r"[0-9a-f]{32}", chat_id)):
@@ -219,10 +227,10 @@ def start_task(knowledge_store, objective, *, provider_id, model, api_key, sourc
     objective = clean(objective.strip(), (api_key, search_api_key))
     if "[憑證已移除]" in objective:
         raise ValueError("請只在密碼欄輸入 Key，研究目標不應包含憑證。")
-    sealed_harness = harness.seal_execution(harness_config, SYSTEM, experiment_id=experiment_id)
+    sealed_harness = harness.seal_execution(harness_config, _task_system(output_language), experiment_id=experiment_id)
     if clean(sealed_harness, (api_key, search_api_key)) != sealed_harness:
         raise ValueError("研究配置不可包含憑證或密碼。")
-    body = dict(version=1, objective=objective, source_ids=selected, snapshot=snapshot,
+    body = dict(version=1, objective=objective, output_language=output_language, source_ids=selected, snapshot=snapshot,
         as_of=cutoff.astimezone(timezone.utc).isoformat(), news_db_path=str(news_db_path) if news_db_path else None,
         search_enabled=search_enabled, financial_news_enabled=financial_news_enabled,
         live_news=as_of is None, include_x=include_x, retrieval_mode=retrieval_mode, include_relations=include_relations,
@@ -282,7 +290,7 @@ def _launch(knowledge, identifier, api_key, search_api_key, background, model_st
         if existing and existing[1].is_alive():
             raise ValueError("此任務的上一個步驟仍在結束，請稍後再續跑。")
         def claim(row, body):
-            harness.validate_execution(body.get("harness"), current_core=SYSTEM)
+            harness.validate_execution(body.get("harness"), current_core=_task_system(body.get("output_language")))
             row.update(status="running", generation=generation, owner_pid=os.getpid(), owner_token=_OWNER,
                        owner_identity=_identity(os.getpid()) or "?", error_code="")
         ledger.mutate(identifier, claim, statuses={"queued", "paused", "interrupted"})

@@ -3,6 +3,8 @@ from datetime import date, datetime, time, timedelta, timezone
 
 import streamlit as st
 
+from .i18n import tr
+
 from .conversation import context_metadata
 from .task_store import TaskLedger
 
@@ -38,9 +40,9 @@ def render_task_links(knowledge, chat_id, target):
     tasks = TaskLedger(knowledge).chat_tasks(chat_id)
     if not tasks:
         return
-    with target.popover("本對話的研究任務", icon=":material/science:"):
-        from .task_ui import _STATUS
+    with target.popover(tr("本對話的研究任務", "Research tasks in this conversation"), icon=":material/science:"):
+        from .task_ui import _STATUS, _label
         for task in tasks:
-            label = _STATUS.get(task["status"], "研究任務")
+            label = _label(_STATUS, task["status"], tr("研究任務", "Research task"))
             st.button(f"{task['created_at'][:10]} · {label} · {task['id'][-6:]}",
                       key="chat-related-" + task["id"], on_click=open_task, args=(task["id"],))

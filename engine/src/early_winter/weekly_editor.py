@@ -7,6 +7,7 @@ import re
 from copy import deepcopy
 from uuid import uuid4
 
+from .weekly_language import chinese, english, language_text, market_text
 from .weekly_archive import append_study_edition, archive_path, load_report
 from .weekly_article import _chart, edited_markdown, publish_edited_article, source_refs
 from .weekly_research import _change, _stamp
@@ -81,7 +82,7 @@ def _as_of_view(report):
     return report
 
 
-def _request(report, focus, catalog=None):
+def _request(report, focus, catalog=None, *, output_language="zh-Hant"):
     evidence = report["evidence"]
     investigation = report.get("investigation") or {}
     catalog = _catalog(report) if catalog is None else catalog
@@ -125,7 +126,13 @@ def _request(report, focus, catalog=None):
     if any("daily_levels" in row for row in rows):
         packet["daily_level_basis"] = "daily_levels 只列該市場有報價的日期。計算週內變化時，寫明起訖觀測日期並引用該行情編號。"
     def messages():
-        return [{"role":"system","content":SYSTEM},
+        system = SYSTEM
+        if output_language == "en":
+            system = SYSTEM.replace("交付繁體中文、供投資研究使用的文章", "交付英文、供投資研究使用的文章")
+            system += ("\nWrite all reader-facing fields in English, including the title, headings, analysis, "
+                       "conditions and opportunities, even if the question, archived articles or source texts "
+                       "are in Chinese. Preserve exact evidence IDs, ticker symbols, numbers and JSON keys.")
+        return [{"role":"system","content":system},
                 {"role":"user","content":json.dumps(packet, ensure_ascii=False, separators=(",",":"))}]
 
     def within_limit():
@@ -153,7 +160,7 @@ def _request(report, focus, catalog=None):
     return messages(), [tool]
 
 
-def _market_figure(section, evidence):
+def _market_figure(section, evidence, tr=chinese):
     """Build a like-for-like comparison, or show the dated levels of one cited series."""
     groups = {}
     for ref in source_refs(section["evidence_ids"], evidence):
@@ -172,22 +179,25 @@ def _market_figure(section, evidence):
         return None
     (start, end, metric, change_unit), rows = max(groups.items(), key=lambda pair: len(pair[1]))
     if len(rows) > 1 and change_unit in {"%", "bp"}:
-        unit = "基點" if change_unit == "bp" else "%"
+        unit = tr("基點", "bp") if change_unit == "bp" else "%"
         caption = (f"{start} 至 {end}，按同日觀測的期末與期初報價計算。"
                    + ("價格漲跌按各自報價貨幣計算。" if change_unit == "%" else "百分率的變動以基點表示。"))
-        return {"title": "、".join(r["symbol"] for r in rows) + " 的同期變動",
+        if tr is english:
+            caption = f"Between the closing observations on {start} and {end}. " + (
+                "Price changes use each series' quote currency." if change_unit == "%" else "Yield and spread changes are in basis points.")
+        return {"title": tr("、", ", ").join(r["symbol"] for r in rows) + tr(" 的同期變動", " changes over the same period"),
                 "unit": unit, "caption": caption, "evidence_ids": [r["id"] for r in rows],
-                "points": [{"label": r["label"], "value": round(r["change"], 2)} for r in rows]}
+                "points": [{"label": tr(r["label"], market_text(r["label"])), "value": round(r["change"], 2)} for r in rows]}
     row = rows[0]
     levels = {p["date"]: p["value"] for p in row.get("daily_levels", [])
               if start <= p["date"] <= end and type(p["value"]) in (int, float) and math.isfinite(p["value"])}
     levels.update({start: row["previous"], end: row["value"]})
-    return {"title": row["label"] + "的報價", "unit": row["unit"], "evidence_ids": [row["id"]],
-            "caption": f"{start} 至 {end}，按有報價的觀測日排列。", "points": [
+    return {"title": tr(row["label"] + "的報價", market_text(row["label"]) + " levels"), "unit": tr(row["unit"], market_text(row["unit"])), "evidence_ids": [row["id"]],
+            "caption": tr(f"{start} 至 {end}，按有報價的觀測日排列。", f"Available observations from {start} to {end}."), "points": [
                 {"label": day, "value": levels[day]} for day in sorted(levels)]}
 
 
-def _attach_figures(sections, catalog, evidence):
+def _attach_figures(sections, catalog, evidence, tr=chinese):
     used = set()
     chart_sources = {key: set(source_refs(chart["evidence_ids"], evidence)) for key, chart in catalog.items()}
     for section in sections:
@@ -211,12 +221,12 @@ def _attach_figures(sections, catalog, evidence):
             section["charts"].append(matches[0])
             return
     for section in sections:
-        if chart := _market_figure(section, evidence):
+        if chart := _market_figure(section, evidence, tr):
             section["charts"].append(chart)
             return
 
 
-def publish_study(report, *, focus="", writer, db_path=None, review_note=""):
+def publish_study(report, *, focus="", writer, db_path=None, review_note="", output_language="zh-Hant"):
     from .weekly_claims import checked_prose, release_owners
     if not isinstance(focus, str) or len(focus) > 320:
         raise ValueError("專題問題過長。")
@@ -225,8 +235,12 @@ def publish_study(report, *, focus="", writer, db_path=None, review_note=""):
     if report is None:
         raise ValueError("找不到所選週報版本。")
     report = _as_of_view(report)
+    tr = language_text(output_language)
     catalog = _catalog(report)
-    messages, tools = _request(report, focus, catalog)
+    if report.get("output_language", "zh-Hant") != output_language:
+        # Prefer a directly cited market figure to a saved chart captioned in the other language.
+        catalog = {}
+    messages, tools = _request(report, focus, catalog, output_language=output_language)
     result = writer(messages=messages, tools=tools, tool_choice="required")
     calls = result.get("calls", [])
     if len(calls) != 1 or calls[0].get("name") != "publish_weekly_study":
@@ -248,7 +262,10 @@ def publish_study(report, *, focus="", writer, db_path=None, review_note=""):
         values = []
         for ref in source_refs(refs, evidence_by_id):
             item = evidence_by_id[ref]
-            if "change" in item:
+            if "change" in item and tr is english:
+                values.append(f"From {item['start_date']} to {item['end_date']}, {market_text(item['label'])} "
+                              f"moved {_change(item['change'], item['change_unit'], tr)}. ")
+            elif "change" in item:
                 values.append(f"{item['start_date']} 至 {item['end_date']}，{item['label']}變動 "
                               f"{_change(item['change'], item['change_unit'])}。")
         return "".join(values[:2])
@@ -282,7 +299,7 @@ def publish_study(report, *, focus="", writer, db_path=None, review_note=""):
         part["analysis"] = (market_anchor(refs) if lead_was_removed else "") + analysis
         if not analysis:
             continue
-        part["heading"] = part["heading"] or "證據與判斷"
+        part["heading"] = part["heading"] or tr("證據與判斷", "Evidence and assessment")
         part["evidence_ids"] = list(dict.fromkeys(refs))
         part["chart_ids"] = [key for key in block.get("chart_ids", []) if isinstance(key, str)]
         if structured and any(old["analysis"] == part["analysis"] and old["evidence_ids"] == part["evidence_ids"]
@@ -291,7 +308,7 @@ def publish_study(report, *, focus="", writer, db_path=None, review_note=""):
         structured.append(part)
     if not structured:
         raise ValueError("主文的量化陳述無法核對，原有週報仍可閱讀。")
-    _attach_figures(structured, catalog, evidence_by_id)
+    _attach_figures(structured, catalog, evidence_by_id, tr)
     title = checked(title, {ref for part in structured for ref in part["evidence_ids"]}, structured[0]["heading"])
     market_symbols = {row.get("symbol") for row in report["evidence"] if row.get("symbol")}
     proposals = []
@@ -303,23 +320,37 @@ def publish_study(report, *, focus="", writer, db_path=None, review_note=""):
         candidate = {key: checked(prose(idea.get(key), 1800),refs) for key in
                      ("title","symbol","benchmark","thesis","pricing","catalyst","invalidation","horizon")}
         if not candidate["pricing"]:
-            candidate["pricing"] = market_anchor(refs) + "現有證據未確認相對估值。"
+            candidate["pricing"] = market_anchor(refs) + tr("現有證據未確認相對估值。", "The available evidence does not establish relative valuation.")
         if not all(candidate.values()):
             continue
-        candidate.update(status="research_lead",status_label="分析師研究線索",evidence_ids=refs)
+        candidate.update(status="research_lead",status_label=tr("分析師研究線索", "Analyst research lead"),evidence_ids=refs)
         proposals.append(candidate)
     study_entry = {"editor":"analyst", "title":title, "question":focus, "sections":structured,
                    "body":"\n\n".join(text for part in structured for text in
                                     (part["heading"], part["analysis"], part["alternative"], part["review_condition"]) if text),
                    "opportunities":proposals, "omitted_unverified_numeric_sentences":removed}
+    if output_language == "en":
+        study_entry["output_language"] = "en"
     if review_note:
         study_entry["review_note"] = prose(review_note, 600)
-    ident = append_study_edition(report, lambda latest:_compose(latest,study_entry), db_path=db_path)
+    ident = append_study_edition(report, lambda latest:_compose(latest, study_entry), db_path=db_path, output_language=output_language)
     return load_report(ident, db_path=db_path)
 
 
 def _compose(report, study_entry):
     edition = deepcopy(report)
+    language = study_entry.get("output_language", "zh-Hant")
+    tr = language_text(language)
+    if edition.get("output_language", "zh-Hant") != language:
+        # A new language branch inherits the immutable evidence, never the previous language's prose.
+        edition.pop("weekly_editorial", None)
+        edition["studies"] = []
+        edition["coverage"] = dict(edition.get("coverage", {}), note=tr(
+            "本期採用所列日期的封存觀測及同期來源。", "This edition uses the dated observations and sources in the selected archive."))
+    if language == "en":
+        edition["output_language"] = language
+    else:
+        edition.pop("output_language", None)
     title, focus = study_entry["title"], study_entry["question"]
     base_md = edition.get("baseline_markdown", report["markdown"])
     edition["baseline_markdown"] = base_md
@@ -329,7 +360,7 @@ def _compose(report, study_entry):
         by_question[focus] = study_entry
         edition["studies"] = list(by_question.values())
         if not edition.get("weekly_editorial"):
-            edition["title"] = title if len(by_question) == 1 else f"{report['week_end']} 市場專題研報"
+            edition["title"] = title if len(by_question) == 1 else tr(f"{report['week_end']} 市場專題研報", f"Market research notes for {report['week_end']}")
             edition["summary"] = study_entry["sections"][0]["analysis"]
     else:
         edition.update(title=title, summary=study_entry["sections"][0]["analysis"], weekly_editorial=study_entry)
@@ -339,8 +370,11 @@ def _compose(report, study_entry):
     edition["opportunities"] = list(ranked.values())
     editorial = edition.get("weekly_editorial") or {}
     if editorial and not editorial.get("coverage_note"):
-        note = edition.get("packet", {}).get("as_of_policy") or edition.get("coverage", {}).get("note")
-        if not note:
+        note = edition.get("packet", {}).get("as_of_policy")
+        if tr is english:
+            note = market_text(note)
+        note = note or edition.get("coverage", {}).get("note")
+        if not note and tr is not english:
             # Old archives sometimes kept the source-method note only in Markdown.
             match = re.search(r"(?m)^## 數據、範圍與來源[ \t]*\n\s*([^\n|#][^\n]*)", base_md)
             note = match[1].strip() if match else ""
@@ -353,7 +387,7 @@ def _compose(report, study_entry):
     return edition
 
 
-def run_analyst(report, *, api_key, focus="", max_usd=0.8, db_path=None):
+def run_analyst(report, *, api_key, focus="", max_usd=0.8, db_path=None, output_language="zh-Hant"):
     from .investment_agent_model import ResponsesInvestmentAgentModel
     from .workbench.research_api import Budget, write_json
 
@@ -365,8 +399,8 @@ def run_analyst(report, *, api_key, focus="", max_usd=0.8, db_path=None):
     def write_draft(**request):
         result = model(**request)
         # The private draft can be rechecked locally after a validation update without another paid request.
-        write_json(run / "draft.json", {"report_id":report["id"], "focus":focus, "calls":result["calls"]})
+        write_json(run / "draft.json", {"report_id":report["id"], "focus":focus, "calls":result["calls"], "output_language":output_language})
         return result
-    edition = publish_study(report, focus=focus, writer=write_draft, db_path=db_path)
+    edition = publish_study(report, focus=focus, writer=write_draft, db_path=db_path, output_language=output_language)
     return edition, budget.summary()
 

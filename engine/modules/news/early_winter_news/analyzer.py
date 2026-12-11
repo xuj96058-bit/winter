@@ -10,6 +10,7 @@ from typing import Any
 from openai import OpenAI
 from pydantic import BaseModel, Field, ValidationError
 from .analysis_errors import ModelResponseError, ProviderConfigurationError
+from .report_language import report_generation, report_prompt, tr
 from .llm_providers import claude_completion, configure_provider_request, get_provider, provider_environment_key, validate_provider_model
 
 
@@ -136,8 +137,9 @@ def post_process_impacts(result: AnalysisResult, *, universe_path=None) -> Analy
                     ticker=ticker,
                     direction=result.extraction.direction if result.extraction.direction in {"positive", "negative", "neutral"} else "neutral",
                     strength="medium",
-                    path="直接",
-                    reason=f"來自實體映射：{', '.join(k for k, v in entity_map.items() if v.replace('.', '-') == ticker)}",
+                    path=tr("直接", "Direct"),
+                    reason=tr("來自實體映射：", "Mapped from the following entities: ") + ", ".join(
+                        k for k, v in entity_map.items() if v.replace(".", "-") == ticker),
                 ))
             seen.add(ticker)
 
@@ -163,9 +165,10 @@ def get_client(*, api_key: str | None = None, base_url: str | None = None) -> Op
     return OpenAI(api_key=api_key, base_url=base_url)
 
 
+@report_generation
 def analyze_news(news_text: str, model: str = None, *, universe_path=None,
                  api_key: str | None = None, base_url: str | None = None,
-                 provider: str | None = None) -> AnalysisResult:
+                 provider: str | None = None, output_language="zh-Hant") -> AnalysisResult:
     """
     對一則新聞做分析師水平的結構化分析。
     """
@@ -222,6 +225,7 @@ JSON Schema:
 - 區分官方公告、媒體報道和研究觀點；置信度是分析自評，不是投資成功概率。
 """
 
+    system = report_prompt(system) + tr("\n請使用繁體中文撰寫所有分析文字。", "")
     user = f"新聞內容：\n{news_text.strip()}"
 
     if provider == "anthropic":
@@ -248,7 +252,31 @@ JSON Schema:
     return post_process_impacts(result, universe_path=universe_path)
 
 
-def format_result(result: AnalysisResult) -> str:
+@report_generation
+def format_result(result: AnalysisResult, *, output_language="zh-Hant", include_commentary=True) -> str:
+    if output_language == "en" or not include_commentary:
+        extraction = result.extraction
+        lines = []
+        if include_commentary:
+            lines.extend([f"**Event type** {extraction.event_type}", f"**Core facts** {extraction.fact}",
+                          f"**Reasoning** {extraction.reasoning}"])
+        else:
+            lines.append(tr("完整分析可在原始新聞記錄中以英文閱讀。",
+                            "The original analysis is available in Traditional Chinese in the saved news record."))
+        lines.append(tr("**方向** ", "**Direction** ") + extraction.direction)
+        lines.append(tr("**抽取置信度** ", "**Extraction confidence** ") + f"{extraction.confidence:.0%}")
+        lines.append(tr("**受影響標的**", "**Affected securities**"))
+        if not result.impacts:
+            lines.append(tr("沒有明確標的。", "No specific securities identified."))
+        for impact in result.impacts:
+            line = f"- {impact.ticker}: {impact.direction} ({impact.strength})"
+            if include_commentary:
+                line += f" — {impact.path}. {impact.reason}"
+            lines.append(line)
+        if include_commentary:
+            lines.append(f"**Conclusion** {result.summary}")
+        lines.append(tr("**整體置信度** ", "**Overall confidence** ") + f"{result.overall_confidence:.0%}")
+        return "\n\n".join(lines)
     lines = []
     e = result.extraction
     lines.append(f"【事件類型】{e.event_type}")

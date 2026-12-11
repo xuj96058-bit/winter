@@ -15,6 +15,7 @@ from uuid import uuid4
 DEFAULT_DB_PATH = DATA_DIR / "research_reports.db"
 # Deliberately store report facts, not client settings or provider request arguments.
 METADATA_FIELDS = frozenset({
+    "output_language",
     "article_count", "source_count", "warnings", "limitations", "coverage",
     "selection", "generated_at", "duration_seconds", "usage", "report_scope", "review_warnings", "citation_repaired",
     "workflow_stage", "review_status", "structured_draft", "review_findings", "review_summary",

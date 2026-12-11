@@ -59,15 +59,17 @@ class NotificationConfig:
 
 def load_notification_config():
     from . import env  # noqa: F401
+    from .delivery_settings import current
     if os.getenv("TELEGRAM_NOTIFY_ENABLED", "1").strip().casefold() in {"0", "false", "no", "off"}:
         return None
     token = os.getenv("TELEGRAM_NOTIFY_BOT_TOKEN", "").strip()
-    destination = os.getenv("TELEGRAM_NOTIFY_CHAT_ID", "").strip()
+    channels = current()
+    destination = channels["destination"]
     if not token and not destination:
         return None
     if not token or not re.fullmatch(r"-[0-9]+", destination):
         raise ValueError("請同時設定推送 Bot Token 與目的頻道 Chat ID。")
-    if destination == os.getenv("TELEGRAM_CHAT_ID", "").strip():
+    if destination == channels["source"]:
         raise ValueError("新聞來源頻道與推送目的頻道必須不同。")
     return NotificationConfig(token, int(destination))
 
@@ -80,13 +82,13 @@ def initialize_notifications(connection):
         connection.row_factory = sqlite3.Row
     connection.executescript("""
         CREATE TABLE IF NOT EXISTS notification_routes (
-            source TEXT PRIMARY KEY CHECK(source IN ('telegram','investat')),
+            source TEXT PRIMARY KEY CHECK(source IN ('telegram','investat') OR source GLOB 'feed:*'),
             bot_id INTEGER NOT NULL, destination_chat_id INTEGER NOT NULL,
             activated_at REAL NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
             dispatch_owner TEXT, dispatch_until REAL);
         CREATE TABLE IF NOT EXISTS notification_outbox (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            source TEXT NOT NULL CHECK(source IN ('telegram','investat')),
+            source TEXT NOT NULL CHECK(source IN ('telegram','investat') OR source GLOB 'feed:*'),
             source_key TEXT NOT NULL, bot_id INTEGER NOT NULL,
             destination_chat_id INTEGER NOT NULL,
             payload_json TEXT NOT NULL, payload_hash TEXT NOT NULL,
@@ -105,8 +107,8 @@ def initialize_notifications(connection):
 
 
 def _source(source):
-    if source not in SOURCES:
-        raise ValueError("Only Telegram and Investat may produce notifications")
+    if source not in SOURCES and not re.fullmatch(r"feed:[a-z0-9][a-z0-9_-]{0,99}", source):
+        raise ValueError("Unregistered notification source")
 
 
 def has_route(connection, source, config):
@@ -122,7 +124,11 @@ def configure_route(connection, source, config):
     if connection.in_transaction:
         raise ValueError("Activate notification routes outside ingestion transactions")
     with connection:
-        connection.execute("""INSERT INTO notification_routes
+        _activate_route(connection, source, config)
+
+
+def _activate_route(connection, source, config):
+    connection.execute("""INSERT INTO notification_routes
             (source,bot_id,destination_chat_id,activated_at) VALUES(?,?,?,?)
             ON CONFLICT(source) DO UPDATE SET bot_id=excluded.bot_id,
             destination_chat_id=excluded.destination_chat_id,enabled=1,
@@ -136,6 +142,62 @@ def configure_route(connection, source, config):
                 AND notification_routes.destination_chat_id=excluded.destination_chat_id
                 THEN notification_routes.dispatch_until ELSE NULL END""",
             (source, config.bot_id, config.destination_chat_id, time.time()))
+
+
+def feed_subscriptions(connection):
+    if not connection.execute("SELECT 1 FROM sqlite_master WHERE name='feed_push_subscriptions'").fetchone():
+        return []
+    return [row[0] for row in connection.execute("SELECT source FROM feed_push_subscriptions ORDER BY source")]
+
+
+def _upgrade_feed_routes(connection):
+    """Widen the legacy source constraint on opt-in, preserving all queues, IDs and leases atomically."""
+    old = "CHECK(source IN ('telegram','investat'))"
+    new = "CHECK(source IN ('telegram','investat') OR source GLOB 'feed:*')"
+    for table in ("notification_routes", "notification_outbox"):
+        ddl = connection.execute("SELECT sql FROM sqlite_master WHERE name=?", (table,)).fetchone()[0]
+        if old not in ddl:
+            continue
+        indexes = [r[0] for r in connection.execute(
+            "SELECT sql FROM sqlite_master WHERE tbl_name=? AND type IN ('index','trigger') AND sql IS NOT NULL", (table,))]
+        tmp = table + "_feed_upgrade"
+        connection.execute(ddl.replace(table, tmp, 1).replace(old, new))
+        connection.execute(f"INSERT INTO {tmp} SELECT * FROM {table}")
+        connection.execute(f"DROP TABLE {table}")
+        connection.execute(f"ALTER TABLE {tmp} RENAME TO {table}")
+        for statement in indexes:
+            connection.execute(statement)
+
+
+def save_feed_subscriptions(connection, selected, *, allowed, expected):
+    if set(selected) - set(allowed) or not all(re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,99}", k) for k in selected):
+        raise ValueError("未知的新聞來源。 / Unknown feed.")
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        if set(feed_subscriptions(connection)) != set(expected):
+            raise ValueError("推送來源已更新，請重新載入。 / Delivery sources changed. Reload before saving.")
+        if selected:
+            _upgrade_feed_routes(connection)
+        connection.execute("CREATE TABLE IF NOT EXISTS feed_push_subscriptions(source TEXT PRIMARY KEY)")
+        connection.execute("DELETE FROM feed_push_subscriptions")
+        connection.executemany("INSERT INTO feed_push_subscriptions VALUES(?)", [(key,) for key in sorted(set(selected))])
+        removed = set(expected) - set(selected)
+        for key in removed:
+            route = "feed:" + key
+            connection.execute("UPDATE notification_routes SET enabled=0 WHERE source=?", (route,))
+            connection.execute("UPDATE notification_outbox SET state='expired' WHERE source=? AND state IN ('pending','retry')",
+                               (route,))
+
+
+def activate_feed_subscriptions(connection, config):
+    if not feed_subscriptions(connection):
+        return
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        for key in feed_subscriptions(connection):
+            route = "feed:" + key
+            if not has_route(connection, route, config):
+                _activate_route(connection, route, config)
 
 
 def _text(value):
@@ -162,6 +224,8 @@ def _payload(payload):
     value = {key: _text(payload.get(key)) for key in
              ("title", "text", "summary", "published_at", "content_scope")}
     value["url"] = _safe_url(payload.get("url"))
+    if payload.get("source_name"):
+        value["source_name"] = _text(payload["source_name"])
     segments = _segments(payload)
     if segments:
         value["segments"] = segments
@@ -350,7 +414,8 @@ def format_notification(source, payload, *, updated=False):
     if source == "investat":
         for key in ("title", "text", "summary"):
             value[key] = strip_markdown(value[key])
-    source_name = "Investat" if source == "investat" else "實時新聞"
+    source_name = (value.get("source_name") or source[5:]) if source.startswith("feed:") else (
+        "Investat" if source == "investat" else "實時新聞")
     title = value["title"]
     heading = f"{'【更新】' if updated else ''}【{source_name}】" + (" " + title if title else "")
     scope = {"partial_text": "內容範圍：部分正文", "summary": "內容範圍：原有摘要",

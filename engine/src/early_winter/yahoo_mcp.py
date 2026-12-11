@@ -45,6 +45,7 @@ _TOOL_KEYS = {
     "get_quotes": {"symbols"},
     "get_history": {"symbol", "period", "interval", "start", "end"},
     "get_company_info": {"symbol"},
+    "get_sec_filings": {"symbol", "limit"},
     "get_financials": {"symbol", "statement", "freq"},
     "get_news": {"symbol", "limit"},
     "get_recommendations": {"symbol"},
@@ -166,7 +167,7 @@ def validate_request(tool, arguments):
             raise ValueError("query_required_max_200_characters")
         args["query"] = value.strip()
     if "limit" in args:
-        maximum = 25 if tool == "search" else 50
+        maximum = {"search": 25, "get_sec_filings": 100}.get(tool, 50)
         if type(args["limit"]) is not int or not 1 <= args["limit"] <= maximum:
             raise ValueError("invalid_limit")
     enums = {
@@ -191,6 +192,76 @@ def validate_request(tool, arguments):
     if args.get("end") and args["end"] <= args["start"]:
         raise ValueError("end_must_follow_start")
     return args
+
+
+def filing_directory(data, symbol, captured_at=None):
+    """Normalize Yahoo directory entries. A date identifies a filing day, not an acceptance instant."""
+    if not isinstance(data, dict) or data.get("symbol") != symbol or not isinstance(data.get("filings"), list):
+        return []
+    captured = _timestamp(captured_at) if captured_at is not None else datetime.now(timezone.utc)
+    if captured is None:
+        return []
+    rows = []
+    for record in data["filings"][:100]:
+        if not isinstance(record, dict):
+            continue
+        form, day = record.get("type"), record.get("date")
+        if not isinstance(form, str) or not re.fullmatch(r"[A-Z0-9][A-Z0-9 /-]{0,44}", form):
+            continue
+        if not isinstance(day, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+            continue
+        try:
+            if date.fromisoformat(day) > captured.date():
+                continue
+        except ValueError:
+            continue
+        listing = record.get("url")
+        pattern = rf"https://finance\.yahoo\.com/sec-filing/{re.escape(symbol)}/(\d{{10}}-\d{{2}}-\d{{6}})_(\d{{1,10}})/?"
+        match = re.fullmatch(pattern, listing) if isinstance(listing, str) else None
+        if not match or not int(match[2]):
+            continue
+        accession, cik = match[1], str(int(match[2]))
+        path = f"{int(cik):010d}/{accession.replace('-', '')}"
+        documents = {}
+        for label, url in (record["exhibits"].items() if isinstance(record.get("exhibits"), dict) else ()):
+            if not isinstance(label, str) or not re.fullmatch(r"[A-Z0-9][A-Z0-9._ /-]{0,39}", label):
+                continue
+            m = re.fullmatch(rf"https://cdn\.yahoofinance\.com/prod/sec-filings/{path}/([A-Za-z0-9_-][A-Za-z0-9_.-]*\.html?)",
+                             url, flags=re.I) if isinstance(url, str) and len(url) < 2048 else None
+            if m:
+                documents[label] = {"url": url, "sec_url": f"https://www.sec.gov/Archives/edgar/data/{cik}/"
+                                                           f"{accession.replace('-', '')}/{m[1]}"}
+        rows.append({"form": form, "filed_on": day, "accession": accession, "cik": cik, "listing_url": listing,
+                     "documents": documents})
+    return sorted(rows, key=lambda row: (row["filed_on"], row["accession"]), reverse=True)
+
+
+def periodic_filing_leads(directory, period_end="", as_of=None):
+    """Pick original-periodic-document links to read. A filename/date is a discovery hint only."""
+    end = date.fromisoformat(period_end) if period_end else None
+    cutoff = _timestamp(as_of) if as_of else None
+    candidates = []
+    for row in directory:
+        form, filed = row["form"], date.fromisoformat(row["filed_on"])
+        primary = row["documents"].get(form)
+        if form not in {"10-Q", "10-K", "10-Q/A", "10-K/A", "20-F"} or not primary:
+            continue
+        if cutoff and filed >= cutoff.date():
+            # Yahoo gives only a calendar day. Never assume intraday availability.
+            continue
+        if end and not 0 <= (filed - end).days <= 135:
+            continue
+        filename = primary["url"].rsplit("/", 1)[-1]
+        match_hint = bool(end and re.search(r"(?<!\d)" + end.strftime("%Y%m%d") + r"(?!\d)", filename))
+        lead = {k: row[k] for k in ("form", "filed_on", "accession", "cik", "listing_url")}
+        lead.update(primary_document_url=primary["url"], sec_reference_url=primary["sec_url"],
+                    filename_matches_period_end=match_hint)
+        candidates.append((match_hint, lead))
+    if end:
+        if any(item[0] for item in candidates):
+            candidates = [item for item in candidates if item[0]]
+        candidates.sort(key=lambda item: (not item[0], item[1]["filed_on"]))
+    return [row for _, row in candidates[:3]]
 
 
 def safe_child_environment(source=None):
@@ -324,7 +395,7 @@ def _source_url(tool, arguments):
         return "https://finance.yahoo.com/research-hub/screener/"
     if arguments.get("symbol"):
         base = "https://finance.yahoo.com/quote/" + quote(arguments["symbol"], safe="") + "/"
-        suffix = {"get_news": "news/", "get_estimates": "analysis/", "get_financials": "financials/",
+        suffix = {"get_news": "news/", "get_estimates": "analysis/", "get_financials": "financials/", "get_sec_filings": "sec-filings/",
                   "get_fund_data": "holdings/", "get_history": "history/"}.get(tool, "")
         return base + suffix
     return "https://finance.yahoo.com/"
@@ -368,6 +439,12 @@ class YahooFinanceMCP:
             if captured is None or captured > datetime.now(timezone.utc):
                 raise _ProcessFailure("invalid_capture_timestamp")
             base.update({k: result[k] for k in ("status", "data", "captured_at", "diagnostics") if k in result})
+            if tool == "get_sec_filings" and base["status"] == "ok":
+                rows = filing_directory(base["data"], args["symbol"], base["captured_at"])
+                base["data"] = {"symbol": args["symbol"], "count": len(rows), "filings": rows}
+                base["observation_type"] = "provider_filing_directory"
+                if not rows:
+                    base.update(status="unavailable", data=None, diagnostics={"code": "no_dated_filing_entries"})
             base["diagnostics"]["protocol_version"] = result.get("protocol_version")
             base["diagnostics"]["mcp_handshake_verified"] = bool(result.get("mcp_handshake_verified"))
             # Persist observations with their acquisition date; never re-label them as historical availability.

@@ -207,8 +207,20 @@ def _ai_analysis(source, data_dir):
         caveats.append("此 AI 稿件仍需覆核。")
     if any(row.get("content_truncated") for row in revision.get("sources", [])):
         caveats.append("AI 取得的來源文字經截短；可核對本條新聞保存的完整輸入。")
+    judgement = brief["judgement_reason"]["text"]
+    specialist = metadata.get("persona_review", {})
+    application = brief.get("persona_application")
+    if specialist.get("status") == "reviewed" and application:
+        label = {"adopted": "採納", "qualified": "部分採納", "rejected": "未採納"}[application["disposition"]]
+        references = " ".join("[" + sid + "]" for sid in application["source_ids"])
+        judgement += f"\n巴菲特風格研究 · {specialist['company']} · {label}。{application['reason']} {references}"
+    elif specialist.get("status") == "abstained":
+        from early_winter_news.persona import limitation
+        observed = limitation(specialist, {s["id"] for s in revision.get("sources", [])})
+        if observed:
+            judgement += "\n人物保留判斷的理由 · " + observed["reasoning"]
     return {"title": brief["headline"], "summary": brief["summary"]["text"],
-            "analysis": brief["judgement_reason"]["text"], "facts": [
+            "analysis": judgement, "facts": [
                 statement["text"] for statement in brief["facts"]], "caveats": caveats,
             "research_trace": {"event_id": revision["event_id"], "revision_id": revision["id"],
                                "stage": metadata["review_status"], "provider": provider_name,

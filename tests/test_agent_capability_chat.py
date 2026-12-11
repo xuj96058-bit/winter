@@ -24,11 +24,11 @@ class AgentCapabilityChatTests(unittest.TestCase):
 
     def test_agent_contact_question_gets_a5_answer_without_a_report(self):
         cases = (
-            ("你可以聯係到新聞agent嗎", "A1", "新聞"),
-            ("你可以聯繫到新聞agent嗎", "A1", "新聞"),
-            ("Can you contact the news agent?", "A1", "新聞"),
-            ("回測 Agent 現在可用嗎？", "A3", "回測"),
-            ("Is the backtest agent available?", "A3", "回測"),
+            ("你可以聯係到新聞agent嗎", "新聞收集經理", "新聞"),
+            ("你可以聯繫到新聞agent嗎", "新聞收集經理", "新聞"),
+            ("Can you contact the news agent?", "新聞收集經理", "新聞"),
+            ("回測 Agent 現在可用嗎？", "策略開發經理", "回測"),
+            ("Is the backtest agent available?", "策略開發經理", "回測"),
         )
         for question, agent, capability in cases:
             with self.subTest(question=question):

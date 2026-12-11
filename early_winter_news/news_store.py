@@ -96,6 +96,26 @@ def _signature(article: dict) -> str:
     return _hash({field: _normalize(article.get(field)) for field in _CONTENT_FIELDS})
 
 
+def _expired_fingerprint(article):
+    return {field: _hash(_normalize(article[field])) for field in _CONTENT_FIELDS if _normalize(article.get(field))}
+
+
+def _is_expired_duplicate(db, article, canonical):
+    key = _hash([article["source_id"], canonical])
+    row = db.execute("SELECT fields_json FROM inbox_expired_sources WHERE source_key=?", (key,)).fetchone()
+    if not row:
+        return False
+    previous = json.loads(row[0])
+    current = _expired_fingerprint(article)
+    # A title/summary-only poll after expiry must not revive an unchanged full article.
+    if not current.get("content"):
+        current.pop("content_scope", None)
+    if all(previous.get(field) == digest for field, digest in current.items()):
+        return True
+    db.execute("DELETE FROM inbox_expired_sources WHERE source_key=?", (key,))
+    return False
+
+
 def _retain_missing_text(article: dict, previous: dict) -> None:
     """Retain the richest already supplied text if a feed temporarily omits it."""
     if article.get("source_id") == "investat":
@@ -173,6 +193,10 @@ class NewsStore:
             );
             CREATE INDEX IF NOT EXISTS sources_url ON article_sources(canonical_url);
             CREATE INDEX IF NOT EXISTS sources_article ON article_sources(article_id);
+            CREATE TABLE IF NOT EXISTS inbox_source_ages (
+                source_id TEXT NOT NULL, canonical_url TEXT NOT NULL, content_hash TEXT NOT NULL, first_collected TEXT NOT NULL,
+                PRIMARY KEY(source_id,canonical_url));
+            CREATE TABLE IF NOT EXISTS inbox_expired_sources (source_key TEXT PRIMARY KEY, fields_json TEXT NOT NULL);
         """)
         self._initialize_search()
         initialize_notifications(self.connection)
@@ -240,7 +264,11 @@ class NewsStore:
                 self.connection.execute("INSERT OR REPLACE INTO news_schema VALUES ('search_fts', 0)")
 
     def _index_article(self, article_id: str) -> None:
-        rows = self.connection.execute("SELECT metadata_json FROM articles WHERE id = ? UNION ALL "
+        self.index_on_connection(self.connection, article_id, self._fts_enabled)
+
+    @staticmethod
+    def index_on_connection(connection, article_id, fts_enabled):
+        rows = connection.execute("SELECT metadata_json FROM articles WHERE id = ? UNION ALL "
                                        "SELECT metadata_json FROM article_sources WHERE article_id = ?",
                                        (article_id, article_id)).fetchall()
         text, facets = [], set()
@@ -262,16 +290,16 @@ class NewsStore:
             }.items():
                 facets.update((dimension, value, _normalize(value)) for value in values if value)
         search_text = _normalize("\n".join(text))
-        self.connection.execute("INSERT OR REPLACE INTO article_search VALUES (?, ?)", (article_id, search_text))
-        self.connection.execute("DELETE FROM article_facets WHERE article_id = ?", (article_id,))
-        self.connection.executemany("INSERT INTO article_facets VALUES (?, ?, ?, ?)",
+        connection.execute("INSERT OR REPLACE INTO article_search VALUES (?, ?)", (article_id, search_text))
+        connection.execute("DELETE FROM article_facets WHERE article_id = ?", (article_id,))
+        connection.executemany("INSERT INTO article_facets VALUES (?, ?, ?, ?)",
                                     ((article_id, *facet) for facet in sorted(facets)))
-        if self._fts_enabled:
-            self.connection.execute("DELETE FROM article_fts WHERE article_id = ?", (article_id,))
-            self.connection.execute("INSERT INTO article_fts(article_id, search_text) VALUES (?, ?)",
+        if fts_enabled:
+            connection.execute("DELETE FROM article_fts WHERE article_id = ?", (article_id,))
+            connection.execute("INSERT INTO article_fts(article_id, search_text) VALUES (?, ?)",
                                     (article_id, search_text))
         else:
-            self.connection.execute("INSERT OR REPLACE INTO news_schema VALUES ('search_fts', 0)")
+            connection.execute("INSERT OR REPLACE INTO news_schema VALUES ('search_fts', 0)")
 
     def __enter__(self) -> "NewsStore":
         return self
@@ -282,7 +310,7 @@ class NewsStore:
     def close(self) -> None:
         self.connection.close()
 
-    def ingest(self, articles) -> dict:
+    def ingest(self, articles, *, queue_notifications=True) -> dict:
         """Atomically ingest articles; counts classify each input record.
 
         New source attribution for an unchanged story counts as a duplicate.
@@ -293,6 +321,8 @@ class NewsStore:
         counts = {"added": 0, "updated": 0, "duplicates": 0}
         now = _now()
         with self.connection:
+            if not self.connection.in_transaction:
+                self.connection.execute("BEGIN IMMEDIATE")
             for raw in articles:
                 article = {field: raw.get(field) for field in _ARTICLE_FIELDS}
                 article.update(normalize_metadata(raw))
@@ -303,6 +333,9 @@ class NewsStore:
                     "SELECT * FROM article_sources WHERE source_id = ? AND canonical_url = ?",
                     (article["source_id"], canonical),
                 ).fetchone()
+                if not source and _is_expired_duplicate(self.connection, article, canonical):
+                    counts["duplicates"] += 1
+                    continue
                 if source:
                     _retain_missing_text(article, json.loads(source["metadata_json"]))
                 signature = _signature(article)
@@ -311,6 +344,10 @@ class NewsStore:
                     "SELECT a.* FROM articles a JOIN article_sources s ON s.article_id = a.id "
                     "WHERE s.canonical_url = ? LIMIT 1", (canonical,),
                 ).fetchone()
+                if existing is None:
+                    # An expired attribution can return with a correction while a syndicated copy still owns this ID.
+                    existing = self.connection.execute("SELECT * FROM articles WHERE id=?",
+                        (hashlib.sha256(canonical.encode("utf-8")).hexdigest(),)).fetchone()
                 if existing is not None and source is None:
                     _retain_missing_text(article, json.loads(existing["metadata_json"]))
                     signature = _signature(article)
@@ -368,19 +405,26 @@ class NewsStore:
                     (article["source_id"], canonical, article_id, _json(article), _json(raw), signature, now, now),
                 )
                 self._index_article(article_id)
-                if article["source_id"] == "investat":
+                if not source or source["content_hash"] != signature:
+                    self.connection.execute("""INSERT OR REPLACE INTO inbox_source_ages
+                        (source_id,canonical_url,content_hash,first_collected) VALUES(?,?,?,?)""",
+                        (article["source_id"], canonical, signature, now))
+                if queue_notifications and isinstance(article["source_id"], str) and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,99}", article["source_id"]):
                     # Use this provider's version, never the merged article's
                     # current metadata, which a later RSS observation may own.
                     # Queueing shares the save transaction: a failed batch
                     # cannot publish an article which was never committed.
-                    enqueue_notification(self.connection, "investat", canonical.removeprefix("investat:"), {
+                    investat = article["source_id"] == "investat"
+                    route = "investat" if investat else "feed:" + article["source_id"]
+                    enqueue_notification(self.connection, route, canonical.removeprefix("investat:") if investat else article_id, {
+                        **({} if investat else {"source_name": article["source_name"]}),
                         "title": article.get("title") or "",
                         "text": article.get("content") or "",
                         "summary": article.get("summary") or "",
                         "published_at": article.get("published_at"),
                         "url": article.get("url") or "",
                         "content_scope": article.get("content_scope") or "",
-                    }, is_new=source is None)
+                    }, is_new=source is None if investat else existing is None)
         return counts
 
     def _record(self, row: sqlite3.Row) -> dict:

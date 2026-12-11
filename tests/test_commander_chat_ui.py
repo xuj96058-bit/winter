@@ -25,8 +25,9 @@ class CommanderChatUiTests(unittest.TestCase):
             tasks.append(task)
             return {"type": "report", "summary": answer}
 
-        def classify(question, history, api_key, *, max_usd):
+        def classify(question, history, api_key, *, max_usd, model):
             self.assertEqual(api_key, synthetic_key)
+            self.assertEqual(model, "gpt-6.2-sol")
             if question == ambiguous:
                 return {"intent": "clarify", "reason": "需要比較對象", "question": clarification,
                         "reference_job_id": "", "followup": False, "cost_usd": 0.004}
@@ -61,12 +62,13 @@ class CommanderChatUiTests(unittest.TestCase):
                       patch("winter_agents.a1.list_editions", return_value=[])):
                     opener.return_value.open.side_effect = transport
                     app = AppTest.from_string(
-                        f"from winter_agents.chat_ui import show_commander\nshow_commander(openai_key={synthetic_key!r})",
+                        f"from winter_agents.chat_ui import show_commander\nshow_commander(openai_key={synthetic_key!r}, research_model='gpt-6.2-sol')",
                         default_timeout=15,
                     )
                     app.session_state["winter_a1_research_depth"] = "summary"
                     app.run()
                     self.assertFalse(app.exception)
+                    self.assertTrue(any("gpt-6.2-sol" in caption.value for caption in app.caption))
                     self.assertFalse(any(widget.key == "winter_a1_research_depth"
                                          for widget in [*app.selectbox, *app.radio, *app.segmented_control]))
                     app.chat_input(key="winter_a5_prompt").set_value(question).run()
@@ -77,12 +79,13 @@ class CommanderChatUiTests(unittest.TestCase):
                 self.assertEqual(len(tasks), 1)
                 self.assertEqual(tasks[0]["question"], question)
                 self.assertEqual(tasks[0]["options"]["research_mode"], "investment_research")
+                self.assertEqual(tasks[0]["options"]["research_model"], "gpt-6.2-sol")
                 self.assertEqual(tasks[0]["research_api_key"], synthetic_key)
                 self.assertEqual(app.query_params["conversation"], tasks[0]["conversation_id"])
                 self.assertEqual([message.markdown[0].value for message in app.chat_message],
                                  [question, answer, ambiguous, clarification])
-                self.assertEqual(app.chat_message[1].caption[0].value, "A1")
-                self.assertEqual(app.chat_message[3].caption[0].value, "A5")
+                self.assertEqual(app.chat_message[1].caption[0].value, "投資分析經理")
+                self.assertEqual(app.chat_message[3].caption[0].value, "助手")
                 self.assertTrue(any("等待你補充" in item.label for item in app.expander))
                 posts = [request for request in requests if request.selector == "/api/v1/jobs"]
                 self.assertEqual(len(posts), 2)

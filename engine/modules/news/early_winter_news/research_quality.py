@@ -14,6 +14,8 @@ import re
 import unicodedata
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from .report_language import report_label, tr
+
 MAX_ITEMS = 500
 MAX_CONTENT = 18000
 MAX_OBSERVATIONS = 200
@@ -472,7 +474,7 @@ def _number_anchored(number, excerpt, *, labels=()):
 
 
 def _warning(code, message, observation=None):
-    return {"code": code, "message": message, "observation": observation}
+    return {"code": code, "message": report_label(message), "observation": observation}
 
 
 def _source_context(source):
@@ -661,15 +663,16 @@ def build_research_brief(topic, sources, *, observations=None, as_of=None):
         candidates = [identifier for identifier, source in source_map.items() if _candidate(kind, source, topic)]
         status = "fulfilled" if satisfied else "candidate" if candidates or matching else "missing"
         reason = "已取得原文支持且口徑明確的數據；仍需實質審稿核對來源。" if satisfied else missing_reason
+        reason = report_label(reason)
         if status == "candidate":
-            reason += " 已找到可能相關的材料，但標題或關鍵詞不等於直接證據。"
-        requirements.append({"id": kind, "label": label, "status": status,
+            reason += tr(" 已找到可能相關的材料，但標題或關鍵詞不等於直接證據。", " Related material was found. A matching headline or keyword alone does not establish direct evidence.")
+        requirements.append({"id": kind, "label": report_label(label), "status": status,
             "source_ids": identifiers if satisfied else list(dict.fromkeys(identifiers + candidates)),
             "reason": reason, "catalog_keys": list(catalog_keys)})
         if not satisfied:
             recommended.extend(catalog_keys)
     missing = [item["id"] for item in requirements if item["status"] != "fulfilled"]
-    return {"profile": {"key": "crowding_leverage" if crowding else "generic", "label": "擁擠交易與槓桿研究" if crowding else "一般主題研究"},
+    return {"profile": {"key": "crowding_leverage" if crowding else "generic", "label": report_label("擁擠交易與槓桿研究" if crowding else "一般主題研究")},
             "requirements": requirements, "missing_required": missing,
             "recommended_catalog_keys": list(dict.fromkeys(recommended)), "ready": not missing,
             "observations": cleaned, "comparisons": comparisons, "warnings": warnings}

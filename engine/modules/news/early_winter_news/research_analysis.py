@@ -7,6 +7,7 @@ import time
 from openai import OpenAI
 
 from .analysis_errors import ModelResponseError, ProviderAPIError, ProviderConfigurationError
+from .report_language import report_generation, tr
 from .llm_providers import claude_completion, configure_provider_request, get_provider, validate_provider_model
 from .research import (
     MAX_PROMPT_CHARS, MAX_REPORT_TOKENS, ResearchError, _date_label,
@@ -35,8 +36,9 @@ scope 是能識別分母、樣本、資產範圍和統計口徑的原文短語�
 """
 
 
+@report_generation
 def extract_research_observations(topic, sources, *, api_key, provider="deepseek",
-                                  model=None, as_of, on_progress=None,
+                                  model=None, as_of, output_language="zh-Hant", on_progress=None,
                                   register_cancel=None, on_draft=None, client=None):
     """Make one explicit preparation request; model-suggested rows remain unverified.
 
@@ -59,7 +61,9 @@ def extract_research_observations(topic, sources, *, api_key, provider="deepseek
     brief = build_research_brief(topic, checked, as_of=as_of_date)
     user = json.dumps({"topic": topic, "as_of": as_of_date,
                        "requirements": brief["requirements"], "sources": checked}, ensure_ascii=False)
-    if len(_SYSTEM) + len(user) > MAX_PROMPT_CHARS:
+    system = tr(_SYSTEM, _SYSTEM.replace("繁體中文研究資料整理員", "研究資料整理員") +
+        "\nKeep every source-derived field in its original language, exactly as written, including metric, unit, scope, group and evidence_text.")
+    if len(system) + len(user) > MAX_PROMPT_CHARS:
         raise ResearchError("source_budget")
     deadline = time.monotonic() + 180
     owned_client = False
@@ -68,7 +72,7 @@ def extract_research_observations(topic, sources, *, api_key, provider="deepseek
         _progress(on_progress, "requesting")
         if provider == "anthropic":
             raw = _nonstream_content(claude_completion(
-                model=selected_model, api_key=key, system=_SYSTEM, user=user))
+                model=selected_model, api_key=key, system=system, user=user))
         else:
             if client is None:
                 client = OpenAI(api_key=key, base_url=selected.base_url, timeout=60.0, max_retries=0)
@@ -79,7 +83,7 @@ def extract_research_observations(topic, sources, *, api_key, provider="deepseek
                 if str(client.base_url).rstrip("/") != selected.base_url.rstrip("/") or client.api_key != key:
                     raise ProviderConfigurationError("invalid_model")
             request = {"model": selected_model, "messages": [
-                {"role": "system", "content": _SYSTEM}, {"role": "user", "content": user}],
+                {"role": "system", "content": system}, {"role": "user", "content": user}],
                 "response_format": {"type": "json_object"}, "stream": True, "timeout": 60.0}
             if provider == "openai":
                 request["max_completion_tokens"] = MAX_REPORT_TOKENS

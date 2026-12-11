@@ -1,0 +1,2 @@
+# Install only in .venv-vibe via scripts/setup_vibe.py.
+vibe-trading-ai==0.1.20

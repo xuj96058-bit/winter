@@ -1,5 +1,7 @@
 """A compact real-time news reader, without model requests."""
 
+from .ui_language import tr
+
 from datetime import datetime, timedelta, timezone
 import hashlib
 from pathlib import Path
@@ -187,14 +189,14 @@ _FEED_STYLE = """<style>
 def _show_article(post):
     with st.container(key="realtime_news_dialog"):
         stamp = _local_time(post.get("published_at"))
-        st.caption(f"{stamp[:16]} · 香港時間")
+        st.caption(tr('{0} · 香港時間', '{0} · Hong Kong time').format(stamp[:16]))
         # Show the complete original once, without parsing source markup or
         # repeating the truncated list headline above it.
         st.text(str(post.get("text") or "此則新聞沒有文字內容。"), width="stretch")
         if post.get("edited_at"):
-            st.caption(f"更新於 {_local_time(post['edited_at'])[:16]}")
+            st.caption(tr('更新於 {0}', 'Updated {0}').format(_local_time(post['edited_at'])[:16]))
         if post.get("media_type"):
-            st.caption("此則新聞包含附件。")
+            st.caption(tr('此則新聞包含附件。', 'This news item includes an attachment.'))
 
 
 @st.fragment(run_every="30s")
@@ -204,10 +206,10 @@ def render_telegram_feed(db_path=DEFAULT_DB_PATH, *, config=None, auto_start=Tru
         try:
             config = load_config()
         except ValueError:
-            st.warning("新聞連線設定未完成，請檢查本機設定。")
+            st.warning(tr('新聞連線設定未完成，請檢查本機設定。', 'News connection setup is incomplete. Check local settings.'))
             return
     if config is None:
-        st.caption("尚未連接新聞來源。")
+        st.caption(tr('尚未連接新聞來源。', 'No news source connected yet.'))
         return
 
     receiver_notice = ensure_telegram_receiver(db_path) if auto_start else None
@@ -218,12 +220,12 @@ def render_telegram_feed(db_path=DEFAULT_DB_PATH, *, config=None, auto_start=Tru
         _reset_feed()
     with st.container(horizontal=True, vertical_alignment="center"):
         selected_day = st.selectbox(
-            "新聞日期", dates, format_func=lambda value: _day_label(value, now),
+            tr('新聞日期', 'News date'), dates, format_func=lambda value: _day_label(value, now),
             key="telegram_feed_day", on_change=_reset_feed,
             label_visibility="collapsed", width=180, persist_state="session",
         )
         query = st.text_input(
-            "搜尋新聞", placeholder="搜尋新聞、公司或關鍵字", type="search",
+            tr('搜尋新聞', 'Search news'), placeholder=tr('搜尋新聞、公司或關鍵字', 'Search news, companies or keywords'), type="search",
             key="telegram_feed_search", on_change=_reset_feed,
             label_visibility="collapsed", max_chars=200, persist_state="session",
         ).strip()[:200]
@@ -252,7 +254,7 @@ def render_telegram_feed(db_path=DEFAULT_DB_PATH, *, config=None, auto_start=Tru
                     break
                 posts.extend(batch)
     except Exception:
-        st.warning("暫時無法讀取新聞，稍後會自動重試。")
+        st.warning(tr('暫時無法讀取新聞，稍後會自動重試。', 'News is temporarily unavailable. Retrying automatically.'))
         return
 
     # Keep the list at a stable element path so notices don't reset its scroll.
@@ -261,10 +263,10 @@ def render_telegram_feed(db_path=DEFAULT_DB_PATH, *, config=None, auto_start=Tru
     if receiver_notice or status.get("last_error"):
         # Credentials, technical diagnostics and receiver internals never become
         # part of the reading interface. Existing items remain readable.
-        connection_notice.caption("新聞更新暫時中斷，正在重試。")
+        connection_notice.caption(tr('新聞更新暫時中斷，正在重試。', 'News updates are interrupted. Retrying.'))
     pending = max(0, total - visible_total)
     if pending:
-        latest_notice.button(f"有 {pending} 則新消息 · 點此更新", key="telegram_feed_latest",
+        latest_notice.button(tr('有 {0} 則新消息 · 點此更新', '{0} new items · Refresh').format(pending), key="telegram_feed_latest",
                              on_click=_show_latest, type="tertiary", icon=":material/arrow_upward:")
     dialog_id = st.session_state.get("telegram_feed_dialog_id")
     if had_open_dialog and not any(post["message_id"] == dialog_id for post in posts):
@@ -275,7 +277,7 @@ def render_telegram_feed(db_path=DEFAULT_DB_PATH, *, config=None, auto_start=Tru
     if not posts:
         st.session_state.pop("telegram_feed_selected", None)
         _dismiss_article()
-        st.caption("沒有符合條件的新聞。" if query or selected_day else "最近 7 天暫無新聞。新消息會自動出現。")
+        st.caption(tr('沒有符合條件的新聞。', 'No matching news.') if query or selected_day else tr('最近 7 天暫無新聞。新消息會自動出現。', 'No news in the last seven days. New items will appear automatically.'))
         return
 
     selected_id = st.session_state.get("telegram_feed_selected")
@@ -303,7 +305,7 @@ def render_telegram_feed(db_path=DEFAULT_DB_PATH, *, config=None, auto_start=Tru
                 if preview:
                     st.text(preview)
         if len(posts) < visible_total:
-            st.button("載入更多", key="telegram_feed_more", on_click=_load_more,
+            st.button(tr('載入更多', 'Load more'), key="telegram_feed_more", on_click=_load_more,
                       type="tertiary", width="stretch")
     if dialog_post is not None:
         _show_article(dialog_post)

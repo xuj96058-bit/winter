@@ -2,12 +2,14 @@
 from io import BytesIO
 
 from early_winter_news.research_export import _blocks, _inline, _pdf_font, export_pdf
+from ..weekly_language import language_text
 from ..weekly_article import edited_blocks
 
 
 def weekly_pdf(report):
+    tr = language_text(report.get("output_language", "zh-Hant"))
     if report.get("publication_format") != "article-v1" and report.get("weekly_editorial", {}).get("editor") != "desk":
-        return export_pdf({"title": report["title"], "body": report["markdown"], "as_of": report["week_end"]})
+        return export_pdf({"output_language": report.get("output_language"), "title": report["title"], "body": report["markdown"], "as_of": report["week_end"]})
 
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
@@ -98,7 +100,7 @@ def weekly_pdf(report):
                 i += 1
             chunks = [figure["points"][j:j+14] for j in range(0, len(figure["points"]), 14)]
             for n, chunk in enumerate(chunks):
-                label = figure["title"] if n == 0 else figure["title"] + "（續）"
+                label = figure["title"] if n == 0 else figure["title"] + tr("（續）", " (continued)")
                 group = [paragraph(label, sub), Bars(figure, chunk)]
                 if n == len(chunks) - 1 and figure_note is not None:
                     group.append(figure_note)
@@ -106,7 +108,7 @@ def weekly_pdf(report):
             continue
         for block in _blocks(value):
             if block.kind == "heading":
-                sources = sources or (block.level == 2 and block.value == "資料來源")
+                sources = sources or (block.level == 2 and block.value == tr("資料來源", "Sources"))
                 story.append(paragraph(block.value, title if block.level == 1 else heading if block.level == 2 else sub))
             elif block.kind in {"list", "ordered"}:
                 for marker, item in block.value:
@@ -117,7 +119,7 @@ def weekly_pdf(report):
             elif block.kind == "rule":
                 story.append(Spacer(1, 5))
             else:
-                story.append(paragraph(block.value, small if sources or block.value.startswith("資料截至 ") else base))
+                story.append(paragraph(block.value, small if sources or block.value.startswith(tr("資料截至 ", "Data through ")) else base))
 
     def frame(cv, document):
         cv.saveState()
@@ -126,12 +128,12 @@ def weekly_pdf(report):
         cv.setFont("Helvetica-Bold", 11)
         cv.drawString(doc.leftMargin, top, "EARLYWINTER")
         cv.setFont(font, 9)
-        cv.drawRightString(right, top, clean("市場研究週報  /  " + report["week_end"]))
+        cv.drawRightString(right, top, clean(tr("市場研究週報  /  ", "Weekly market research  /  ") + report["week_end"]))
         cv.setStrokeColor(colors.HexColor(teal))
         cv.line(doc.leftMargin, top-8, right, top-8)
         cv.setFillColor(colors.HexColor(muted))
         cv.setFont(font, 8)
-        cv.drawRightString(right, 26, clean(f"第 {document.page} 頁"))
+        cv.drawRightString(right, 26, clean(tr(f"第 {document.page} 頁", f"Page {document.page}")))
         cv.restoreState()
 
     doc.build(story, onFirstPage=frame, onLaterPages=frame)

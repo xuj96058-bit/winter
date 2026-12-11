@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import pandas as pd
 import plotly.graph_objects as go
+from calendar import month_abbr
+
+from .i18n import tr
 
 COLORS = ["#2563EB", "#D97706", "#0F766E", "#7C3AED", "#DB2777", "#64748B"]
 
@@ -63,7 +66,7 @@ def comparison_figure(curves: dict[str, pd.DataFrame], field="normalized", heigh
             fill="tozeroy" if field == "drawdown" and len(curves) == 1 else None,
             hovertemplate="%{y:.2f}" + ("%" if field == "drawdown" else "") + "<extra>%{fullData.name}</extra>",
         ))
-    return style_figure(fig, height, "回撤 %" if field == "drawdown" else "淨值指數")
+    return style_figure(fig, height, tr("回撤 %", "Drawdown %") if field == "drawdown" else tr("淨值指數", "NAV index"))
 
 
 def monthly_returns(frame: pd.DataFrame) -> pd.DataFrame:
@@ -78,12 +81,12 @@ def monthly_returns(frame: pd.DataFrame) -> pd.DataFrame:
 def monthly_figure(frame: pd.DataFrame) -> go.Figure:
     table = monthly_returns(frame)
     fig = go.Figure(go.Heatmap(
-        z=table.values, x=[f"{m}月" for m in table.columns], y=table.index.astype(str),
+        z=table.values, x=[tr(f"{m}月", month_abbr[m]) for m in table.columns], y=table.index.astype(str),
         text=table.map(lambda v: f"{v:+.1f}%" if pd.notna(v) else "").values,
         texttemplate="%{text}", textfont=dict(size=12, color="#1E293B"),
         colorscale=[[0, "#E9B66F"], [.5, "#F8FAFD"], [1, "#65AA8C"]],
         zmid=0, showscale=False, xgap=5, ygap=5,
-        hovertemplate="%{y}年 %{x}：%{z:.2f}%<extra></extra>", hoverongaps=False,
+        hovertemplate=tr("%{y}年 %{x}：%{z:.2f}%<extra></extra>", "%{x} %{y}: %{z:.2f}%<extra></extra>"), hoverongaps=False,
     ))
     style_figure(fig, max(145, 55 * len(table) + 60))
     fig.update_layout(hovermode="closest", yaxis=dict(type="category", autorange="reversed", showgrid=False))
@@ -94,8 +97,8 @@ def exposure_figure(frame: pd.DataFrame) -> go.Figure:
     fig = go.Figure()
     if "gross_exp" in frame:
         fig.add_trace(go.Scatter(x=frame.date, y=pd.to_numeric(frame.gross_exp) * 100,
-            name="實際總曝險", line=dict(color=COLORS[0], width=2), fill="tozeroy"))
+            name=tr("實際總曝險", "Gross exposure"), line=dict(color=COLORS[0], width=2), fill="tozeroy"))
     if "agent_multiplier" in frame:
         fig.add_trace(go.Scatter(x=frame.date, y=pd.to_numeric(frame.agent_multiplier) * 100,
-            name="原策略倍率", line=dict(color=COLORS[1], width=1.6, shape="hv")))
+            name=tr("原策略倍率", "Strategy multiplier"), line=dict(color=COLORS[1], width=1.6, shape="hv")))
     return style_figure(fig, 220, "%")

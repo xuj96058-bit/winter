@@ -17,6 +17,7 @@ from early_winter_news.news_store import NewsStore
 from early_winter_news.rss_pipeline import collect_sources, collect_sec, analyze_pending
 from early_winter_news.sec_universe import FeedFetchError, SecConfigError, refresh_universe
 from early_winter_news.investat_pipeline import collect_investat
+from early_winter_news.investat_connection_ui import render_investat_connection
 from early_winter_news.research_ui import render_research_tab
 from early_winter_news.research_ui import _generation_progress
 from early_winter_news.research_progress import run_generation
@@ -32,15 +33,6 @@ st.set_page_config(page_title="Early winter · 實時新聞", layout="wide", ini
 
 def clear_api_key():
     st.session_state["ai_api_key"] = ""
-
-
-def clear_investat_token():
-    st.session_state["investat_token"] = ""
-    st.session_state.pop("investat_filter_labels", None)
-
-
-def clear_investat_filters():
-    st.session_state.pop("investat_filter_labels", None)
 
 
 def change_provider():
@@ -102,20 +94,7 @@ with st.sidebar:
         st.link_button("查看 OpenRouter 模型 ID", "https://openrouter.ai/models")
 
     st.subheader("Investat 設定")
-    entered_investat_token = st.text_input(
-        "Investat MCP token", type="password", key="investat_token",
-        on_change=clear_investat_filters,
-        placeholder="貼上 Investat 帳號內產生的 MCP token",
-        help="只保留於目前工作階段，僅送往 Investat；不寫入檔案。輸入後按 Enter 套用。",
-    ).strip()
-    st.button("清除輸入的 Investat token", on_click=clear_investat_token,
-              disabled=not entered_investat_token)
-    environment_investat_token = os.getenv("INVESTAT_MCP_TOKEN", "").strip()
-    effective_investat_token = entered_investat_token or environment_investat_token
-    if effective_investat_token:
-        st.caption("已設定 Investat token；勾選 Investat 後抓取，以確認可用。")
-    else:
-        st.caption("Investat 需獨立 MCP token；AI API key 不適用。")
+    effective_investat_token = render_investat_connection("investat_token", show_clear=True)
     st.link_button("開啟 Investat 帳號設定", "https://investat.ai/account")
 
 effective_api_key = entered_api_key or environment_api_key

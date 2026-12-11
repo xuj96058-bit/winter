@@ -12,10 +12,12 @@ from .collector import load_events
 from .analyzer import format_result, AnalysisResult
 from .news_store import DEFAULT_DB_PATH, NewsStore, canonicalize_url
 from .research import HK_TIMEZONE, ResearchError, _date_label, prepare_sources
+from .report_language import report_generation, tr
 from .research_workflow import generate_research_workflow
 
 
 DAILY_TOPIC = "今日金融市場的重要變化與影響"
+DAILY_TOPIC_EN = "Today's financial market developments and their implications"
 _DAILY_INSTRUCTIONS = """撰寫資料截至香港日期當日的金融市場論說文。先從原始新聞找出值得解釋的重要變化，
 提出一個有證據支持的核心論點，以連貫段落比較不同事件、原因、成立條件和市場含義。
 根據市場影響範圍與新增資訊選材；不按模型置信度排列，不逐則拼貼舊分析。
@@ -110,7 +112,7 @@ def _origin(event):
             "content_scope": event.get("content_scope") or "provided_text"}
 
 
-def _deduplicate(events):
+def _deduplicate(events, preferred_language=None):
     """Merge canonical URLs or identical headline/body, retaining attribution.
 
     Differently worded reports remain separate evidence for the essay planner.
@@ -127,7 +129,7 @@ def _deduplicate(events):
     for index, event in enumerate(events):
         title = _normal(event.get("title"))
         body = _normal(event.get("content") or event.get("summary") or event.get("news"))
-        keys = []
+        keys = [("manual_hash", event["hash"])] if event.get("hash") else []
         if url := _url_identity(event):
             keys.append(("url", url))
         if title and body and body != title:
@@ -149,12 +151,18 @@ def _deduplicate(events):
         else:
             previous["sources"].extend(dict(item) for item in (event.get("sources") or []) if isinstance(item, dict))
             previous["sources"].append(_origin(event))
+            analysis = previous.get("analysis") or event.get("analysis")
+            analysis_language = previous.get("output_language", (analysis or {}).get("output_language", "zh-Hant"))
+            incoming = event.get("analysis") or {}
+            incoming_language = event.get("output_language", incoming.get("output_language", "zh-Hant"))
+            if incoming and (not previous.get("analysis") or incoming_language == preferred_language):
+                analysis, analysis_language = incoming, incoming_language
             if len(_text(event.get("content") or event.get("summary"))) > len(_text(previous.get("content") or previous.get("summary"))):
-                # Preserve a completed analysis if the richer original is pending.
-                analysis = previous.get("analysis") or event.get("analysis")
                 origins = previous["sources"]
                 previous.update(event)
-                previous.update(sources=origins, analysis=analysis)
+                previous["sources"] = origins
+            if analysis:
+                previous.update(analysis=analysis, output_language=analysis_language)
     selected = list(groups.values())
     for event in selected:
         unique, seen = [], set()
@@ -185,7 +193,7 @@ def _importance(event):
     return breadth, information
 
 
-def _select_today(events, day):
+def _select_today(events, day, *, preferred_language=None):
     today, unknown, outside = [], 0, 0
     for event in events:
         published = _date_label(_published_at(event))
@@ -195,7 +203,7 @@ def _select_today(events, day):
             outside += 1
         else:
             today.append(dict(event, published_at=_published_at(event)))
-    unique = _deduplicate(today)
+    unique = _deduplicate(today, preferred_language)
     unique.sort(key=_importance, reverse=True)
     return unique, {"hong_kong_date": day, "date_basis": "publication_date",
                     "today_article_count": len(today), "unique_event_count": len(unique),
@@ -204,13 +212,22 @@ def _select_today(events, day):
                     "ranking": "market_scope_and_information"}
 
 
-def generate_daily_report(min_confidence: float = 0.7, *, as_of=None) -> str:
+@report_generation
+def generate_daily_report(min_confidence: float = 0.7, *, as_of=None, output_language="zh-Hant") -> str:
     """Render a deterministic digest of today's completed analyses."""
     day = _day(as_of)
-    events, selection = _select_today(load_report_events(), day)
+    events, selection = _select_today(load_report_events(), day, preferred_language=output_language)
     selected = [event for event in events
                 if (event.get("analysis") or {}).get("overall_confidence", 0) >= min_confidence]
-    lines = [f"# 新聞事件摘要 {day}（香港日期）\n",
+    if output_language == "en":
+        lines = [f"# Daily news digest for {day} (Hong Kong date)\n",
+                 f"Qualifying analyzed events: {len(selected)} (confidence threshold: {min_confidence:.0%}).\n",
+                 "Events are ranked by market scope and information content.\n",
+                 f"Excluded {selection['unknown_date_excluded']} items with unknown dates and "
+                 f"{selection['outside_date_excluded']} outside this date. "
+                 f"Merged {selection['duplicates_merged']} duplicates.\n"]
+    else:
+        lines = [f"# 新聞事件摘要 {day}（香港日期）\n",
              f"共 {len(selected)} 則今日已分析事件（置信度篩選 ≥ {min_confidence:.0%}）\n",
              "本摘要由已保存的事件分析整理；按市場影響範圍與資訊量排列，未進行跨事件 AI 論說。\n",
              f"已排除日期未知 {selection['unknown_date_excluded']} 則、非當日 {selection['outside_date_excluded']} 則；"
@@ -218,21 +235,29 @@ def generate_daily_report(min_confidence: float = 0.7, *, as_of=None) -> str:
     for index, event in enumerate(selected, 1):
         try:
             result = AnalysisResult(**event.get("analysis", {}))
-            title = event.get("title") or result.extraction.fact or event.get("source", "未提供出版者")
+            saved_language = event.get("output_language", event["analysis"].get("output_language", "zh-Hant"))
+            same_language = saved_language == output_language
+            publisher = event.get("source")
+            if not publisher or publisher == "未提供出版者":
+                publisher = tr("未提供出版者", "Publisher unavailable")
+            title = event.get("title") or (result.extraction.fact if same_language else "") or publisher
             lines.append(f"## {index}. {title}")
-            lines.append(f"出版者：{event.get('source', '未提供出版者')}；發佈時間：{event.get('published_at')}")
-            lines.append(format_result(result))
+            timestamp = event.get("published_at")
+            lines.append(tr(f"出版者：{publisher}；發佈時間：{timestamp}", f"Publisher: {publisher}  |  Published: {timestamp}"))
+            lines.append(format_result(result, output_language=output_language, include_commentary=same_language))
             if event.get("source_url"):
-                lines.append(f"來源：{event['source_url']}（{event.get('content_scope', 'provided_text')}）")
+                scope = event.get("content_scope", "provided_text")
+                lines.append(tr(f"來源：{event['source_url']}（{scope}）", f"Source: {event['source_url']} ({scope})"))
             lines.append("\n---\n")
         except (ValueError, TypeError):
-            lines.append(f"## {index}. 已保存的事件分析格式無法辨識\n")
+            lines.append(tr(f"## {index}. 已保存的事件分析格式無法辨識\n", f"## {index}. Unrecognized saved analysis format\n"))
     if not selected:
-        lines.append("今日沒有日期可確認、符合篩選的已分析事件。")
+        lines.append(tr("今日沒有日期可確認、符合篩選的已分析事件。", "No dated analyses meet the filter for today."))
     return "\n".join(lines)
 
 
-def generate_daily_essay(*, api_key, provider="deepseek", model=None, as_of=None,
+@report_generation
+def generate_daily_essay(*, api_key, provider="deepseek", model=None, as_of=None, output_language="zh-Hant",
                          on_progress=None, on_draft=None, register_cancel=None) -> dict:
     """Use original daily articles in the shared plan/write/review workflow."""
     day = _day(as_of)
@@ -248,7 +273,7 @@ def generate_daily_essay(*, api_key, provider="deepseek", model=None, as_of=None
         if event.get("original_text_source") == "manual":
             manual_ids.add(article["id"])
             if _text(article.get("content") or article.get("summary")) == _text(article.get("title")):
-                article["title"] = "人工提供的新聞文字"
+                article["title"] = tr("人工提供的新聞文字", "Manually supplied news")
         articles.append(article)
     sources = prepare_sources(articles, max_articles=30)
     for source in sources:
@@ -266,17 +291,18 @@ def generate_daily_essay(*, api_key, provider="deepseek", model=None, as_of=None
 
     def draft_ready(draft):
         draft = dict(draft)
-        draft["metadata"] = {**draft.get("metadata", {}), "daily_selection": dict(selection)}
+        draft["metadata"] = {**draft.get("metadata", {}), "daily_selection": dict(selection), "output_language": output_language}
         if on_draft:
             on_draft(draft)
 
     # The shared workflow enriches up to six URLs once, then plans, writes and reviews.
     result = generate_research_workflow(
-        DAILY_TOPIC, sources, api_key=api_key, provider=provider, model=model, as_of=day,
+        tr(DAILY_TOPIC, DAILY_TOPIC_EN), sources, api_key=api_key, provider=provider, model=model, as_of=day,
+        output_language=output_language,
         instructions=_DAILY_INSTRUCTIONS, writing_style="argumentative", report_mode="argumentative",
         on_progress=on_progress, on_draft=draft_ready if on_draft else None,
         register_cancel=register_cancel)
-    result["metadata"] = {**result.get("metadata", {}), "daily_selection": selection}
+    result["metadata"] = {**result.get("metadata", {}), "daily_selection": selection, "output_language": output_language}
     result.setdefault("sources", sources)
     return result
 

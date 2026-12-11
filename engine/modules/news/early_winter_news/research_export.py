@@ -21,35 +21,50 @@ class ResearchExportError(Exception):
     """A safe, user-facing export failure; never includes report configuration."""
 
 
+def _english(report):
+    metadata = report.get("metadata")
+    language = report.get("output_language") or (metadata.get("output_language") if isinstance(metadata, Mapping) else None)
+    return language == "en"
+
+
 def _fields(report: Mapping[str, Any]) -> tuple[str, str, list[str]]:
     if not isinstance(report, Mapping):
         raise ResearchExportError("無法匯出：報告資料格式不正確。")
     body = report.get("body", "")
     if not isinstance(body, str):
         raise ResearchExportError("無法匯出：報告正文必須為文字。")
-    title = str(report.get("title") or "研究報告").replace("\r", " ").replace("\n", " ")
+    english = _english(report)
+    title = str(report.get("title") or ("Research report" if english else "研究報告")).replace("\r", " ").replace("\n", " ")
     # Deliberately whitelist display metadata. Provider settings and credentials
     # are never serialized, even when an application passes them in this mapping.
     metadata = []
     for key, label in (("version", "版本"), ("as_of", "資料截至"), ("topic", "主題")):
+        if english:
+            label = {"version": "Version", "as_of": "Data through", "topic": "Topic"}[key]
         value = report.get(key)
         if value is not None and value != "":
-            metadata.append(f"{label}：{str(value).replace(chr(13), ' ').replace(chr(10), ' ')}")
+            separator = ": " if english else "："
+            metadata.append(f"{label}{separator}{str(value).replace(chr(13), ' ').replace(chr(10), ' ')}")
     workflow = report.get("metadata", {})
     if isinstance(workflow, Mapping) and workflow.get("report_mode") in {"research", "gap", "argumentative"}:
-        metadata.append("報告類型：" + {"gap":"資料缺口簡報", "research":"研究草稿",
-            "argumentative":"議論文研究草稿"}[workflow["report_mode"]])
+        modes = ({"gap": "Evidence gaps", "research": "Research draft", "argumentative": "Argumentative research draft"}
+                 if english else {"gap": "資料缺口簡報", "research": "研究草稿", "argumentative": "議論文研究草稿"})
+        metadata.append(("Report type: " if english else "報告類型：") + modes[workflow["report_mode"]])
     if isinstance(workflow, Mapping) and isinstance(workflow.get("review_status"), str) and workflow["review_status"]:
         reviewed = workflow.get("reviewed_version")
         if not isinstance(reviewed, int) or isinstance(reviewed, bool) or reviewed < 1:
             reviewed = None
         if reviewed and reviewed != report.get("version"):
-            label = f"人工修改後待核對（AI審稿基於v{reviewed}）"
+            label = f"Edited since AI review of v{reviewed}" if english else f"人工修改後待核對（AI審稿基於v{reviewed}）"
         else:
             label = {"pending": "初稿待審稿", "draft": "初稿待審稿", "reviewed": "AI審稿完成，尚未人工核實",
                      "needs_review": "有待核對項目", "review_failed": "審稿未完成，初稿保留"}.get(
                          workflow["review_status"], "草稿待核對")
-        metadata.append("草稿狀態：" + label)
+            if english:
+                label = {"pending": "Awaiting review", "draft": "Awaiting review",
+                         "reviewed": "AI review complete; awaiting human verification", "needs_review": "Checks outstanding",
+                         "review_failed": "Review incomplete; draft retained"}.get(workflow["review_status"], "Awaiting review")
+        metadata.append(("Draft status: " if english else "草稿狀態：") + label)
     # The export already owns the title. Remove just an identical opening H1,
     # preserving all other user-authored headings and the stored original body.
     first, separator, rest = body.lstrip().partition("\n")
@@ -293,8 +308,9 @@ def export_html(report: dict) -> bytes:
         else:
             tag = "blockquote" if block.kind == "quote" else "p"
             content.append(f"<{tag}>{_inline(block.value)}</{tag}>")
+    language = "en" if _english(report) else "zh-Hant"
     document = (
-        '<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">'
+        f'<!doctype html><html lang="{language}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; '
         'style-src \'unsafe-inline\'; img-src \'none\'; base-uri \'none\'; form-action \'none\'">'
@@ -391,7 +407,7 @@ def export_pdf(report: dict) -> bytes:
         stream = BytesIO()
         doc = SimpleDocTemplate(stream, pagesize=A4, leftMargin=45, rightMargin=45,
                                 topMargin=49, bottomMargin=46, title=clean(title),
-                                author="", subject="研究報告", creator="Research report export")
+                                author="", subject="Research report" if _english(report) else "研究報告", creator="Research report export")
         story = [Paragraph(escape(clean(title)), title_style)]
         if metadata:
             story.append(Paragraph(escape(clean(" · ".join(metadata))), muted))
@@ -451,7 +467,7 @@ def export_pdf(report: dict) -> bytes:
             canvas.drawString(doc.leftMargin, A4[1] - 29, short_title)
             canvas.setStrokeColor(colors.HexColor("#dce5ef"))
             canvas.line(doc.leftMargin, 35, A4[0] - doc.rightMargin, 35)
-            canvas.drawRightString(A4[0] - doc.rightMargin, 23, clean(f"第 {document.page} 頁"))
+            canvas.drawRightString(A4[0] - doc.rightMargin, 23, clean(f"Page {document.page}" if _english(report) else f"第 {document.page} 頁"))
             if metadata:
                 footer = clean(metadata[0])
                 while footer and pdfmetrics.stringWidth(footer, font, 8) > doc.width - 80:

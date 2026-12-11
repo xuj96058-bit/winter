@@ -3,10 +3,11 @@ from __future__ import annotations
 
 from html import escape
 
+from ..weekly_language import chinese, language_text, market_text
 from ..weekly_article import edited_blocks
 
 
-def _figure(chart):
+def _figure(chart, tr=chinese):
     """A print-friendly, signed bar scale and the exact values, with no external assets."""
     values = [p["value"] for p in chart["points"]]
     low, high = min(0, *values), max(0, *values)
@@ -22,7 +23,7 @@ def _figure(chart):
                     f'<b style="left:{min(end, zero):.4f}%;width:{abs(end-zero):.4f}%;background:{color}"></b>'
                     f'</span></td><td>{value:,}</td></tr>')
     return ('<figure class="desk-chart"><table aria-label="' + escape(chart["title"], quote=True)
-            + '"><thead><tr><th>項目</th><th></th><th>' + escape(chart["unit"])
+            + '"><thead><tr><th>' + tr('項目', 'Item') + '</th><th></th><th>' + escape(chart["unit"])
             + '</th></tr></thead><tbody>' + ''.join(rows) + '</tbody></table></figure>')
 
 
@@ -42,6 +43,7 @@ def _edited_html(report):
 
     # Only generated markers are replaced. The exporter handles all authored text and links.
     from uuid import uuid4
+    tr = language_text(report.get("output_language", "zh-Hant"))
     prefix = uuid4().hex
     blocks, figures = [], {}
     for kind, value in edited_blocks(report):
@@ -50,8 +52,8 @@ def _edited_html(report):
         else:
             marker = prefix + str(len(figures))
             blocks.append(marker)
-            figures[f"<p>{marker}</p>"] = _figure(value)
-    html = export_html({"title": report["title"], "body": "\n\n".join(blocks)}).decode()
+            figures[f"<p>{marker}</p>"] = _figure(value, tr)
+    html = export_html({"title": report["title"], "body": "\n\n".join(blocks), "output_language":report.get("output_language")}).decode()
     for marker, figure in figures.items():
         html = html.replace(marker, figure)
     return html.replace("</style>", _FIGURE_STYLE + "</style>", 1).encode("utf-8")
@@ -65,16 +67,17 @@ def weekly_html(report):
     if is_weekly_article(report):
         return _edited_html(report)
     from early_winter_news.research_export import export_html
-    html = export_html({"title":report["title"], "as_of":report["week_end"], "body":report["markdown"]}).decode()
+    tr = language_text(report.get("output_language", "zh-Hant"))
+    html = export_html({"output_language": report.get("output_language"), "title":report["title"], "as_of":report["week_end"], "body":report["markdown"]}).decode()
     figures = []
     observations = report.get("packet", {}).get("observations", [])
-    for unit, label in (("%","本週價格變動（%）"), ("bp","利率與信用利差變動（基點）")):
+    for unit, label in (("%",tr("本週價格變動（%）", "Weekly price changes (%)")), ("bp",tr("利率與信用利差變動（基點）", "Weekly yield and credit spread changes (bp)"))):
         rows = sorted((r for r in observations if r.get("change_unit") == unit), key=lambda r:r["change"])
         if not rows:
             continue
-        points = [{"label": row["label"], "value": row["change"]} for row in rows]
-        figures.append("<h3>" + escape(label) + "</h3>" + _figure({"title": label, "unit": unit, "points": points}))
+        points = [{"label": tr(row["label"], market_text(row["label"])), "value": row["change"]} for row in rows]
+        figures.append("<h3>" + escape(label) + "</h3>" + _figure({"title": label, "unit": unit, "points": points}, tr))
     html = html.replace("</style>", _FIGURE_STYLE + "</style>", 1)
-    return html.replace("</header>", "</header>" + ('<details open><summary>本週市場圖表</summary>' +
+    return html.replace("</header>", "</header>" + ('<details open><summary>' + tr('本週市場圖表','Weekly market charts') + '</summary>' +
                         "".join(figures) + '</details>' if figures else ""), 1).encode("utf-8")
 

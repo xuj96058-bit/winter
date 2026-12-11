@@ -87,6 +87,32 @@ def _hurst_classic(close: pd.DataFrame, window: int = 126, max_lag: int = 20) ->
     return logp.rolling(window, min_periods=window).apply(_h, raw=True)
 
 
+def hurst_batched(close: pd.DataFrame, window: int = 126, max_lag: int = 20) -> pd.DataFrame:
+    """The classic rolling Hurst calculation, evaluated over batches of symbols."""
+    if max_lag < 3:
+        return _hurst_classic(close, window, max_lag)
+    prices = close.to_numpy(dtype=float, na_value=np.nan)
+    output = np.full(prices.shape, np.nan)
+    if len(close) >= window and window >= max_lag + 5:
+        log_lags = np.log(np.arange(2, max_lag + 1))
+        centered = log_lags - log_lags.mean()
+        slope_weights = 2 * centered / (centered @ centered)
+        # Keep the price window contiguous, so each population standard deviation
+        # is reduced along time in the same order as the scalar implementation.
+        for start in range(0, prices.shape[1], 8):
+            block = np.ascontiguousarray(prices[:, start:start + 8].T)
+            with np.errstate(invalid="ignore", divide="ignore"):
+                logp = np.log(np.where(np.isfinite(block) & (block > 0), block, np.nan))
+                slopes = np.zeros((len(block), len(close) - window + 1))
+                for lag, weight in enumerate(slope_weights, start=2):
+                    differences = logp[:, lag:] - logp[:, :-lag]
+                    windows = np.lib.stride_tricks.sliding_window_view(differences, window - lag, axis=1)
+                    tau = np.std(windows, axis=-1, ddof=0)
+                    slopes += weight * np.log(np.where(tau > 0, tau, np.nan))
+            output[window - 1:, start:start + 8] = slopes.T
+    return pd.DataFrame(output, index=close.index, columns=close.columns)
+
+
 def my_factors(
     close: pd.DataFrame,
     volume: pd.DataFrame | None,
@@ -94,6 +120,7 @@ def my_factors(
     low: pd.DataFrame | None,
     opn: pd.DataFrame | None,
     pe: pd.DataFrame | None,
+    *, hurst_calculator=None,
 ) -> dict[str, pd.DataFrame]:
     out: dict[str, pd.DataFrame] = {}
 
@@ -113,7 +140,7 @@ def my_factors(
     # 走勢品質：21 日净变动 / 21 次逐日变动绝对值之和。
     # +1 为平顺上涨，-1 为平顺下跌；缺价保留空值，不使用未来价格。
     out["my_efficiency_21"] = _efficiency_21(close)
-    out["my_hurst_126"] = _hurst_classic(close, window=126)
+    out["my_hurst_126"] = (hurst_calculator or _hurst_classic)(close, window=126)
 
     # 离 21 日高：多头用来量「有没有回踩空间」
     out["my_dd_from_high_21"] = close / high21 - 1

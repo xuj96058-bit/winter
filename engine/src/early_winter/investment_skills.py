@@ -23,8 +23,10 @@ CORE_SKILLS = (
 )
 OPTIONAL_SKILLS = (
     "earnings-call-analysis", "company-valuation", "stock-correlation",
-    "stock-liquidity", "buffett-investment-framework",
+    "stock-liquidity",
 )
+ACTIVE_SKILLS = CORE_SKILLS + OPTIONAL_SKILLS
+_ARCHIVED_BUFFETT = "buffett-investment-framework"
 STAGES = {"discover", "reassess", "compare", "review"}
 INSTRUCTIONS = (
     "Produce evidence-backed investment recommendations across eligible individual stocks, "
@@ -70,7 +72,8 @@ def _manifest():
     entries = data.get("skills", [])
     if data.get("profile") != PROFILE or data.get("version") != ADAPTER_VERSION:
         raise ValueError("investment_skill_manifest_version")
-    if [x.get("id") for x in entries] != list(CORE_SKILLS + OPTIONAL_SKILLS):
+    # Keep the historical manifest and its hash intact so saved research receipts still verify.
+    if [x.get("id") for x in entries] != [*ACTIVE_SKILLS, _ARCHIVED_BUFFETT]:
         raise ValueError("investment_skill_catalog_mismatch")
     for entry in entries:
         for kind in ("adapted", "original", "license", "attribution"):
@@ -83,8 +86,18 @@ def _manifest():
 
 
 def skill_catalog():
-    """Verified metadata for all ten core and five optional procedures."""
-    return deepcopy(_manifest()["skills"])
+    """Procedures available for current research and explicit agent selection."""
+    return [deepcopy(entry) for entry in _manifest()["skills"] if entry["id"] in ACTIVE_SKILLS]
+
+
+def load_buffett_method():
+    """Read Winter's verified company-quality method for the reviewer and comparison runs."""
+    entry = next(item for item in _manifest()["skills"] if item["id"] == _ARCHIVED_BUFFETT)
+    return {"instructions": _body(_read(entry["adapted_path"]), _ARCHIVED_BUFFETT),
+            "instructions_sha256": entry["adapted_sha256"]}
+
+
+load_buffett_benchmark = load_buffett_method
 
 
 def _records(value):
@@ -130,12 +143,13 @@ def _route(stage, sources, candidates):
             or bool(re.search(r"earnings call|conference call transcript|業績電話會議|业绩电话会议|法說會|法说会", text))),
         "company-valuation": (bool(kinds & {"valuation", "financial_statement"})
             or "company-valuation" in requests),
+        # Sector research has one writer and no separate company-review tool.
+        _ARCHIVED_BUFFETT: (bool(kinds & {"accounting_review", "capital_allocation_review"})
+            or _ARCHIVED_BUFFETT in requests),
         "stock-correlation": bool(kinds & {"correlation", "return_series", "risk_matrix"})
             or "stock-correlation" in requests,
         "stock-liquidity": bool(kinds & {"liquidity", "order_book", "bid_ask"})
             or "stock-liquidity" in requests,
-        "buffett-investment-framework": "buffett-investment-framework" in requests
-            or bool(kinds & {"accounting_review", "capital_allocation_review"}),
     }
     for name, active in rules.items():
         if active:
@@ -177,7 +191,7 @@ def build_investment_skill_context(stage="discover", sources=None, candidates=No
             "route_reason": reasons[entry["id"]]})
     result = {"profile": PROFILE, "adapter_version": ADAPTER_VERSION, "stage": stage,
               "instructions": INSTRUCTIONS, "skills": skills,
-              "catalog_sha256": _hash(manifest), "available_skills": list(CORE_SKILLS + OPTIONAL_SKILLS)}
+              "catalog_sha256": _hash(manifest), "available_skills": [s["id"] for s in manifest["skills"]]}
     result["sha256"] = _hash(result)
     return result
 
@@ -199,7 +213,7 @@ def build_selected_skill_context(skill_ids, *, stage="discover"):
     if stage not in STAGES or not isinstance(skill_ids, (list, tuple)):
         raise ValueError("investment_skill_selection_invalid")
     selected = set(skill_ids)
-    if not selected or not selected.issubset(CORE_SKILLS + OPTIONAL_SKILLS):
+    if not selected or not selected.issubset(ACTIVE_SKILLS):
         raise ValueError("investment_skill_selection_invalid")
     manifest = _manifest()
     skills = []
@@ -212,9 +226,15 @@ def build_selected_skill_context(skill_ids, *, stage="discover"):
                 "route_reason": "agent_selected:" + stage})
     result = {"profile": PROFILE, "adapter_version": ADAPTER_VERSION, "stage": stage,
               "instructions": INSTRUCTIONS, "skills": skills, "catalog_sha256": _hash(manifest),
-              "available_skills": list(CORE_SKILLS + OPTIONAL_SKILLS)}
+              "available_skills": list(ACTIVE_SKILLS)}
     result["sha256"] = _hash(result)
     return result
+
+
+def current_research_context(context):
+    """Use the verified instructions and selection recorded for the originating decision."""
+    validate_investment_skill_context(context)
+    return context
 
 
 def investment_skill_receipt(context):

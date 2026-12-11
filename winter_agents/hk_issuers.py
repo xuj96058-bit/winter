@@ -7,6 +7,7 @@ import unicodedata
 
 
 _DIRECTORY = Path(__file__).resolve().parents[1] / "data/reference/hk_equity_names.json"
+_BUNDLED_DIRECTORY = Path(__file__).resolve().parents[1] / "config/hk_equity_names.json"
 # Common brand names whose official stock short name also contains a corporate suffix.
 # Other names are matched as published. Dropping every corporate suffix creates
 # false equity targets for ordinary phrases such as "金融" and "能源".
@@ -31,8 +32,9 @@ def _key(text):
 
 @lru_cache(maxsize=1)
 def _directory():
+    path = _DIRECTORY if _DIRECTORY.is_file() else _BUNDLED_DIRECTORY
     try:
-        listings = json.loads(_DIRECTORY.read_text(encoding="utf-8"))["issuers"]
+        listings = json.loads(path.read_text(encoding="utf-8"))["issuers"]
     except FileNotFoundError:
         return {}, {}, None
     aliases = {}

@@ -122,6 +122,56 @@ def validate_submission_references(submission, evidence):
     return diagnostics
 
 
+class SubmissionSchemaError(ValueError):
+    """Identify a rejected field without retaining the submitted text or its keys."""
+
+    code = "invalid_conclusion_schema"
+
+    def __init__(self, field, schema, reason):
+        super().__init__(self.code)
+        self.field = field
+        self.reason = reason
+        self.expected = {key: schema[key] for key in (
+            "type", "minLength", "maxLength", "maxItems", "minimum", "maximum"
+        ) if key in schema}
+
+    def to_tool_result(self):
+        return {"status": "tool_error", "code": self.code, "field": self.field,
+                "reason": self.reason, "expected": dict(self.expected),
+                "instruction": "按工具定義修正指定欄位的類型、內容或長度；保留已核對的引用。"}
+
+
+def validate_submission_shape(submission, schema):
+    """Apply the normal tool validator, locating errors using only schema-owned paths."""
+    from .workbench.task_tools import _validate
+
+    def check(value, spec, path):
+        try:
+            _validate(value, spec)
+            return
+        except ValueError:
+            pass
+
+        if spec["type"] == "object" and isinstance(value, dict):
+            for key, child in spec["properties"].items():
+                field = f"{path}.{key}" if path else key
+                if key not in value:
+                    raise SubmissionSchemaError(field, child, "missing_field")
+            if set(value) != set(spec["properties"]):
+                raise SubmissionSchemaError(path or "$", spec, "unexpected_field")
+            for key, child in spec["properties"].items():
+                check(value[key], child, f"{path}.{key}" if path else key)
+        elif spec["type"] == "array" and isinstance(value, list):
+            if len(value) > spec.get("maxItems", 24):
+                raise SubmissionSchemaError(path or "$", spec, "too_many_items")
+            for index, item in enumerate(value):
+                check(item, spec["items"], f"{path}[{index}]")
+        reason = "enum" if "enum" in spec else "invalid_value"
+        raise SubmissionSchemaError(path or "$", spec, reason)
+
+    check(submission, schema, "")
+
+
 def method_warnings(submission, evidence, *, tool_skills, known_skill_ids, loaded_skill_ids=()):
     """Return advisory method bookkeeping warnings; never reject a conclusion.
 

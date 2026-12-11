@@ -1,6 +1,9 @@
 """Native workbench inspection of saved experiments and knowledge provenance."""
 from __future__ import annotations
 
+from early_winter.workbench.i18n import tr
+from .knowledge_market_labels import display_label
+
 from datetime import date
 import math
 
@@ -67,8 +70,8 @@ def _figure(points, selection="points"):
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=.08,
                         row_heights=[.65, .35])
     for row, field, label, color, scale in (
-        (1, "equity", "帳戶淨值", "#205C4B", 1),
-        (2, "drawdown", "距歷史前高回撤", "#B66A36", 100),
+        (1, "equity", tr("帳戶淨值", "Account NAV"), "#205C4B", 1),
+        (2, "drawdown", tr("距歷史前高回撤", "Drawdown from historical peak"), "#B66A36", 100),
     ):
         fig.add_trace(go.Scatter(
             x=dates, y=[point[field] * scale for point in points], customdata=dates,
@@ -83,47 +86,47 @@ def _figure(points, selection="points"):
     fig.update_layout(clickmode="event+select", dragmode="select" if selection == "box" else "pan",
                       hovermode="closest", selectdirection="h")
     fig.update_yaxes(title_text="淨值", row=1, col=1)
-    fig.update_yaxes(title_text="回撤 %", row=2, col=1)
+    fig.update_yaxes(title_text=tr("回撤 %", "Drawdown %"), row=2, col=1)
     return fig
 
 
 def _show_rows(rows, title):
     if not rows:
-        st.info(f"此區間沒有{title}紀錄。")
+        st.info(tr(f"此區間沒有{title}紀錄。", f'No {title} records in this period.'))
         return
     frame = pd.DataFrame(rows)
     for name in NUMERIC_COLUMNS.intersection(frame.columns):
         frame[name] = pd.to_numeric(frame[name], errors="coerce")
-    configuration = {name: st.column_config.NumberColumn(COLUMN_NAMES.get(name, name), format="%.6f")
-                     if name in NUMERIC_COLUMNS else COLUMN_NAMES.get(name, name) for name in frame.columns}
+    configuration = {name: st.column_config.NumberColumn(display_label(COLUMN_NAMES.get(name, name)), format="%.6f")
+                     if name in NUMERIC_COLUMNS else display_label(COLUMN_NAMES.get(name, name)) for name in frame.columns}
     st.dataframe(frame, hide_index=True, column_config=configuration, width="stretch",
-                 height=min(440, 38 + 35 * len(frame)), alt=f"所選回撤區間的{title}紀錄")
+                 height=min(440, 38 + 35 * len(frame)), alt=tr(f"所選回撤區間的{title}紀錄", f'{title} records for the selected drawdown window'))
 
 
 def _show_research(detail):
-    st.subheader("原始研究依據", anchor=False)
-    st.caption("候選生成時保存的研究記憶，不等同於每筆交易的原因。只有明確引用的記憶會標示為已引用。")
+    st.subheader(tr("原始研究依據", "Original research evidence"), anchor=False)
+    st.caption(tr("候選生成時保存的研究記憶，不等同於每筆交易的原因。只有明確引用的記憶會標示為已引用。", "These are memories saved during candidate generation. Only explicit citations are marked. They do not explain each trade."))
     sources = detail.get("provenance", [])
     if not sources:
-        st.info("此實驗沒有保存可辨識的記憶來源關係；保留原始數值，不推測當時使用了哪些知識。")
+        st.info(tr("此實驗沒有保存可辨識的記憶來源關係；保留原始數值，不推測當時使用了哪些知識。", "This experiment contains no identifiable links to source memories. Its original values remain available."))
     else:
         choices = list(range(len(sources)))
-        selected = st.selectbox("檢查研究記憶", choices, key="ew_trace_research_" + detail["id"],
+        selected = st.selectbox(tr("檢查研究記憶", "Inspect research memories"), choices, key="ew_trace_research_" + detail["id"],
                                 format_func=lambda i: f"{sources[i].get('label', '研究記憶')} · " +
-                                ("候選已引用" if sources[i].get("reference_type") == "used_in" else "當時可用，未見引用"))
+                                (tr("候選已引用", "Cited by candidate") if sources[i].get("reference_type") == "used_in" else tr("當時可用，未見引用", "Available at the time, no citation found")))
         source = sources[selected]
         with st.container(border=True):
-            st.caption(f"候選 {source.get('candidate_id', '—')} · 第 {source.get('round', '—')} 輪 · {source.get('arm', '')}")
-            st.text(source.get("raw") or "此記憶未保存原文。")
-            st.caption(f"封存來源：{source.get('source_path', '')} · {source.get('locator', '')}")
+            st.caption(tr(f"候選 {source.get('candidate_id', '—')} · 第 {source.get('round', '—')} 輪 · {source.get('arm', '')}", f"Candidate {source.get('candidate_id', '—')} · Round {source.get('round', '—')} · {source.get('arm', '')}"))
+            st.text(source.get("raw") or tr("此記憶未保存原文。", "Original memory text was not saved."))
+            st.caption(tr(f"封存來源：{source.get('source_path', '')} · {source.get('locator', '')}", f"Archived source: {source.get('source_path', '')} · {source.get('locator', '')}"))
             if source.get("card"):
-                with st.expander("查看當時的記憶卡"):
+                with st.expander(tr("查看當時的記憶卡", "View archived memory card")):
                     st.json(source["card"])
     outcomes = detail.get("evidence", [])
     if outcomes:
-        with st.expander("實驗結果與後續記憶更新"):
+        with st.expander(tr("實驗結果與後續記憶更新", "Experiment results and subsequent memory updates")):
             for outcome in outcomes:
-                st.text(f"候選 {outcome.get('candidate_id', '—')} · 狀態 {outcome.get('status', '—')}")
+                st.text(tr(f"候選 {outcome.get('candidate_id', '—')} · 狀態 {outcome.get('status', '—')}", f"Candidate {outcome.get('candidate_id', '—')} · Status {outcome.get('status', '—')}"))
                 if outcome.get("hypothesis"):
                     st.text(outcome["hypothesis"])
                 if outcome.get("assessment"):
@@ -131,83 +134,83 @@ def _show_research(detail):
                 feedback = outcome.get("feedback_memories", [])
                 if feedback:
                     for memory in feedback:
-                        st.caption(f"後續第 {memory.get('round', '—')} 輪 · 記憶 {memory.get('memory_id', '—')}")
-                        st.text(memory.get("raw") or "未保存原文")
+                        st.caption(tr(f"後續第 {memory.get('round', '—')} 輪 · 記憶 {memory.get('memory_id', '—')}", f"Later round {memory.get('round', '—')} · Memory {memory.get('memory_id', '—')}"))
+                        st.text(memory.get("raw") or tr("未保存原文", "Original text unavailable"))
                         if memory.get("card"):
                             st.json(memory["card"])
                 elif outcome.get("generated_memory_ids"):
-                    st.caption("已保存回饋記憶識別，但沒有後續文字快照：" + ", ".join(map(str, outcome["generated_memory_ids"])))
+                    st.caption(tr("已保存回饋記憶識別，但沒有後續文字快照：", "Feedback memory ID saved without a later text snapshot: ") + ", ".join(map(str, outcome["generated_memory_ids"])))
                 else:
-                    st.caption("此結果未保存後續記憶更新。")
+                    st.caption(tr("此結果未保存後續記憶更新。", "No subsequent memory update was saved."))
 
 
 def _show_knowledge(store, identifier, navigate):
-    st.subheader("後續關聯的知識證據", anchor=False)
-    st.caption("這些是事後補充的證據註記，不代表該實驗當時曾使用這條記憶。")
+    st.subheader(tr("後續關聯的知識證據", "Knowledge evidence linked later"), anchor=False)
+    st.caption(tr("這些是事後補充的證據註記，不代表該實驗當時曾使用這條記憶。", "These later annotations do not establish that the memory was used in the original experiment."))
     evidence = store.experiment_evidence(identifier)
     if not evidence:
-        st.info("尚未關聯知識證據。可以從記憶追溯頁，將實驗結果附到對應記憶。")
-        st.button("前往記憶追溯", on_click=navigate, args=("記憶追溯",), key="ew_trace_memories")
+        st.info(tr("尚未關聯知識證據。可以從記憶追溯頁，將實驗結果附到對應記憶。", "No knowledge evidence linked yet. Attach experiment results from Memory provenance."))
+        st.button(tr("前往記憶追溯", "Go to memory provenance"), on_click=navigate, args=("記憶追溯",), key="ew_trace_memories")
         return
     # One selected evidence avoids rendering hundreds of controls for large libraries.
-    index = st.selectbox("檢查知識證據", list(range(len(evidence))),
-                         format_func=lambda i: f"記憶 #{evidence[i]['note_id']} · " +
-                         ("來源已刪除" if evidence[i].get("deleted_at") else
-                          {"support": "提供支持", "counter": "提供反例", "inconclusive": "證據不足"}.get(evidence[i]["verdict"], "證據註記")),
+    index = st.selectbox(tr("檢查知識證據", "Inspect knowledge evidence"), list(range(len(evidence))),
+                         format_func=lambda i: tr(f"記憶 #{evidence[i]['note_id']} · ", f"Memory #{evidence[i]['note_id']} · ") +
+                         (tr("來源已刪除", "Source deleted") if evidence[i].get("deleted_at") else
+                          {"support": tr("提供支持", "Supporting evidence"), "counter": tr("提供反例", "Counterexample"), "inconclusive": tr("證據不足", "Insufficient evidence")}.get(evidence[i]["verdict"], tr("證據註記", "Evidence note"))),
                          key="ew_trace_evidence_" + identifier)
     item = evidence[index]
     memory = item["memory"]
     with st.container(border=True):
         if item.get("deleted_at") or memory.get("status") == "deleted":
-            st.warning("來源已刪除。相關記憶及說明已清除，歷史實驗數值仍保留。")
+            st.warning(tr("來源已刪除。相關記憶及說明已清除，歷史實驗數值仍保留。", "Source deleted. Related memories and notes were cleared. Historical experiment values remain available."))
         else:
             st.text(item.get("summary", ""))
-            st.caption("關聯記憶")
+            st.caption(tr("關聯記憶", "Linked memory"))
             st.text(memory.get("text", ""))
-        st.button("查看這條記憶", key="ew_trace_memory_" + str(item["id"]),
+        st.button(tr("查看這條記憶", "View this memory"), key="ew_trace_memory_" + str(item["id"]),
                   on_click=navigate, args=("記憶追溯",), kwargs={"ew_memory_id": memory["id"]})
         for source in memory.get("sources", []):
             removed = source.get("status") == "deleted"
             label = "來源已刪除" if removed else source.get("title") or "原文來源"
-            st.button("查看來源：" + label, key="ew_trace_source_" + str(item["id"]) + "_" + source["id"],
+            st.button(tr("查看來源：", "View source: ") + label, key="ew_trace_source_" + str(item["id"]) + "_" + source["id"],
                       on_click=navigate, args=("知識庫",),
                       kwargs={"ew_source_id": source["id"], "ew_memory_id": memory["id"]})
 
 
 def show_trace(catalog, store, navigate, selected_experiment=None):
     """Render the additional trace page without replacing any original workspace."""
-    st.caption("從保存的帳戶曲線反查持倉、決策、成交、策略版本與研究依據。此頁只讀取既有實驗。")
+    st.caption(tr("從保存的帳戶曲線反查持倉、決策、成交、策略版本與研究依據。此頁只讀取既有實驗。", "Trace holdings, decisions, fills, strategy versions and research evidence from saved equity curves."))
     try:
         entries = catalog.list_experiments()
     except (OSError, ValueError) as error:
-        st.error("無法讀取已保存的實驗：" + str(error))
+        st.error(tr("無法讀取已保存的實驗：", "Could not read saved experiments: ") + str(error))
         return
     if not entries:
-        st.info("尚無可供反查的帳戶曲線。知識庫與其他工作區仍可使用。")
+        st.info(tr("尚無可供反查的帳戶曲線。知識庫與其他工作區仍可使用。", "No saved account equity curves are available to trace. Other workspaces remain available."))
         return
     lookup = {entry["id"]: entry for entry in entries}
     if st.session_state.get("ew_trace_id") not in lookup:
         preferred = str(selected_experiment or "").rstrip("/")
         st.session_state["ew_trace_id"] = next((item for item in (preferred, preferred + "/primary") if item in lookup), entries[0]["id"])
-    identifier = st.selectbox("反查帳戶實驗", list(lookup), format_func=lambda value: lookup[value]["label"], key="ew_trace_id")
+    identifier = st.selectbox(tr("反查帳戶實驗", "Account experiment"), list(lookup), format_func=lambda value: lookup[value]["label"], key="ew_trace_id")
     if identifier not in lookup:
-        st.error("請選擇已保存的帳戶實驗。")
+        st.error(tr("請選擇已保存的帳戶實驗。", "Choose a saved account experiment."))
         return
     try:
         detail = catalog.detail(identifier)
     except (OSError, ValueError) as error:
-        st.error("無法讀取這份實驗：" + str(error))
+        st.error(tr("無法讀取這份實驗：", "Could not read this experiment: ") + str(error))
         return
     metrics = detail["metrics"]
     with st.container(horizontal=True):
-        st.metric("完整曲線累計報酬", _number(metrics["total_return"], True), border=True)
-        st.metric("完整曲線最大回撤", _number(metrics["max_drawdown"], True), border=True)
-        st.metric("期末淨值", _number(metrics["ending_equity"]), border=True)
-        st.metric("保存交易日", str(metrics["sessions"]), border=True)
-    st.caption("以上為完整保存區間，可能包含暖機期；不等同於原總覽的驗證期指標。")
+        st.metric(tr("完整曲線累計報酬", "Full-period cumulative return"), _number(metrics["total_return"], True), border=True)
+        st.metric(tr("完整曲線最大回撤", "Full-period maximum drawdown"), _number(metrics["max_drawdown"], True), border=True)
+        st.metric(tr("期末淨值", "Ending NAV"), _number(metrics["ending_equity"]), border=True)
+        st.metric(tr("保存交易日", "Recorded trading days"), str(metrics["sessions"]), border=True)
+    st.caption(tr("以上為完整保存區間，可能包含暖機期；不等同於原總覽的驗證期指標。", "These figures cover the full saved period, which may include warm-up days. The original overview reports the validation period separately."))
     if detail.get("reported_metrics"):
-        with st.expander("原實驗保存的驗證期指標"):
-            st.caption("沿用原始驗證區間，與上方完整曲線的統計範圍分開。")
+        with st.expander(tr("原實驗保存的驗證期指標", "Archived validation-period metrics")):
+            st.caption(tr("沿用原始驗證區間，與上方完整曲線的統計範圍分開。", "These figures use the original validation period. Full-curve statistics use the entire saved period."))
             st.json(detail["reported_metrics"])
     points = detail["curve"]
     worst = min(points, key=lambda point: point["drawdown"])
@@ -217,23 +220,23 @@ def show_trace(catalog, store, navigate, selected_experiment=None):
         st.session_state["_ew_trace_range_id"] = identifier
     for key, default in zip(("ew_trace_start", "ew_trace_end"), default_range):
         st.session_state.setdefault(key, default)
-    st.subheader("淨值與回撤", anchor=False)
-    mode = st.segmented_control("圖表操作", ["points", "box"], default="points", required=True,
-                                format_func=lambda value: "點選單日" if value == "points" else "框選區間",
+    st.subheader(tr("淨值與回撤", "Equity and drawdown"), anchor=False)
+    mode = st.segmented_control(tr("圖表操作", "Chart interaction"), ["points", "box"], default="points", required=True,
+                                format_func=lambda value: tr("點選單日", "Select a day") if value == "points" else tr("框選區間", "Select a range"),
                                 key="ew_trace_chart_mode")
     mode = mode if mode in ("points", "box") else "points"
     chart_key = "ew_trace_chart_" + identifier + "_" + mode
     st.plotly_chart(_figure(points, mode), key=chart_key, on_select=lambda: _chart_selected(chart_key, [p["date"] for p in points]),
                     selection_mode=mode, width="stretch", config={"scrollZoom": False, "displaylogo": False,
                     "modeBarButtonsToRemove": ["pan2d", "zoom2d", "select2d", "lasso2d"]},
-                    alt="保存帳戶淨值與相對歷史前高的回撤；點選交易日或框選區間可反查紀錄")
-    st.caption("選擇「點選單日」後點擊曲線上的資料點，或切換「框選區間」後拖曳。也可直接指定日期；日期變更後即更新下方紀錄。")
+                    alt=tr("保存帳戶淨值與相對歷史前高的回撤；點選交易日或框選區間可反查紀錄", "Saved account equity and drawdown from the historical peak. Select a day or range to inspect the underlying records."))
+    st.caption(tr("選擇「點選單日」後點擊曲線上的資料點，或切換「框選區間」後拖曳。也可直接指定日期；日期變更後即更新下方紀錄。", "Choose Select a day and click a point, or choose Select a range and drag. You can also enter dates directly."))
     with st.container(horizontal=True, vertical_alignment="bottom"):
-        first = st.date_input("開始日期", key="ew_trace_start", min_value=date.fromisoformat(detail["period_start"]), max_value=date.fromisoformat(detail["period_end"]))
-        last = st.date_input("結束日期", key="ew_trace_end", min_value=date.fromisoformat(detail["period_start"]), max_value=date.fromisoformat(detail["period_end"]))
-        st.button("最大回撤區間", key="ew_trace_worst", on_click=_set_range, args=default_range)
+        first = st.date_input(tr("開始日期", "Start date"), key="ew_trace_start", min_value=date.fromisoformat(detail["period_start"]), max_value=date.fromisoformat(detail["period_end"]))
+        last = st.date_input(tr("結束日期", "End date"), key="ew_trace_end", min_value=date.fromisoformat(detail["period_start"]), max_value=date.fromisoformat(detail["period_end"]))
+        st.button(tr("最大回撤區間", "Maximum drawdown window"), key="ew_trace_worst", on_click=_set_range, args=default_range)
     if first is None or last is None or first > last:
-        st.error("開始日期不能晚於結束日期，且起訖日期皆須填寫。")
+        st.error(tr("開始日期不能晚於結束日期，且起訖日期皆須填寫。", "Enter both dates. Choose an end date on or after the start date."))
         return
     try:
         result = catalog.inspect(identifier, first.isoformat(), last.isoformat())
@@ -241,29 +244,29 @@ def show_trace(catalog, store, navigate, selected_experiment=None):
         st.warning(str(error))
         return
     interval, drawdown = result["interval"], result["drawdown"]
-    st.subheader("區間紀錄", anchor=False)
-    st.caption(f"{interval['start']} → {interval['end']} · {interval['sessions']} 個交易日")
+    st.subheader(tr("區間紀錄", "Window records"), anchor=False)
+    st.caption(tr(f"{interval['start']} → {interval['end']} · {interval['sessions']} 個交易日", f"{interval['start']} → {interval['end']} · {interval['sessions']} trading days"))
     with st.container(horizontal=True):
-        st.metric("區間報酬", _number(interval["total_return"], True), border=True)
-        st.metric("區間最深回撤", _number(drawdown["minimum"], True), border=True)
-        st.metric("對應歷史前高", drawdown["peak_date"], border=True)
-    st.caption("回撤相對完整帳戶曲線的歷史前高計算；前高可能早於所選區間。區間報酬以區間前一交易日淨值為起點（如有保存）。")
-    st.text("此區間實際候選版本：" + ("、".join(result["interval_candidate_ids"]) or "封存未記錄"))
-    table = st.segmented_control("區間明細", list(TABLE_NAMES), format_func=lambda value: f"{TABLE_NAMES[value]}（{result['table_counts'][value]}）",
+        st.metric(tr("區間報酬", "Window return"), _number(interval["total_return"], True), border=True)
+        st.metric(tr("區間最深回撤", "Deepest drawdown in window"), _number(drawdown["minimum"], True), border=True)
+        st.metric(tr("對應歷史前高", "Historical peak"), drawdown["peak_date"], border=True)
+    st.caption(tr("回撤相對完整帳戶曲線的歷史前高計算；前高可能早於所選區間。區間報酬以區間前一交易日淨值為起點（如有保存）。", "Drawdown is measured from the full account curve's prior peak. Window return uses the previous trading day's equity where available."))
+    st.text(tr("此區間實際候選版本：", "Candidates used in this window: ") + ("、".join(result["interval_candidate_ids"]) or tr("封存未記錄", "Not recorded in archive")))
+    table = st.segmented_control(tr("區間明細", "Window details"), list(TABLE_NAMES), format_func=lambda value: f"{display_label(TABLE_NAMES[value])}（{result['table_counts'][value]}）",
                                  default="holdings", key="ew_trace_table")
     if table in TABLE_NAMES:
         if not result["available"][table]:
-            st.warning(TABLE_NAMES[table] + "明細未包含在此封存檔案，無法補推。")
+            st.warning(display_label(TABLE_NAMES[table]) + tr("明細未包含在此封存檔案，無法補推。", " details are unavailable in this archive."))
         else:
-            _show_rows(result[table], TABLE_NAMES[table])
+            _show_rows(result[table], display_label(TABLE_NAMES[table]))
             if result["table_truncated"][table]:
-                st.caption(f"共有 {result['table_counts'][table]} 筆，顯示前 {len(result[table])} 筆；縮小日期範圍可查看其他紀錄。")
+                st.caption(tr(f"共有 {result['table_counts'][table]} 筆，顯示前 {len(result[table])} 筆；縮小日期範圍可查看其他紀錄。", f"Showing the first {len(result[table])} of {result['table_counts'][table]} records. Narrow the date range to see others."))
         if table == "decisions" and result.get("preceding_signal_decisions"):
-            with st.expander("區間成交所對應的較早信號日決策"):
-                st.caption("這些決策發生在所選區間之前，按成交保存的 signal_date 追溯。")
-                _show_rows(result["preceding_signal_decisions"], "信號日決策")
-    with st.expander("策略版本與資料範圍說明"):
-        st.caption("完整保存區間的策略識別；此區間實際候選版本已列於上方。")
+            with st.expander(tr("區間成交所對應的較早信號日決策", "Earlier signal-day decisions behind fills in this window")):
+                st.caption(tr("這些決策發生在所選區間之前，按成交保存的 signal_date 追溯。", "These decisions precede the window. They were traced using the signal_date saved with each fill."))
+                _show_rows(result["preceding_signal_decisions"], tr("信號日決策", "Signal-day decisions"))
+    with st.expander(tr("策略版本與資料範圍說明", "Strategy version and data coverage")):
+        st.caption(tr("完整保存區間的策略識別；此區間實際候選版本已列於上方。", "Strategy identifiers for the full saved period. Candidates used in this window are listed above."))
         st.json(result["strategy_version"])
         for note in result.get("notes", []):
             st.text(note)

@@ -1,0 +1,238 @@
+{
+  "repository": "https://github.com/virattt/ai-hedge-fund",
+  "tag": "v2.7.2",
+  "commit": "5c553b5222044f6a5527bd377b4104c50ee0ad28",
+  "license": "MIT (see LICENSE)",
+  "normalized_lf_source_sha256": {
+    "hedge_fund/models.py": "962e55c06be3d92c6d35fe4af6654c5a41cae8349c91049f1f9edc791dd1808f",
+    "hedge_fund/risk/exposures.py": "a070a82942834fb48bcce1fa8f49a5a4fe27a18a71b949a759939ef66176a56e",
+    "hedge_fund/portfolio/construction.py": "dbe2b2d6807f5be98537bf49a8fdb57ca4190785ebc663348d46ad275c459b24",
+    "hedge_fund/risk/limits.py": "73038efa3d92abdac769a71aa65b9d64800982835dbc29af467742de1090b528",
+    "hedge_fund/signals/buffett.py": "abc23286dd2fdbbb3d5c1e274323527f10278334937b8462fa8b13253848f40f",
+    "hedge_fund/signals/llm_agent.py": "1037b32500dd0ba361c89128525aba0b79b263e1d9d8a8077d217a9eb2d3159e",
+    "hedge_fund/llm/cache.py": "856f9d680e55f310abafeebb08beb8878aa61a48b210b0ba7501d48251549302",
+    "hedge_fund/llm/client.py": "f642116fe82277b05f3cbec1d2bb28315ef0bccb4222d76eb1fd11e2b01bb511",
+    "hedge_fund/signals/munger.py": "7acb11643404a010f18b6cfb307345268a1044650e66e1f6e9279fad715fe452",
+    "hedge_fund/signals/graham.py": "87f1898338e423715c843ac4aed9fef1659658f59b6da7c73a3c900f4e1687d1",
+    "hedge_fund/signals/lynch.py": "68c3fdbc0abfe5598232325beec9566794bdd44df4f490f5355f1157de1657d1",
+    "hedge_fund/signals/druckenmiller.py": "7aa399bb1e96c03f5a193cf5ae013c460c1c11de7601bac1a9c6ca09627d3e61"
+  },
+  "changes": [
+    "Local package imports. Signal and risk exposure data types extracted from their source modules. Portfolio construction and risk limit algorithms unmodified.",
+    "Upstream Buffett persona, prompt key, JSON extraction, parser and signal conversion retained. Daily news input is a Winter evidence snapshot. Winter provides the completion callback and owns caching and revision storage. Independent data fetches, credentials, disk cache, trading and CLI are omitted."
+  ],
+  "persona_sources": {
+    "munger": {
+      "version": "v2.7.2",
+      "commit": "5c553b5222044f6a5527bd377b4104c50ee0ad28",
+      "path": "hedge_fund/signals/munger.py",
+      "source_sha256": "7acb11643404a010f18b6cfb307345268a1044650e66e1f6e9279fad715fe452",
+      "prompt_sha256": "0798c5036001eb6d68620ca402d9eea84e3b26e87e6a0006982019be297b4a31",
+      "scope": "upstream_system_prompt",
+      "prompt_start_line": 25,
+      "prompt_end_line": 58,
+      "investment_approach": "long_only",
+      "horizon_days": 252,
+      "upstream_functions": []
+    },
+    "graham": {
+      "version": "v2.7.2",
+      "commit": "5c553b5222044f6a5527bd377b4104c50ee0ad28",
+      "path": "hedge_fund/signals/graham.py",
+      "source_sha256": "87f1898338e423715c843ac4aed9fef1659658f59b6da7c73a3c900f4e1687d1",
+      "prompt_sha256": "a30102f61f5d87b62b4504a8421c4358be81f338dff806188668247d24b21f7d",
+      "scope": "upstream_system_prompt",
+      "prompt_start_line": 25,
+      "prompt_end_line": 62,
+      "investment_approach": "long_only",
+      "horizon_days": 252,
+      "upstream_functions": []
+    },
+    "lynch": {
+      "version": "v2.7.2",
+      "commit": "5c553b5222044f6a5527bd377b4104c50ee0ad28",
+      "path": "hedge_fund/signals/lynch.py",
+      "source_sha256": "68c3fdbc0abfe5598232325beec9566794bdd44df4f490f5355f1157de1657d1",
+      "prompt_sha256": "625315249d152602f1db0f301fb5c67896a707bb6accb1d02ed5da0d9d9c8298",
+      "scope": "upstream_system_prompt",
+      "prompt_start_line": 25,
+      "prompt_end_line": 62,
+      "investment_approach": "long_only",
+      "horizon_days": 252,
+      "upstream_functions": []
+    },
+    "druckenmiller": {
+      "version": "v2.7.2",
+      "commit": "5c553b5222044f6a5527bd377b4104c50ee0ad28",
+      "path": "hedge_fund/signals/druckenmiller.py",
+      "source_sha256": "7aa399bb1e96c03f5a193cf5ae013c460c1c11de7601bac1a9c6ca09627d3e61",
+      "prompt_sha256": "91b8b09f99c3d9f1d06c56a86c4c1a2a64dbb882e9619e4ac7982715f51bc5f6",
+      "scope": "upstream_system_prompt",
+      "prompt_start_line": 27,
+      "prompt_end_line": 66,
+      "investment_approach": "long_short",
+      "horizon_days": 126,
+      "upstream_functions": []
+    },
+    "pabrai": {
+      "version": "legacy",
+      "commit": "65a0349ccc114ea936aa08c3a5f1c2b05faa1337",
+      "path": "src/agents/mohnish_pabrai.py",
+      "source_sha256": "bce27c8a02a6df42566b824eeb3d7180312c5412804ce3a9363e91df389d66d8",
+      "prompt_sha256": "b5c4a272f1f36f182c0d71c499133b9f38efb1bd43b88d6827610dd0c3bb7e6e",
+      "scope": "upstream_system_prompt",
+      "prompt_start_line": 316,
+      "prompt_end_line": 327,
+      "investment_approach": null,
+      "horizon_days": null,
+      "upstream_functions": [
+        "analyze_downside_protection",
+        "analyze_pabrai_valuation",
+        "analyze_double_potential"
+      ]
+    },
+    "damodaran": {
+      "version": "legacy",
+      "commit": "65a0349ccc114ea936aa08c3a5f1c2b05faa1337",
+      "path": "src/agents/aswath_damodaran.py",
+      "source_sha256": "275c87f0a5bfb065ef0ad49569b7b40375c42c3318ad9babd09d3c507ca11558",
+      "prompt_sha256": "3582dd97a68826aea3d74dcd99566507e6304f4919430ddab5c49bcf1114d070",
+      "scope": "upstream_system_prompt",
+      "prompt_start_line": 377,
+      "prompt_end_line": 385,
+      "investment_approach": null,
+      "horizon_days": null,
+      "upstream_functions": [
+        "analyze_growth_and_reinvestment",
+        "analyze_risk_profile",
+        "analyze_relative_valuation",
+        "calculate_intrinsic_value_dcf",
+        "estimate_cost_of_equity"
+      ]
+    },
+    "fisher": {
+      "version": "legacy",
+      "commit": "65a0349ccc114ea936aa08c3a5f1c2b05faa1337",
+      "path": "src/agents/phil_fisher.py",
+      "source_sha256": "005ad95d652987b7e3967bf8b4df69236cba71fb7d59e347d3eb52800391af74",
+      "prompt_sha256": "f8054cf47b51b8915bbfb7c7ee47c42e2199a2fe28f6966428112464a7593f2b",
+      "scope": "upstream_system_prompt",
+      "prompt_start_line": 544,
+      "prompt_end_line": 568,
+      "investment_approach": null,
+      "horizon_days": null,
+      "upstream_functions": [
+        "analyze_fisher_growth_quality",
+        "analyze_margins_stability",
+        "analyze_management_efficiency_leverage",
+        "analyze_fisher_valuation",
+        "analyze_insider_activity",
+        "analyze_sentiment"
+      ]
+    },
+    "wood": {
+      "version": "legacy",
+      "commit": "65a0349ccc114ea936aa08c3a5f1c2b05faa1337",
+      "path": "src/agents/cathie_wood.py",
+      "source_sha256": "bab7d770ad13fa3e894a9f7bc39396a874de90778b517b8213341dca822ac76b",
+      "prompt_sha256": "4221196af3fb22912c326a1733d688a0537f744f33a3d4b3e4eb532ee0f21f89",
+      "scope": "upstream_system_prompt",
+      "prompt_start_line": 376,
+      "prompt_end_line": 402,
+      "investment_approach": null,
+      "horizon_days": null,
+      "upstream_functions": [
+        "analyze_disruptive_potential",
+        "analyze_innovation_growth",
+        "analyze_cathie_wood_valuation"
+      ]
+    },
+    "jhunjhunwala": {
+      "version": "legacy",
+      "commit": "65a0349ccc114ea936aa08c3a5f1c2b05faa1337",
+      "path": "src/agents/rakesh_jhunjhunwala.py",
+      "source_sha256": "8ce2df70aa9e6b01d3d6846daadaa171e2c1c6e86cc8ad9ae28ce14739d4a8dd",
+      "prompt_sha256": "45c9f0b4140955f9d9d99454a1df73f3472303077a57b84ab1cba0ac88714c16",
+      "scope": "upstream_system_prompt",
+      "prompt_start_line": 655,
+      "prompt_end_line": 676,
+      "investment_approach": null,
+      "horizon_days": null,
+      "upstream_functions": [
+        "analyze_profitability",
+        "analyze_growth",
+        "analyze_balance_sheet",
+        "analyze_cash_flow",
+        "analyze_management_actions",
+        "assess_quality_metrics",
+        "calculate_intrinsic_value",
+        "analyze_rakesh_jhunjhunwala_style"
+      ]
+    },
+    "burry": {
+      "version": "legacy",
+      "commit": "65a0349ccc114ea936aa08c3a5f1c2b05faa1337",
+      "path": "src/agents/michael_burry.py",
+      "source_sha256": "f78d7c8f3b0414a3f6458a72ee94b6cccc6be9fc6282557e104dbc076c5a1ef9",
+      "prompt_sha256": "7c579806050bc208ddf8362de9b14c1877296a2d0dd4301375819673c649fe0c",
+      "scope": "upstream_system_prompt",
+      "prompt_start_line": 328,
+      "prompt_end_line": 344,
+      "investment_approach": null,
+      "horizon_days": null,
+      "upstream_functions": [
+        "_latest_line_item",
+        "_analyze_value",
+        "_analyze_balance_sheet",
+        "_analyze_insider_activity",
+        "_analyze_contrarian_sentiment"
+      ]
+    },
+    "ackman": {
+      "version": "legacy",
+      "commit": "65a0349ccc114ea936aa08c3a5f1c2b05faa1337",
+      "path": "src/agents/bill_ackman.py",
+      "source_sha256": "9de53571587469da09ea82f559e0e4d08b1938641b8eadcae7314558faf1bcda",
+      "prompt_sha256": "ff1c01a146701be57fbd2db6de364132a3dfc1782de79fee96d245f8dd3ee06d",
+      "scope": "upstream_system_prompt",
+      "prompt_start_line": 413,
+      "prompt_end_line": 431,
+      "investment_approach": null,
+      "horizon_days": null,
+      "upstream_functions": [
+        "analyze_business_quality",
+        "analyze_financial_discipline",
+        "analyze_activism_potential",
+        "analyze_valuation"
+      ]
+    },
+    "taleb": {
+      "version": "legacy",
+      "commit": "65a0349ccc114ea936aa08c3a5f1c2b05faa1337",
+      "path": "src/agents/nassim_taleb.py",
+      "source_sha256": "f11d8d05dd6d579f2caf20b33287658f90288e394d00456a228eef65d8f1badf",
+      "prompt_sha256": "22293fa648bd9d6f47a151461cd1856e47f6ff2d90e855c5a1fa8e1ffcdac871",
+      "scope": "upstream_system_prompt",
+      "prompt_start_line": 708,
+      "prompt_end_line": 731,
+      "investment_approach": null,
+      "horizon_days": null,
+      "upstream_functions": [
+        "safe_float",
+        "analyze_tail_risk",
+        "analyze_antifragility",
+        "analyze_convexity",
+        "analyze_fragility",
+        "analyze_skin_in_game",
+        "analyze_volatility_regime",
+        "analyze_black_swan_sentinel"
+      ]
+    }
+  },
+  "persona_source_notes": [
+    "Both pinned trees are MIT-licensed, copyright (c) 2024 Virat Singh. See LICENSE.",
+    "source_sha256 hashes the complete original Git file. prompt_sha256 hashes the UTF-8 evaluated system-message literal with its original whitespace.",
+    "The four v2 entries retain the original persona prompts, investment approach and trading-day horizons.",
+    "For the eight legacy entries only the system messages are embedded. upstream_functions names the scoring and helper functions in the linked file for audit. The legacy state graph, scoring calculators, data collection and human-message templates are not executed by this adapter. Null horizon and approach mean the source does not declare v2-style metadata."
+  ]
+}

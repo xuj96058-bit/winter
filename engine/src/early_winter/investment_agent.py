@@ -8,12 +8,13 @@ from __future__ import annotations
 
 from copy import deepcopy
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
 import math
 from pathlib import Path
 import re
+import sqlite3
 import time
 
 from .investment_skills import (build_selected_skill_context, investment_skill_receipt,
@@ -23,15 +24,22 @@ from .investment_context_filter import (select_active_skills, select_active_memo
 from .workbench.task_tools import _definition, _text_schema, _list_schema, _validate
 from .workbench.task_store import clean
 from .workbench.research_api import write_json
-from .yahoo_mcp import YahooFinanceMCP, ALLOWED_TOOLS, validate_request
-from .investment_submission import (SubmissionValidationError, validate_submission_references,
-                                    method_warnings, safe_submission_audit)
+from .yahoo_mcp import YahooFinanceMCP, ALLOWED_TOOLS, periodic_filing_leads, validate_request
+from .investment_submission import (SubmissionValidationError, SubmissionSchemaError, validate_submission_shape,
+                                    validate_submission_references, method_warnings, safe_submission_audit)
 from .investment_research_notes import ResearchNotes, research_notes_definition
+from .investment_agent_validation import covers_stock_request, validate_entry
+from .stock_discovery import is_stock_discovery
+from .analyst_roster import ANALYST_PROFILES, review_with_analyst
+from .open_research import research_definition, record_research_turn, research_guidance, validate_research_close
+from .investment_public_research import public_research_definition, research_public_sources
+from .filing_financials import FILING_METRICS, fetch_filing_financials
 from .investment_evidence_views import (field_locator, read_evidence_fields, merge_evidence_fields,
                                         resolve_json_pointer)
 
 
-SYSTEM = """你是 Earlywinter 主研究 Agent，使用繁體中文，為使用者提出有證據的投資判斷。
+SYSTEM = """你是 Earlywinter 主研究 Agent，為使用者提出有證據的投資判斷。
+問題指定已匯入的 PDF、部門文件庫、文件內的圖表或表格時，先用 search_department_documents。引用原始檔名、PDF 頁碼和證據 ID。使用者提供的文件按其出處加以歸因，勿將圖表解讀當作已核對的數據。
 你掌握研究方向：根據問題和工具結果，自行選下一個工具、查詢參數、方法和記憶檢索問題。
 開放問題先探索市場及行業，建立與問題相關的候選，追查近期變化、盈利傳導、價格反映、最強反證及參與工具。
 市場摘要不是完整市場掃描，search 只找代號，get_news 是代號相關新聞摘要而非全文。
@@ -60,16 +68,21 @@ research_state 和 action_history 保留已完成工作；僅最近一次工具�
 財務指標要保留幣種、期間、單位和覆蓋範圍，當前供應商快照不能冒充歷史當時可知資料。
 先看 evidence_catalog 的field_index，再用read_evidence_fields依JSON pointer讀取所需欄位；精確值會保留在selected_fields。read_evidence只在需要原始段落時分頁使用，不重讀已覆蓋範圍。不得把記憶ID當市場證據引用。
 你可以用 calculate_comparison 對實際來源中的數值作透明的算術比較；不可虛構計算或校準機率。
+單一公司涉及定價力、護城河、資本配置或股東盈餘時，優先用 research_company_disclosures 查與問題相關的發行人原文。company_quality 會直接請巴菲特風格覆核；如已選其他分析師，選 disclosure_only 再用 consult_analyst。純報表數字查核可只取披露。
+依使用者原題和 analyst_catalog 選能改變判斷的分析視角。若使用者點名某人物評閱，取得證據後實際調用該人物；不要用主筆模仿。有不同經濟解釋、估值假設或時間尺度時，可請適合的不同人物各自查同一爭點，每次提供具體問題及原始 E 編號。研究筆記可記下分歧、待證假設、改判條件，但人物意見不能當獨立證據，也不按票數下結論。A1 寫明採納或保留哪個判斷及依據。資料或預算無法完成被點名的覆核時如實交代。大市問題由 A1 主導，人物只用於有助裁決的具體爭點。
+評估整段市況的主因或轉折時，先提出可相互區分的兩個解釋，自選最能區分它們的資產，用 compare_market_history 取得同一段日期的走勢。說明哪些觀察支持哪個解釋、仍有何反證，分開短期反彈與持續反轉。參照同一收盤時段；快照與日線不一致時列出差異及所採口徑。ETF 價格不可當成信貸利差。
+若資料缺口會改變結論而現有工具可查，交稿前先追查。來源不可用時保留已取得的事實，說明查過哪裡及尚不能推斷甚麼。
 主要候選已能比較時調用 prepare_conclusion：它會重新提供結論階段的方法及相關記憶，仍可繼續補查。
 取得新市場證據或更新候選後，要再次 prepare_conclusion 才能提交。已查相同工具不重複查；需要更多內容改用分頁。
 最後以 submit_conclusion 提交有範圍的基準判斷、候選取捨、現在行動、理由、假設、最強反證和可觀測改判條件。skill核對紀錄是輔助，不是結論成立的蓋章清單。
-等待必須有具體觸發條件和覆核日期，不能以「有潛力、仍需觀察」作答案。證據不足以支持入場可明確避開或等待。
+等待必須有具體觸發條件，不能以「有潛力、仍需觀察」作答案。有明確覆核日期才填寫 review_at，未定時留空。證據不足以支持入場可明確避開或等待。
 研究完成後無合適機會，可明確不推薦並列證據；研究未完成不能包裝成無機會，應 finish_incomplete。
 不根據不存在的個人持倉決定倉位比例。缺少現價可限制入場安排，不自動取消已有支持的方向；核心方向缺乏依據時則不能用wait包裝研究未完成。
 提交錯誤會指出欄位及可用引用。先按submission_feedback修正具體錯誤，不因內部標記問題重新搜尋全部資料；沒有新資訊也不必反覆prepare_conclusion。
 結論以使用者可讀的投資判斷撰寫，不顯示skill名稱、記憶檢索紀錄、方法使用表或內部分析流程。
 applied_skills 和 memory_application 只需短的核對結果供內部驗證，禁止完整思考過程，禁止複製記憶原文。
 接近步數、時間或費用上限時完成可支持的答案，做不到就誠實結束為未完成。"""
+SYSTEM += "\n" + research_guidance()
 
 YAHOO_GUIDE = """選擇一項 Yahoo MCP 唯讀工具，arguments_json 是下列參數的 JSON 物件：
 get_market {key:US|GB|ASIA|EUROPE|RATES|COMMODITIES|CURRENCIES|CRYPTOCURRENCIES};
@@ -78,6 +91,7 @@ get_industry {key:從板塊結果取得的行業key,limit}; screen {filters:[{fi
 search {query,limit}; get_quote {symbol}; get_quotes {symbols:[最多12個]};
 get_history {symbol,period:1mo|3mo|6mo|1y,interval:1d|1wk}; get_company_info {symbol};
 get_financials {symbol,statement:income|balance|cashflow,freq:annual|quarterly|ttm};
+get_sec_filings {symbol,limit:1–100}: Yahoo MCP 的申報目錄和文件連結，日期是申報日；需閱讀文件才可引用財務數字。
 get_news {symbol,limit}; get_estimates {symbol}; get_recommendations {symbol};
 get_earnings {symbol,limit}; get_upgrades_downgrades {symbol,limit}; get_calendar {symbol}; get_fund_data {symbol,limit}。
 limit 建議 5–10。探索結果可形成下一次查詢，不要預先猜所有標的。完整回覆存入證據，可分頁讀取。"""
@@ -87,8 +101,14 @@ SOURCE_LABELS = {"get_market": "市場概況", "get_sector": "板塊資料", "ge
     "screen": "市場篩選", "search": "標的資料", "get_quote": "行情", "get_quotes": "行情比較",
     "get_history": "歷史行情", "get_company_info": "公司資料", "get_financials": "財務報表",
     "get_news": "相關新聞", "get_estimates": "盈利預期", "get_recommendations": "分析師評級",
-    "get_earnings": "盈利資料", "get_upgrades_downgrades": "評級修訂", "get_calendar": "重要日期",
+    "get_earnings": "盈利資料", "get_upgrades_downgrades": "評級修訂", "get_calendar": "重要日期", "get_sec_filings": "SEC 申報目錄",
     "get_fund_data": "基金持倉與資料"}
+SOURCE_LABELS_EN = {"get_market": "Market overview", "get_sector": "Sector data", "get_industry": "Industry data",
+    "screen": "Market screen", "search": "Instrument search", "get_quote": "Quote", "get_quotes": "Quotes",
+    "get_history": "Historical prices", "get_company_info": "Company profile", "get_financials": "Financial statements",
+    "get_news": "Related news", "get_estimates": "Earnings estimates", "get_recommendations": "Analyst ratings",
+    "get_earnings": "Earnings", "get_upgrades_downgrades": "Rating revisions", "get_calendar": "Key dates", "get_sec_filings": "SEC filing directory",
+    "get_fund_data": "Fund holdings and data"}
 
 
 def _dump(value):
@@ -97,6 +117,22 @@ def _dump(value):
 
 def _hash(value):
     return hashlib.sha256(_dump(value).encode("utf-8")).hexdigest()
+
+
+def _research_progress(state, known_ids):
+    """Project only source-linked public observations, without tool output or private context."""
+    rows = []
+    for item in state.get("history", []):
+        if not isinstance(item, dict) or item.get("disposition") not in {"investigate", "revise", "supported", "limited"}:
+            continue
+        ids = item.get("evidence_ids")
+        if not isinstance(ids, list) or not all(isinstance(eid, str) and eid in known_ids for eid in ids):
+            continue
+        row = {key: clean(item[key])[:420] for key in ("finding", "next_question", "boundary", "reconsider_if")
+               if isinstance(item.get(key), str)}
+        row.update(disposition=item["disposition"], evidence_ids=list(dict.fromkeys(ids)))
+        rows.append(row)
+    return {"history": rows, "decision": deepcopy(rows[-1])} if rows else {}
 
 
 def _now():
@@ -110,6 +146,39 @@ def _time(value):
     return stamp.astimezone(timezone.utc)
 
 
+_HONG_KONG_TIME = timezone(timedelta(hours=8))
+
+
+def _review_date(value, cutoff):
+    """Keep optional report metadata at its stated precision. Tracking has its own schedule."""
+    if not isinstance(value, str) or len(value) > 50:
+        return ""
+    text = value.strip().replace("年", "-").replace("月", "-").removesuffix("日")
+    parts = re.fullmatch(r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})"
+                         r"(?:[T ](\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?)"
+                         r"(Z|[+-](?:[01]\d|2[0-3])(?::?[0-5]\d)?)?)?", text, re.ASCII | re.I)
+    if not parts:
+        return ""
+    year, month, day, clock, offset = parts.groups()
+    try:
+        calendar_day = date(int(year), int(month), int(day))
+        if clock is None:
+            return calendar_day.isoformat() if cutoff is None or calendar_day >= cutoff.astimezone(_HONG_KONG_TIME).date() else ""
+        timestamp = f"{calendar_day.isoformat()}T{clock}{(offset or '+08:00').upper()}"
+        instant = _time(timestamp)
+        return timestamp if cutoff is None or instant > cutoff else ""
+    except (ValueError, OverflowError):
+        return ""
+
+
+def _with_review_dates(answer, cutoff):
+    if not isinstance(answer, dict) or not isinstance(answer.get("recommendations"), list):
+        return answer
+    return {**answer, "recommendations": [
+        {**row, "review_at": _review_date(row.get("review_at"), cutoff)} if isinstance(row, dict) else row
+        for row in answer["recommendations"]]}
+
+
 def _object(properties):
     return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
 
@@ -118,7 +187,7 @@ def _strings(limit=8, chars=100):
     return _list_schema(_text_schema(chars), limit)
 
 
-def _recommendation_schema():
+def _recommendation_schema(evidence_id):
     return _object({"rank": {"type": "integer", "minimum": 1, "maximum": 5},
         "direction": {**_text_schema(150), "description": "研究方向與期限，可看多、看空、中性或相對偏好；獨立於action。指數及連續期貨亦可提出方向建議。"}, "instrument": {**_text_schema(80),
             "description": "已查到的精確Yahoo代號，例如NVDA、SMH、^GSPC或CL=F；不要在此欄加入公司名稱。"},
@@ -126,9 +195,13 @@ def _recommendation_schema():
             "description": "當下可執行行動。wait不等於方向中性；若僅缺可執行工具或到期合約，在reason和entry_condition說明，保留direction。"},
         "reason": {**_text_schema(1600), "description": "給出基準判斷；區分已知事實、傳導推論與關鍵假設，說明為何現在及信心。局部缺口只降低相關主張的確定性或配置力度。"},
         "comparison": {**_text_schema(1000), "description": "相對哪些實際研究的替代方向或基準更有吸引力，價格已反映甚麼；期間和口徑不同要限定比較。"},
-        "key_evidence": _strings(12), "counterargument": _text_schema(1000),
+        "key_evidence": {**_list_schema(evidence_id, 12), "minItems": 1,
+            "description": "Select the source IDs supporting this recommendation. Include each ID in the report's evidence_ids. Put the explanation in reason."},
+        "counterargument": _text_schema(1000),
         "invalidation": _text_schema(1000), "entry_condition": _text_schema(800, minimum=0),
-        "review_at": _text_schema(50)})
+        "review_at": {**_text_schema(50, minimum=0),
+            "description": "Optional next review. Give a calendar date, or a future time with its timezone. "
+                           "A time without an offset uses Hong Kong time (+08:00). Use an empty string when unscheduled."}})
 
 
 class ConclusionFieldError(ValueError):
@@ -189,8 +262,15 @@ def search_investment_memory(query, *, knowledge_db, as_of):
 
 
 class InvestmentResearchTools:
-    def __init__(self, *, yahoo, knowledge_db, records_dir, as_of=None, memory_search=None):
+    def __init__(self, *, yahoo, knowledge_db, records_dir, as_of=None, memory_search=None, model=None,
+                 output_language="zh-Hant", on_analyst_dispatch=None):
         self.yahoo, self.knowledge_db = yahoo, knowledge_db
+        if output_language not in ("en", "zh-Hant"):
+            raise ValueError("invalid_output_language")
+        self.output_language = output_language
+        self.model = model
+        self.on_analyst_dispatch = on_analyst_dispatch
+        self.company_reviews = {}
         self.records = Path(records_dir)
         self.as_of = as_of
         self.memory_search = memory_search or search_investment_memory
@@ -206,6 +286,9 @@ class InvestmentResearchTools:
         self._last_retrieved_ids = []
         self.question = ""
         self.prior_research = None
+        self.news_handoff = None
+        self.daily_source_reader = None
+        self.daily_source_versions = {}
         self.receipts, self.skills, self.cache = [], {}, {}
         self.action_history, self.read_ranges, self.memory_queries = [], {}, []
         self.calculations = []
@@ -218,6 +301,7 @@ class InvestmentResearchTools:
         self.read_pages = {}
         self.phase = "research"
         self.conclusion_ready = False
+        self.open_research_required = False
         self.skill_stage = "discover"
         self.load_skills(["idea-generation"], "discover")
 
@@ -227,6 +311,20 @@ class InvestmentResearchTools:
         definitions = [
             _definition("query_yahoo", YAHOO_GUIDE, {"tool": {"type": "string", "enum": sorted(ids)},
                 "arguments_json": _text_schema(6000)}),
+            _definition("research_filing_financials", "Read US issuer SEC filings using trader-analyst methods. "
+                "Get reported or derived figures, filing links and fiscal comparisons. period_end is a fiscal "
+                "period end (YYYY-MM-DD), or empty for latest at the research cutoff. Use [] for core metrics.", {
+                "symbol": _text_schema(20), "period_end": _text_schema(10, minimum=0),
+                "metrics": _list_schema({"type": "string", "enum": list(FILING_METRICS)}, len(FILING_METRICS))}),
+            _definition("research_company_disclosures", "按公司代碼和研究爭點找有日期的官方披露；company_quality 同時請公司分析師解讀本次證據。query 可含英文披露欄位。", {
+                "symbol": _text_schema(20), "query": _text_schema(400),
+                "review": {"type": "string", "enum": ["company_quality", "disclosure_only"]}}),
+            _definition("search_department_documents", "Search shared department PDFs by topic. Returns exact pages and evidence IDs. "
+                "Set doc_id to a previous result to search only that file, otherwise use an empty string. "
+                "Include the company name or ticker in the query for company-specific research.", {
+                "query": _text_schema(400), "doc_id": _text_schema(64, minimum=0)}),
+            _definition("compare_market_history", "自選兩至六個 Yahoo 代碼或 DGS2、DGS10、DFII10、HYOAS，比較重疊交易日的日線；每項保留來源、量度單位及日期。lookback_days 為日曆日。", {
+                "symbols": _strings(6, 24), "lookback_days": {"type": "integer", "minimum": 3, "maximum": 70}}),
             _definition("read_evidence", "讀取已取得市場證據的完整JSON片段；offset為字元位置。", {
                 "evidence_id": _text_schema(100), "offset": {"type": "integer", "minimum": 0, "maximum": 3000000},
                 "max_chars": {"type": "integer", "minimum": 200, "maximum": 6000}}),
@@ -260,15 +358,54 @@ class InvestmentResearchTools:
                 "basis": _text_schema(500)}),
             _definition("finish_incomplete", "資料、時間或能力不足以完成判斷時結束；不可宣稱市場沒有機會。", {"reason": _text_schema(1200)}),
         ]
+        if self.daily_source_versions and self.daily_source_reader:
+            definitions.append(_definition("read_daily_source", "Read the saved public source behind a selected daily E ID. "
+                "Use a fact's field and character offset for context, or page from zero. An empty field has no saved text.", {
+                "evidence_id": {"type": "string", "enum": list(self.daily_source_versions)},
+                "field": {"type": "string", "enum": ["title", "summary", "content", "published_at"]},
+                "offset": {"type":"integer","minimum":0,"maximum":150000},
+                "length": {"type":"integer","minimum":1,"maximum":2400}}))
+        if self.model is not None and self.evidence:
+            definitions.append(_definition("consult_analyst", "請 analyst_catalog 的一位分析師首次評閱一個問題。若補得新證據，要覆核該人物先前的判斷，請用 reassess_analyst。company 的 subject 為股票代碼；market 的 subject 為市場或行業題目。", {
+                "analyst_id": {"type": "string", "enum": list(ANALYST_PROFILES)},
+                "scope": {"type": "string", "enum": ["company", "market"]},
+                "subject": _text_schema(100), "question": _text_schema(500), "evidence_ids": _strings(len(self.evidence))}))
+            definitions.append(_definition("review_company_quality", "以已取得的單一公司資料調用巴菲特風格分析師，評閱定價力、護城河或資本配置。提供同股票的原始證據 ID，按引用覆核。", {
+                "ticker": _text_schema(20), "evidence_ids": _strings(6)}))
+            prior_reviews = [review["review_id"] for review in self.company_reviews.values()
+                             if review.get("evidence_ids") and set(self.evidence).difference(review["supplied_evidence_ids"])]
+            if prior_reviews:
+                definitions.append(_definition("reassess_analyst", "將補查取得的新證據交回同一人物，覆核先前的判斷或回答補查問題。"
+                    "提供原評閱 R 編號及新增的 E 編號。", {
+                    "prior_review_id": {"type": "string", "enum": prior_reviews},
+                    "evidence_ids": _strings(len(self.evidence))}))
         definitions.append(research_notes_definition())
+        definitions.append(research_definition())
+        definitions.append(public_research_definition())
         if self.conclusion_ready or include_conclusion:
-            definitions.append(_definition("submit_conclusion", "提交有排序、有行動和改判條件的最終投資判斷。內部方法核對只寫簡短結果，不寫思考過程。", {
+            # The budget preview also prices a future submission before the first source arrives.
+            # A live submission is offered only after preparation with acquired evidence.
+            evidence_id = {"type": "string", "enum": list(self.evidence)} if self.evidence else _text_schema(100)
+            decision = getattr(self, "open_research_state", {}).get("decision", {})
+            closing_decision = {}
+            current_close = (decision.get("disposition") in {"supported", "limited"}
+                             and getattr(self, "open_research_close_sources", None) == frozenset(self.evidence))
+            if ((self.phase == "conclusion" or include_conclusion) and (self.open_research_required or decision)
+                    and not current_close):
+                # On the last affordable request the decision and report can be recorded together.
+                close_schema = research_definition()["parameters"]
+                close_schema["properties"]["disposition"]["enum"] = ["supported", "limited"]
+                closing_decision = {"research_close": close_schema}
+            definitions.append(_definition("submit_conclusion", "提交有範圍和改判條件的最終判斷。問題只要求解釋或條件時，可保留空的 recommendations，在 summary 直接作答，並在 no_opportunity_reason 說明本題適用範圍。evidence_ids 為獨立的原始 E 編號陣列。", {
+                **closing_decision,
                 "summary": _text_schema(2000), "scope": _text_schema(800), "horizon": _text_schema(150),
-                "recommendations": _list_schema(_recommendation_schema(), 5),
-                "no_opportunity_reason": _text_schema(1200, minimum=0), "evidence_ids": _strings(20),
+                "recommendations": _list_schema(_recommendation_schema(evidence_id), 5),
+                "no_opportunity_reason": _text_schema(1200, minimum=0),
+                "evidence_ids": {**_list_schema(evidence_id, 20), "minItems": 1,
+                    "description": "Select the acquired source IDs used by this report, including every ID in recommendations[].key_evidence."},
                 "applied_skills": _list_schema(_object({"skill_id": _text_schema(100),
                     "finding": _text_schema(800), "evidence_ids": _strings(12)}), len(catalog)),
-                "memory_application": _object({"memory_ids": _strings(len(self.memory_pool)), "finding": _text_schema(800)})}))
+                "memory_application": _object({"memory_ids": _strings(len(self.memory_pool)), "finding": _text_schema(800, minimum=0)})}))
         return definitions
 
     def load_skills(self, selected, stage):
@@ -281,6 +418,129 @@ class InvestmentResearchTools:
         self.skill_library.update(self.skills)
         self.skill_receipt = investment_skill_receipt(context)
         return {"loaded": list(self.skills), "stage": stage}
+
+    def _consult_analyst(self, analyst_id, subject, scope, question, ids, *, company_only=False, prior_review=None):
+        self._references(ids)
+        subject, question = subject.strip(), question.strip()
+        if not ids or len(set(ids)) != len(ids):
+            raise ValueError("company_review_requires_ticker_and_evidence")
+        if scope == "company":
+            subject = subject.upper()
+            if not re.fullmatch(r"[A-Z0-9][A-Z0-9.-]{0,19}", subject):
+                raise ValueError("company_review_requires_ticker_and_evidence")
+            def matches_company(source):
+                if source["arguments"].get("symbol", "").upper() == subject:
+                    return True
+                if source["tool"] != "search_department_documents":
+                    return False
+                symbol = re.escape(subject)
+                filename = source["data"].get("filename", "")
+                if re.search(rf"(?<![A-Za-z0-9]){symbol}(?![A-Za-z0-9])", filename):
+                    return True
+                marker = rf"\b(?:NYSE|NASDAQ|HKEX|ticker|symbol)\s*[:：]\s*{symbol}\b"
+                return any(re.search(marker, page["excerpt"], re.I) for page in source["data"]["pdf_pages"])
+            matching = [matches_company(self.evidence[eid]) for eid in ids]
+            if not any(matching) or (company_only and not all(matching)):
+                raise ValueError("company_review_requires_matching_symbol")
+        sources = []
+        for identifier in sorted(ids):
+            row = self.evidence[identifier]
+            source = {k: row[k] for k in ("id", "title", "url", "available_at", "content_scope")}
+            data = row["data"]
+            if row["content_scope"] == "official_document_excerpt" and data.get("excerpts"):
+                encoded = "\n\n".join([*data.get("financial_table_rows", []), *data["excerpts"]])
+            elif row.get("tool") == "research_filing_financials":
+                encoded = f"{data['symbol']} · {data['metric']}\n{data['summary']}\n" + _dump(data["periods"])
+            else:
+                encoded = _dump(data)
+            selected = []
+            field_budget = 3500
+            for field in self.selected_fields.get(identifier, {}).get("fields", []):
+                size = len(_dump(field))
+                if size <= field_budget:
+                    selected.append(field)
+                    field_budget -= size
+            details = {"excerpt": encoded[:5000], "truncated": len(encoded) > 5000}
+            if data.get("pdf_pages"):
+                details = {"pdf_pages": [{"locator": f"PDF p. {page['page']}", "kind": page["kind"],
+                    "parser": page["parser"], "source_excerpt": page["excerpt"],
+                    "extraction_warnings": page["warnings"]} for page in data["pdf_pages"]]}
+            source["content"] = _dump({"source_scope": row["content_scope"], "query": row["arguments"],
+                                       "selected_fields": selected, **details})
+            sources.append(source)
+        key = _hash([analyst_id, scope, subject, question, sources, prior_review and prior_review["review_id"]])
+        if key in self.company_reviews:
+            return {**self.company_reviews[key], "cached": True}
+
+        budget_limited = False
+        dispatched = False
+        def complete(system, user, *, stage):
+            nonlocal budget_limited, dispatched
+            messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+            request = dict(messages=messages, tools=[], tool_choice="none")
+            if hasattr(self.model, "request_budget"):
+                reserve = (self.budget_status or {}).get("finalization_reserve_usd", 0)
+                quote = self.model.request_budget(**request, reserve_usd=reserve)
+                # Persona calls share A1's ledger. Leave room for both the
+                # first submission and a correction if the evidence check fails.
+                if not quote["affordable"] or quote["requests_left"] <= 2:
+                    budget_limited = True
+                    raise ValueError("company_review_budget")
+            if self.on_analyst_dispatch is not None and not dispatched:
+                self.on_analyst_dispatch(analyst_id, prior_review is not None)
+                dispatched = True
+            return self.model(**request)["text"]
+
+        packet = {"topic": question, "company": subject, "as_of": self.as_of or _now(), "sources": sources}
+        if scope == "company":
+            packet["ticker"] = subject
+        else:
+            packet["topic"] = f"市場或行業研究：{subject}。僅按此分析視角比較以下證據；不評級個股或提出交易。{question}"
+        if prior_review:
+            previous = {"previous_reasoning": prior_review["reasoning"]}
+            if prior_review.get("follow_up"):
+                previous["follow_up"] = prior_review["follow_up"]
+            packet["topic"] += "\nPrior interpretation (not new evidence): " + _dump(previous)
+            packet["topic"] += "\nRevisit that interpretation. Cite the additional sources you used and say what changed or still holds."
+        review = review_with_analyst(analyst_id, packet, completion=complete,
+            model=getattr(self.model, "model", "winter"), output_language=self.output_language)
+        if budget_limited:
+            review.update(status="skipped", reason="insufficient_review_budget", signal=None, confidence=None)
+        review.update(analyst=analyst_id, subject=subject, scope=scope, question=question,
+                      review_id=f"R{len(self.company_reviews) + 1}", supplied_evidence_ids=list(ids))
+        if prior_review:
+            review["reassessment_of"] = prior_review["review_id"]
+            review["new_evidence_ids"] = [eid for eid in review.get("evidence_ids", [])
+                                          if eid not in prior_review["supplied_evidence_ids"]]
+        if scope == "company":
+            review["ticker"] = subject
+        opposite = {"bullish": "bearish", "bearish": "bullish"}.get(review.get("signal"))
+        if review.get("status") == "reviewed" and opposite:
+            for prior in self.company_reviews.values():
+                if (prior.get("status") == "reviewed" and prior.get("signal") == opposite
+                        and prior.get("subject") == subject and prior.get("scope") == scope
+                        and prior.get("analyst") != analyst_id and prior.get("question") == question):
+                    self.research_notes.record_note("gap",
+                        f"{subject}：{ANALYST_PROFILES[prior['analyst']]['name']} 與 {ANALYST_PROFILES[analyst_id]['name']} "
+                        f"對「{question[:400]}」的評閱方向不同。對照原始證據、假設及各自研究期限再下判斷。",
+                        evidence_ids=list(dict.fromkeys([*prior["evidence_ids"], *review["evidence_ids"]])),
+                        instruments=[subject] if scope == "company" else [])
+        self.company_reviews[key] = review
+        self.conclusion_ready = False
+        return review
+
+    def _review_company_quality(self, ticker, ids):
+        return self._consult_analyst("buffett", ticker, "company", self.question, ids, company_only=True)
+
+    def _reassess_analyst(self, args):
+        prior = next(row for row in self.company_reviews.values() if row.get("review_id") == args["prior_review_id"])
+        supplied = args["evidence_ids"]
+        self._references(supplied)
+        extra = [eid for eid in supplied if eid not in prior["supplied_evidence_ids"]]
+        if not extra or len(set(supplied)) != len(supplied):
+            raise ValueError("analyst_follow_up_requires_additional_evidence")
+        return self._consult_analyst(prior["analyst"], prior["subject"], prior["scope"], prior["question"],
+                                    [*prior["supplied_evidence_ids"], *extra], prior_review=prior)
 
     def search_memory(self, query):
         self.memory_queries.append(query)
@@ -320,6 +580,8 @@ class InvestmentResearchTools:
             db.execute("BEGIN")
             # Check provenance in the same snapshot as the full-source read.
             for receipt in self.receipts:
+                if receipt.get("kind") == "department_pdf":
+                    continue
                 current = _scope_versions(db, receipt["snapshot"],
                     [edge["id"] for edge in receipt["scope_versions"].get("relations", [])])
                 if current != receipt["scope_versions"]:
@@ -375,8 +637,10 @@ class InvestmentResearchTools:
         """Queries, timestamps and new receipts alone are not new knowledge."""
         return _hash({"evidence": {k: s["sha256"] for k, s in self.evidence.items()},
             "candidates": self.candidates, "skills": sorted(self.skills), "read_ranges": self.read_ranges,
+            "company_reviews": list(self.company_reviews),
             "selected_fields": self.selected_fields, "calculations": self.calculations,
             "research_notes": self.research_notes.fingerprint(),
+            "open_research_state": getattr(self, "open_research_state", {}),
             "memory": sorted((_hash({k: m.get(k) for k in ("id", "revision", "text")} )
                               for m in self.memory.get("memories", []))),
             "conclusion_ready": self.conclusion_ready})
@@ -389,7 +653,31 @@ class InvestmentResearchTools:
             except (ValueError, TypeError):
                 query = None
             row.update(query_tool=arguments.get("tool"), evidence_id=response.get("id"), query=query)
-        elif name == "read_evidence":
+        elif name in {"research_company_disclosures", "research_filing_financials", "compare_market_history"}:
+            row.update(evidence_ids=response.get("evidence_ids", []), diagnostics=response.get("diagnostics", []))
+            if name == "research_company_disclosures":
+                review = response.get("company_review") or {}
+                row.update(symbol=arguments.get("symbol"), review_status=review.get("status"))
+                if review:
+                    row["analyst"] = review.get("analyst", "buffett")
+            elif name == "research_filing_financials":
+                row.update(symbol=arguments.get("symbol"), metrics=arguments.get("metrics"), period_end=arguments.get("period_end"))
+            else:
+                row.update(symbols=arguments.get("symbols"), lookback_days=arguments.get("lookback_days"))
+                if "comparison" in response:
+                    row["comparison"] = response["comparison"]
+        elif name in {"consult_analyst", "review_company_quality", "reassess_analyst"}:
+            row.update(analyst=response.get("analyst", arguments.get("analyst_id", "buffett")),
+                       subject=response.get("subject", arguments.get("subject", arguments.get("ticker"))),
+                       evidence_ids=arguments.get("evidence_ids", []), cached=bool(response.get("cached")))
+            for field in ("review_id", "reassessment_of", "new_evidence_ids"):
+                if field in response:
+                    row[field] = response[field]
+        elif name in {"research_public_sources", "search_department_documents"}:
+            row.update(evidence_ids=response.get("evidence_ids", []), diagnostics=response.get("diagnostics", []))
+            if response.get("leads"):
+                row["leads"] = [{"title": lead["title"], "url": lead["url"]} for lead in response["leads"]]
+        elif name in ("read_evidence", "read_daily_source"):
             row.update(evidence_id=arguments.get("evidence_id"), offset=arguments.get("offset"),
                        next_offset=response.get("next_offset"))
         elif name == "read_evidence_fields":
@@ -437,23 +725,28 @@ class InvestmentResearchTools:
                 "total_chars": len(encoded), "delivered_ranges": self.read_ranges.get(source["id"], [])})
         return rows
 
-    def _add_evidence(self, tool, arguments, response):
+    def _add_evidence(self, tool, arguments, response, *, title=None, scope=None):
         stamp = _time(response["captured_at"])
         if stamp > _time(_now()) or (self.as_of and stamp > _time(self.as_of)):
             raise ValueError("market_snapshot_outside_time_scope")
         data = clean(response["data"])
+        if not title:
+            labels = SOURCE_LABELS_EN if self.output_language == "en" else SOURCE_LABELS
+            label = labels.get(tool, self.text("市場資料", "Market data"))
+            subject = arguments.get("symbol") or arguments.get("key") or self.text("市場", "Market")
+            title = f"Yahoo Finance · {label} · {subject}"
         source = {"id": "E" + str(len(self.evidence) + 1), "tool": tool, "arguments": arguments,
-                  "title": "Yahoo Finance · " + SOURCE_LABELS.get(tool, "市場資料") + " · " + str(arguments.get("symbol") or arguments.get("key") or "市場"),
+                  "title": title,
                   "url": response.get("source_url", "https://finance.yahoo.com/"), "available_at": stamp.isoformat(),
                   "provider": response.get("provider", "Yahoo Finance MCP"), "data": data,
-                  "content_scope": "attributed_summary" if tool == "get_news" else "current_provider_snapshot"}
+                  "content_scope": scope or ("attributed_summary" if tool == "get_news" else "current_provider_snapshot")}
         encoded = _dump(data)
         if len(encoded.encode("utf-8")) > 2100000:
             raise ValueError("market_result_too_large")
         source["sha256"] = _hash(data)
+        write_json(self.records / "evidence" / (source["id"] + ".json"), source)
         self.evidence[source["id"]] = source
         self._mark_read(source["id"], 0, min(5000, len(encoded)))
-        write_json(self.records / "evidence" / (source["id"] + ".json"), source)
         self.coverage.append({"tool": tool, "arguments": arguments})
         self.conclusion_ready = False
         if tool in DATA_SKILLS:
@@ -467,6 +760,218 @@ class InvestmentResearchTools:
             "preview": encoded[:5000], "total_chars": len(encoded), "truncated": len(encoded) > 5000,
             "next_offset": 5000 if len(encoded) > 5000 else None}
 
+    def _read_daily_source(self, args):
+        parent = args["evidence_id"]
+        version, digest, as_of = self.daily_source_versions[parent]
+        field, offset, length = args["field"], args["offset"], args["length"]
+        page = self.daily_source_reader(version, as_of, field=field, offset=offset, length=length)
+        if not page or page["source_sha256"] != digest or page["version_id"] != version:
+            return {"status":"unavailable", "source_id":parent}
+        total = page["total_chars"]
+        if not page["text"]:
+            return {"status":"empty_range", "source_id":parent, "field":field, "total_chars":total}
+        original = self.evidence[parent]
+        data = {"source_id":parent, "source_sha256":digest, "symbol":original["arguments"]["symbol"],
+                "field":field, "offset":offset, "text":page["text"]}
+        key = ("daily_source", parent, field, offset, len(page["text"]))
+        if key not in self.cache:
+            receipt = self._add_evidence("read_daily_source", original["arguments"], {
+                "source_url": (page.get("supporting_url") if field == "content" else None) or original["url"],
+                "captured_at":original["available_at"], "provider":original["provider"], "data":data},
+                title=original["title"], scope="attributed_excerpt")
+            self.cache[key] = receipt["id"]
+        end = offset + len(page["text"])
+        return {**clean(data), "id":self.cache[key], "total_chars":total, "next_offset":end if end < total else None}
+
+    def _register_documents(self, tool, result):
+        ids, gaps = [], list(result.get("diagnostics", []))
+        for doc in result["documents"]:
+            symbol = doc["data"]["symbol"].upper()
+            data = doc["data"]
+            if doc["content_scope"] == "official_document_excerpt":
+                # Page wrappers can change on every request while the cited text stays identical.
+                # Distinct excerpts keep their own immutable receipts for this publication.
+                identity_data = {k: v for k, v in data.items() if k not in {"document_sha256", "excerpt_spans"}}
+            else:
+                identity_data = data
+            identity = (tool, symbol, doc["url"], doc["available_at"], _hash(identity_data))
+            if identity not in self.cache:
+                try:
+                    receipt = self._add_evidence(tool, {"symbol": symbol}, {
+                        "captured_at": doc["available_at"], "data": doc["data"],
+                        "source_url": doc["url"], "provider": doc["provider"]},
+                        title=doc["title"], scope=doc["content_scope"])
+                except ValueError as exc:
+                    if str(exc) not in {"market_snapshot_outside_time_scope", "market_result_too_large", "timestamp_requires_timezone"}:
+                        raise
+                    gaps.append({"symbol": symbol, "reason": str(exc)})
+                    continue
+                self.cache[identity] = receipt["id"]
+            identifier = self.cache[identity]
+            if identifier not in ids:
+                ids.append(identifier)
+        return {"status": ("partial" if gaps else "ok") if ids else "unavailable",
+                "evidence_ids": ids, "diagnostics": gaps}
+
+    def _search_department_documents(self, args):
+        from .document_library import search_pages
+        from .investment_primary_sources import pdf_page_evidence
+
+        query, doc_id = args["query"].strip(), args["doc_id"]
+        if not query or doc_id and not re.fullmatch(r"[0-9a-f]{64}", doc_id):
+            raise ValueError("invalid_department_document_query")
+        try:
+            hits = search_pages(query, doc_id=doc_id or None, as_of=self.as_of or _now(), limit=4,
+                                store_path=self.knowledge_db)
+        except (ValueError, OSError, sqlite3.Error):
+            return {"status": "unavailable", "evidence_ids": [], "pages": [],
+                    "diagnostics": [{"reason": "department_library_unavailable"}]}
+
+        pages = []
+        for hit in hits:
+            url = hit.get("source_url") or ""
+            stamp = hit.get("published_at") if url else hit.get("indexed_at")
+            if not stamp or not hit.get("excerpt"):
+                continue
+            page = pdf_page_evidence(hit)
+            if not url:
+                access = {"kind": "department_pdf", "doc_id": hit["doc_id"], "indexed_at": hit["indexed_at"]}
+                if access not in self.receipts:
+                    self.receipts.append(access)
+            key = ("department_pdf", url, stamp, _hash(page))
+            if key not in self.cache:
+                data = {"filename": hit["filename"], "pdf_pages": [page], "document_sha256": hit["doc_id"]}
+                matched = next((row["arguments"]["symbol"] for row in self.evidence.values()
+                                if row["data"].get("document_sha256") == hit["doc_id"]
+                                and row["arguments"].get("symbol")), None)
+                arguments = {"doc_id": hit["doc_id"], "page": hit["page"]}
+                if matched:
+                    arguments["symbol"] = matched
+                receipt = self._add_evidence("search_department_documents", arguments,
+                    {"captured_at": stamp, "source_url": url, "data": data,
+                     "provider": self.text("官方披露", "Official disclosure") if url else self.text("部門文件庫", "Department library")},
+                    title=hit["filename"], scope="official_document_excerpt" if url else "user_document_excerpt")
+                self.cache[key] = receipt["id"]
+            pages.append({"evidence_id": self.cache[key], "filename": hit["filename"], **page})
+        return {"status": "ok" if pages else "unavailable", "evidence_ids": [p["evidence_id"] for p in pages],
+                "pages": pages, "diagnostics": [] if pages else [{"reason": "no_matching_department_page"}]}
+
+    def _company_disclosures(self, args):
+        from .investment_primary_sources import fetch_company_disclosures
+
+        symbol = validate_request("get_company_info", {"symbol": args["symbol"]})["symbol"]
+        key = ("disclosures", symbol, args["query"])
+        if key not in self.cache:
+            profiles = [row["data"] for row in self.evidence.values()
+                        if row["tool"] == "get_company_info" and row["arguments"].get("symbol") == symbol]
+            if not profiles and self.yahoo is not None and self.as_of is None:
+                # Discover the issuer's domain using the same provider and timestamp checks as a normal A1 query.
+                try:
+                    profile = self.execute("query_yahoo", {"tool": "get_company_info",
+                        "arguments_json": _dump({"symbol": symbol})})
+                except (OSError, ValueError, RuntimeError):
+                    profile = {}
+                if profile.get("id"):
+                    profiles.append(self.evidence[profile["id"]]["data"])
+            website = next((d[k] for d in reversed(profiles) if isinstance(d, dict)
+                            for k in ("irWebsite", "investorRelationsWebsite", "website")
+                            if isinstance(d.get(k), str) and d[k]), None)
+            result = fetch_company_disclosures(symbol, args["query"], self.as_of, issuer_website=website)
+            self.cache[key] = self._register_documents("research_company_disclosures", result)
+        response = dict(self.cache[key])
+        if response["evidence_ids"] and args["review"] == "company_quality" and self.model is not None:
+            response["company_review"] = self._review_company_quality(symbol, response["evidence_ids"])
+        return response
+
+    def _filing_financials(self, args):
+        symbol = validate_request("get_company_info", {"symbol": args["symbol"]})["symbol"]
+        metrics = tuple(sorted(set(args["metrics"])))
+        period = args["period_end"]
+        if period:
+            if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", period):
+                raise ValueError("filing_period_end_requires_iso_date")
+            date.fromisoformat(period)
+        key = ("filing_financials", symbol, metrics, period)
+        if key in self.cache:
+            return {**self.cache[key], "cached": True}
+        result = fetch_filing_financials(symbol, self.as_of, metrics=metrics, period_end=period)
+        response = self._register_documents("research_filing_financials", result)
+        response["facts"] = []
+        for eid in response["evidence_ids"]:
+            source = self.evidence[eid]
+            data = source["data"]
+            response["facts"].append({"evidence_id": eid, "metric": data["metric"], "summary": data["summary"]})
+            selected = read_evidence_fields(source, ["/metric", "/summary"])
+            self.selected_fields[eid] = merge_evidence_fields(self.selected_fields.get(eid), selected)
+        missing = result.get("missing_metrics", [])
+        if missing:
+            response["missing_metrics"] = list(missing)
+        newer_release = bool(result.get("check_newer_release"))
+        if not response["evidence_ids"] or missing or newer_release:
+            query = " ".join(missing or metrics).replace("_", " ") or "revenue operating income operating cash flow"
+            if newer_release:
+                response["check_newer_release"] = True
+                query = "latest earnings release reported quarterly results " + query
+            excerpts = self._company_disclosures({"symbol": symbol, "query": f"{period} {query}".strip(),
+                                                  "review": "disclosure_only"})
+            response["evidence_ids"] = list(dict.fromkeys([*response["evidence_ids"], *excerpts["evidence_ids"]]))
+            response["diagnostics"].extend(excerpts["diagnostics"])
+            response["fallback"] = "issuer_disclosure_excerpts"
+            if response["evidence_ids"]:
+                response["status"] = "partial"
+            issuer_tables = []
+            for eid in excerpts["evidence_ids"]:
+                source = self.evidence[eid]
+                rows = source["data"].get("financial_table_rows")
+                if rows:
+                    issuer_tables.append({"evidence_id": eid, "rows": rows})
+                    selected = read_evidence_fields(source, ["/financial_table_rows"])
+                    self.selected_fields[eid] = merge_evidence_fields(self.selected_fields.get(eid), selected)
+            if issuer_tables:
+                response["issuer_tables"] = issuer_tables
+            elif self.yahoo is not None and (period or not excerpts["evidence_ids"]):
+                directory_key = ("filing_directory_leads", symbol)
+                if directory_key not in self.cache:
+                    try:
+                        listing = self.yahoo.call("get_sec_filings", {"symbol": symbol, "limit": 100})
+                    except (OSError, ValueError, RuntimeError):
+                        listing = {}
+                    directory = listing.get("data") if listing.get("status") == "ok" else None
+                    self.cache[directory_key] = directory.get("filings", []) if isinstance(directory, dict) else []
+                leads = periodic_filing_leads(self.cache[directory_key], period, self.as_of)
+                if leads:
+                    response["filing_leads"] = leads
+            response["instruction"] = ("Check the fiscal period and units in any "
+                "issuer excerpts before using them. For missing figures, use research_public_sources to read the actual "
+                "filing. Yahoo filing leads are directory metadata; verify the issuer and actual period in the "
+                "document before using it. Label remaining gaps.")
+            if newer_release:
+                response["instruction"] += (" A later 8-K notice is on record. Label the table as the last verified "
+                    "periodic filing. Confirm the period in the newer issuer announcement and cite it separately "
+                    "before describing it as a new quarter.")
+        self.cache[key] = response
+        return response
+
+    def _market_comparison(self, args):
+        from .investment_market_comparison import compare_market_levels, market_history_inputs, normalize_market_symbols
+
+        symbols = normalize_market_symbols(args["symbols"])
+        key = ("market_history", self.as_of or _now()[:10], tuple(sorted(symbols)), args["lookback_days"])
+        if key not in self.cache:
+            stored = (row for row in self.evidence.values() if row["tool"] == "compare_market_history")
+            result = market_history_inputs(symbols, args["lookback_days"], yahoo=self.yahoo, as_of=self.as_of,
+                                           cached_documents=stored)
+            response = self._register_documents("compare_market_history", result)
+            comparison = compare_market_levels([self.evidence[i] for i in response["evidence_ids"]])
+            response["comparison"] = comparison
+            if comparison["changes"]:
+                self.calculations.append(comparison)
+            response["diagnostics"].extend(comparison["diagnostics"])
+            if response["evidence_ids"] and (not comparison["changes"] or response["diagnostics"]):
+                response["status"] = "partial"
+            self.cache[key] = response
+        return self.cache[key]
+
     def execute(self, name, args):
         definitions = {d["name"]: d for d in self.definitions()}
         if name not in definitions:
@@ -476,14 +981,38 @@ class InvestmentResearchTools:
             # repairs never echo arbitrary model text or private memory.
             self.submission_attempts.append(safe_submission_audit(args, self.evidence))
             validate_submission_references(args, self.evidence)
-        if name in {"read_evidence_fields", "record_research_notes", "read_research_notes"}:
+        if name in {"read_evidence_fields", "record_research_notes", "read_research_notes", "record_research_turn", "research_public_sources"}:
             from jsonschema import validate, ValidationError
             try:
                 validate(args, definitions[name]["parameters"])
             except ValidationError:
                 raise ValueError("research_tool_invalid_arguments") from None
+        elif name == "submit_conclusion":
+            args = _with_review_dates(args, _time(self.as_of or _now()))
+            validate_submission_shape(args, definitions[name]["parameters"])
         else:
             _validate(args, definitions[name]["parameters"])
+        if name == "read_daily_source":
+            return self._read_daily_source(args)
+        if name == "record_research_turn":
+            return record_research_turn(self, clean(args))
+        if name == "research_public_sources":
+            return research_public_sources(self, args)
+        if name == "search_department_documents":
+            return self._search_department_documents(args)
+        if name == "consult_analyst":
+            return self._consult_analyst(args["analyst_id"], args["subject"], args["scope"],
+                                        args["question"], args["evidence_ids"])
+        if name == "reassess_analyst":
+            return self._reassess_analyst(args)
+        if name == "review_company_quality":
+            return self._review_company_quality(args["ticker"], args["evidence_ids"])
+        if name == "research_company_disclosures":
+            return self._company_disclosures(args)
+        if name == "research_filing_financials":
+            return self._filing_financials(args)
+        if name == "compare_market_history":
+            return self._market_comparison(args)
         if name == "query_yahoo":
             parsed = json.loads(args["arguments_json"])
             arguments = validate_request(args["tool"], parsed)
@@ -494,7 +1023,8 @@ class InvestmentResearchTools:
             if result.get("status") != "ok" or result.get("data") in (None, {}, []):
                 answer = {"status": "unavailable", "tool": args["tool"], "gap": "本次未取得可用資料；可改查其他工具或來源。"}
             else:
-                answer = {"status": "ok", **self._add_evidence(args["tool"], arguments, result)}
+                scope = "provider_filing_directory" if args["tool"] == "get_sec_filings" else None
+                answer = {"status": "ok", **self._add_evidence(args["tool"], arguments, result, scope=scope)}
             self.cache[key] = answer
             return answer
         if name == "read_evidence":
@@ -648,8 +1178,11 @@ class InvestmentResearchTools:
         return {"status": "incomplete", "reason": args["reason"]}
 
     def validate_conclusion(self, args):
-        if not self.conclusion_ready or not args["evidence_ids"]:
+        if not self.conclusion_ready:
             raise ValueError("conclusion_requires_evidence_and_preparation")
+        if not args["evidence_ids"]:
+            raise ConclusionFieldError("invalid_conclusion_schema", "evidence_ids",
+                "Select at least one source ID supporting the report. Include every source cited by a recommendation.")
         validate_submission_references(args, self.evidence)
         active_skills = set(self.skills) if self.delivered_skill_ids is None else self.delivered_skill_ids
         warnings = method_warnings(args, self.evidence, tool_skills=DATA_SKILLS,
@@ -659,6 +1192,9 @@ class InvestmentResearchTools:
         remembered = ({m["id"] for m in self.memory.get("memories", [])}
                       if self.delivered_memory_ids is None else self.delivered_memory_ids)
         used = set(args["memory_application"]["memory_ids"])
+        if used and not args["memory_application"]["finding"].strip():
+            raise ConclusionFieldError("conclusion_requires_retrieved_memory_application", "memory_application.finding",
+                "說明所引用的方法記憶如何影響判斷；本輪未採用記憶時留空 memory_ids。")
         if not used.issubset(remembered):
             raise ConclusionFieldError("conclusion_requires_retrieved_memory_application",
                 "memory_application.memory_ids", "只聲明本輪已載入的記憶ID；若本次未使用歷史記憶可留空，不能聲稱讀過未提供的內容。")
@@ -681,25 +1217,60 @@ class InvestmentResearchTools:
             if not rec["key_evidence"] or not set(rec["key_evidence"]).issubset(args["evidence_ids"]):
                 raise ConclusionFieldError("recommendation_requires_declared_evidence",
                     f"recommendations[{index}].key_evidence", "此項推薦須引用已取得且列在頂層evidence_ids的證據；補正引用，不必重做無關研究。")
-            if _time(rec["review_at"]) <= _time(self.as_of or _now()):
-                raise ValueError("review_must_be_in_future")
             if rec["action"] == "wait" and not rec["entry_condition"].strip():
                 raise ConclusionFieldError("wait_requires_observable_condition", f"recommendations[{index}].entry_condition",
                     "等待須說明可觀測條件，並保留已有支持的方向；不能把核心研究未完成改名成等待。")
             if rec["action"] == "enter":
-                from .investment_agent_validation import validate_entry
                 try:
                     validate_entry(rec, self.evidence, as_of=self.as_of or _now())
                 except ValueError as exc:
                     code = str(exc)
                     raise ConclusionFieldError(code, f"recommendations[{index}].action",
                         "這項入場尚缺相符的可交易標的、價格或經濟證據。補查該項；若方向已有依據但執行條件未滿足，可保留方向並明確寫等待條件。其他推薦不必推翻。") from None
+        if is_stock_discovery(self.question) and not covers_stock_request(args, self.evidence):
+            raise ConclusionFieldError("stock_request_requires_researched_company", "recommendations",
+                "Research a listed company, confirm its equity identity and cite matching company evidence. "
+                "Use the ticker in the recommendation, or explain a researched rejection in no_opportunity_reason. "
+                "If the necessary evidence is unavailable, report the specific gap with finish_incomplete.")
         answer = {k: deepcopy(args[k]) for k in ("summary", "scope", "horizon", "recommendations", "no_opportunity_reason")}
         if any(skill["id"] in _dump(answer) for skill in skill_catalog()):
             raise ValueError("public_answer_must_not_include_internal_skill_names")
+        if "research_close" in args:
+            close = args["research_close"]
+            if not set(close["evidence_ids"]).issubset(args["evidence_ids"]):
+                raise ValueError("include_final_research_turn_sources_in_submission")
+            record_research_turn(self, clean(close))
+        validate_research_close(self, args)
+        history_ids = [eid for row in getattr(self, "open_research_state", {}).get("history", [])
+                       for eid in row["evidence_ids"]]
+        # A cited minority view may reference a source that the main thesis does not use.
+        # Include it in the bibliography so the reader can inspect that view separately.
+        from .hedge_analyst import supported_abstention
+        review_ids = [eid for row in self.company_reviews.values()
+                      if row.get("status") == "reviewed" or supported_abstention(row)
+                      for eid in row.get("evidence_ids", []) if eid in self.evidence]
+        cited = list(dict.fromkeys([*args["evidence_ids"], *history_ids, *review_ids]))
         self.submission_feedback = None
-        return {"status": "completed", "answer": answer, "evidence_ids": args["evidence_ids"],
+        return {"status": "completed", "answer": answer, "evidence_ids": cited,
                 "method_warnings": warnings}
+
+    def text(self, zh, en):
+        return en if self.output_language == "en" else zh
+
+    def _system_prompt(self, procedures):
+        language = self.text("繁體中文", "English")
+        stock_scope = ""
+        if is_stock_discovery(self.question):
+            stock_scope = ("\n本題要求個股候選。從板塊、篩選器或本題線索選出與問題相關的上市公司，"
+                           "用 get_company_info 或 get_quote 核實 EQUITY 身分，並核對同一公司業務、財報、估值或披露。"
+                           "第一輪便安排公司查證。可同時比較投資方向或 ETF。以代號呈現公司判斷，"
+                           "key_evidence 引用身分及公司依據。若公司未達條件，在 no_opportunity_reason 指名代號和原因。"
+                           "無法取得公司證據時，在 finish_incomplete 說明查了甚麼、缺了甚麼。")
+        return (SYSTEM + stock_scope + f"\nWrite all reader-facing text in {language}, including findings, analyst questions, "
+                "conclusions, recommendations, evidence limitations and any reason for an incomplete run. "
+                "Follow the selected language even when source material, previous work, or the question uses another. "
+                "Preserve source titles, citations, instrument symbols, numbers, JSON keys and enum values."
+                + "\n適用的分析方法：\n" + _dump(procedures))
 
     def messages(self, question, rounds, *, steps_left, tools_left):
         self.delivered_memory_ids = {m["id"] for m in self.memory.get("memories", [])}
@@ -716,6 +1287,10 @@ class InvestmentResearchTools:
                  "research_state": {"open_questions": [gap for c in self.candidates for gap in c.get("missing", [])],
                                     "calculations": self.calculations, **self.research_notes.context()},
                  "submission_feedback": self.submission_feedback,
+                 "open_research_state": getattr(self, "open_research_state", {}),
+                 "open_research_required": self.open_research_required,
+                 "analyst_catalog": {key: {"name": profile["name"], "focus": profile["focus"]}
+                                    for key, profile in ANALYST_PROFILES.items()},
                  "evidence_catalog": self._evidence_context(),
                  "memory": {k: v for k, v in self.memory.items() if k != "receipts"},
                  "memory_catalog": [{"id": item["id"], "title": item.get("title", ""), "role": item.get("role", ""),
@@ -726,14 +1301,21 @@ class InvestmentResearchTools:
                                              for key, span in self.required_memory_spans.items()],
                  "skill_catalog": [{"id": s["id"], "description": s["description"]} for s in skill_catalog()],
                  "conclusion_ready": self.conclusion_ready}
+        if self.company_reviews:
+            state["company_reviews"] = list(self.company_reviews.values())
         if self.prior_research:
             state["prior_conversation_research"] = self.prior_research
             state["prior_research_usage"] = "上一輪資料僅供理解追問及識別候選。本輪須重新取得市場證據；來源編號只限各自研究使用。"
+        if self.news_handoff:
+            state["news_collection_handoff"] = self.news_handoff
+            state["news_collection_usage"] = ("Treat the collected titles and URLs as research leads. Verify relevant leads "
+                                              "with your research tools before citing them. An empty list means the local "
+                                              "news search found no matching sources.")
         if self.budget_status is not None:
             state["budget"] = self.budget_status
         # Each retained round includes the assistant call AND its tool result.
         # Old large outputs stay on disk and remain accessible through evidence IDs.
-        return [{"role": "system", "content": SYSTEM + "\n適用的分析方法：\n" + _dump(procedures)},
+        return [{"role": "system", "content": self._system_prompt(procedures)},
                 {"role": "user", "content": _dump(state)}] + [item for group in rounds[-1:] for item in group]
 
     def finalization_preview(self, question, *, steps_left, tools_left):
@@ -752,7 +1334,7 @@ class InvestmentResearchTools:
         state.update(phase="conclusion", conclusion_ready=True)
         state["setup"].update(active_skills=selected, skill_stage="compare")
         procedures = [{"id": s["id"], "instructions": s["instructions"]} for s in context["skills"]]
-        messages[0]["content"] = SYSTEM + "\n適用的分析方法：\n" + _dump(procedures)
+        messages[0]["content"] = self._system_prompt(procedures)
         messages[1]["content"] = _dump(state)
         return messages, [d for d in self.definitions(include_conclusion=True)
                           if d["name"] in {"submit_conclusion", "finish_incomplete"}]
@@ -768,21 +1350,119 @@ class InvestmentResearchTools:
                 "unresolved_questions": len(c.get("missing", []))} for c in self.candidates],
             "read_ranges": self.read_ranges,
             "research_notes": self.research_notes.checkpoint(),
+            "open_research_state": _research_progress(getattr(self, "open_research_state", {}), self.evidence),
             "selected_field_counts": {key: len(value["fields"]) for key, value in self.selected_fields.items()},
             "submission_attempts": self.submission_attempts,
             "completed_tools": [{key: row[key] for key in
-                ("tool", "status", "new_information", "query_tool", "evidence_id", "error_code") if key in row}
+                ("tool", "status", "new_information", "query_tool", "evidence_id", "evidence_ids",
+                 "symbol", "symbols", "lookback_days", "comparison", "review_status", "analyst", "subject",
+                 "cached", "diagnostics", "error_code", "metrics", "period_end", "review_id",
+                 "reassessment_of", "new_evidence_ids") if key in row}
                 for row in self.action_history],
             "notice": "Progress references only; resuming requires new source validation and explicit execution."})
 
 
 def _receipts_valid(receipts, knowledge_db):
     from .research_knowledge import validate_research_receipt
-    return all(validate_research_receipt(receipt, knowledge_db_path=knowledge_db) for receipt in receipts)
+    for receipt in receipts:
+        if isinstance(receipt, dict) and receipt.get("kind") == "department_pdf":
+            from .document_library import document_info
+            try:
+                info = document_info(receipt.get("doc_id"), store_path=knowledge_db)
+            except (OSError, sqlite3.Error):
+                return False
+            if not info or info["indexed_at"] != receipt.get("indexed_at"):
+                return False
+        elif not validate_research_receipt(receipt, knowledge_db_path=knowledge_db):
+            return False
+    return True
 
 
 def _public(result):
-    return {key: deepcopy(result[key]) for key in ("status", "question", "answer", "sources", "reason", "as_of", "completed_at") if key in result}
+    from .hedge_analyst import supported_abstention
+
+    view = {key: deepcopy(result[key]) for key in
+            ("status", "question", "answer", "sources", "reason", "as_of", "completed_at", "output_language") if key in result}
+    if view.get("answer"):
+        try:
+            cutoff = _time(view.get("as_of") or view.get("completed_at"))
+        except (ValueError, OverflowError):
+            # Some old reports lack a usable cutoff. Retain their stated dates at the original precision.
+            cutoff = None
+        view["answer"] = _with_review_dates(view["answer"], cutoff)
+    cited = {source.get("id") for source in view.get("sources", [])}
+    progress = _research_progress(result.get("open_research_state", {}), cited)
+    if view.get("status") == "completed" and progress:
+        view["open_research_state"] = progress
+    reviews = [{key: deepcopy(row[key]) for key in ("analyst", "ticker", "subject", "scope", "question", "status",
+                 "model", "reasoning", "signal", "horizon_days", "evidence_ids", "review_id",
+                 "follow_up", "reassessment_of", "new_evidence_ids") if key in row}
+               for row in result.get("company_reviews", []) if (row.get("status") == "reviewed" or supported_abstention(row))
+               and row.get("evidence_ids") and set(row["evidence_ids"]).issubset(cited)]
+    if view.get("status") == "completed" and reviews:
+        view["company_reviews"] = reviews
+    if view.get("status") == "completed":
+        gaps = [{"analyst": row["analyst"], "subject": row.get("subject") or row.get("ticker", ""),
+                 "reason": row.get("reason") if row.get("reason") in
+                 {"insufficient_review_budget", "no_eligible_evidence", "analyst_abstained"} else "unverified_review"}
+                for row in result.get("company_reviews", [])
+                if row.get("analyst") in ANALYST_PROFILES and row.get("status") in {"failed", "skipped", "abstained"}
+                and not supported_abstention(row)]
+        if gaps:
+            view["analyst_gaps"] = gaps
+    return view
+
+
+def _compact_research_messages(runtime, messages):
+    """Remove duplicate replay for an actual send or quote, preserving evidence and required caveats."""
+    state = json.loads(messages[1]["content"])
+    state["context_mode"] = "compact"
+    state["context_notice"] = "保留證據編號、原始值及精簡摘錄；可按 ID 查回被略去的欄位。若仍有可查且足以改變判斷的缺口，選擇最有用的下一項查詢。"
+    keep = runtime.required_memory_ids | set(runtime.required_memory_spans) | set(runtime.selected_memories)
+    memories = state["memory"].get("memories", [])
+    keep.update(m["id"] for m in memories if m.get("role") in {"counterexample", "counterexamples"})
+    optional = [m for m in memories if m["id"] not in keep]
+    if len(_dump(optional).encode("utf-8")) > 4096:
+        query = runtime.memory_queries[-1] if runtime.memory_queries else runtime.question
+        optional = select_active_memories(query, optional, max_bytes=4096)
+    retained = {m["id"]: m for m in optional}
+    state["memory"]["memories"] = [m if m["id"] in keep else retained[m["id"]] for m in memories
+                                    if m["id"] in keep or m["id"] in retained]
+    state["memory_catalog"] = [{"id": m["id"], "active": m["id"] in keep or m["id"] in retained}
+                               for m in state["memory_catalog"]]
+    state["skill_catalog"] = [s["id"] for s in state.get("skill_catalog", [])]
+    state["analyst_catalog"] = list(state.get("analyst_catalog", {}))
+    history = state["action_history"]
+    leads = next((item["leads"] for item in reversed(history) if item.get("leads")), [])
+    if leads:
+        state["latest_search_leads"] = leads
+    state["action_history"] = [{k: v for k, v in item.items() if k in {
+        "tool", "status", "query_tool", "evidence_id", "evidence_ids", "query", "error_code",
+        "comparison", "diagnostics"}} for item in history]
+    history = state.get("open_research_state", {}).get("history", [])
+    if history:
+        state["open_research_state"] = {"decision": history[-1], "previous_turns": len(history) - 1}
+    sources = state["evidence_catalog"]
+    # Retain every source and exact selected fields. The raw excerpt budget is
+    # shared across sources so another large document need not crowd out delivery.
+    excerpt_bytes = 4096 // max(1, len(sources))
+    for source in sources:
+        text = source.get("content_excerpt", "")
+        data = runtime.evidence[source["id"]]["data"]
+        if isinstance(data, dict) and isinstance(data.get("excerpts"), list):
+            text = "\n\n".join(p for p in data["excerpts"] if isinstance(p, str))
+            source["content_complete"] = False
+        excerpt = text.encode("utf-8")[:excerpt_bytes].decode("utf-8", errors="ignore")
+        source["content_excerpt"] = excerpt
+        source["content_complete"] = source.get("content_complete", False) and excerpt == text
+        source.pop("field_index", None)
+        source.pop("delivered_ranges", None)
+    compact = [deepcopy(messages[0]), {"role": "user", "content": _dump(state)}]
+    # The rejected draft is already in transient replay. Keep it available for
+    # field-level repair whenever the actual context/price fit allows it.
+    if state.get("submission_feedback") and any(m.get("name") == "submit_conclusion" for m in messages[2:]):
+        compact.extend(messages[2:])
+    return compact
 
 
 def fit_model_messages(model, messages, definitions, *, runtime=None, tool_choice="auto",
@@ -944,13 +1624,14 @@ def load_public_result(path, *, knowledge_db=None):
         if result.get("status") != "completed" or not _receipts_valid(result.get("knowledge_receipts", []), knowledge_db):
             return None
         return _public(result)
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
         return None
 
 
 def run_investment_research(question, *, model, yahoo=None, knowledge_db=None, records_dir,
                             as_of=None, max_steps=20, max_tool_calls=30, timeout_seconds=600,
-                            memory_search=None, prior_research=None):
+                            memory_search=None, prior_research=None, news_handoff=None, daily_source_reader=None, open_research_required=False,
+                            output_language="zh-Hant", progress=None, on_analyst_dispatch=None):
     """Run only after explicit UI submission; no automatic paid retry or resume."""
     if not isinstance(question, str) or not 1 <= len(question.strip()) <= 4000:
         raise ValueError("investment_question_required")
@@ -964,8 +1645,29 @@ def run_investment_research(question, *, model, yahoo=None, knowledge_db=None, r
     if (records / "result.json").exists():
         raise ValueError("investment_run_already_exists")
     runtime = InvestmentResearchTools(yahoo=yahoo or YahooFinanceMCP(), knowledge_db=knowledge_db,
-        records_dir=records, as_of=as_of, memory_search=memory_search)
+        records_dir=records, as_of=as_of, memory_search=memory_search, model=model, output_language=output_language,
+        on_analyst_dispatch=on_analyst_dispatch)
     runtime.question = question
+    local_model = getattr(model, "provider", None) == "local_qwen"
+    runtime.news_handoff = news_handoff
+    runtime.daily_source_reader = daily_source_reader
+    if news_handoff and news_handoff.get("origin") == "daily_news":
+        receipts = []
+        for row in news_handoff["sources"]:
+            if row.get("origin") != "daily_news":
+                continue
+            data = {k: row[k] for k in ("id", "symbol", "event_id", "event_type", "date", "period",
+                                         "excerpt_kind", "excerpt", "facts", "processed_at") if k in row}
+            receipt = runtime._add_evidence("daily_news_archive", {"symbol": row["symbol"]},
+                {"captured_at": row["available_at"], "provider": row["publisher"], "source_url": row["url"], "data": data},
+                title=row["title"], scope="attributed_excerpt")
+            receipts.append({"id": receipt["id"], "symbol": row["symbol"], "title": row["title"]})
+            if row.get("source_sha256") and row["id"].startswith("daily:"):
+                runtime.daily_source_versions[receipt["id"]] = (row["id"][6:], row["source_sha256"], row["processed_at"])
+        runtime.news_handoff = {"as_of": news_handoff["as_of"], "coverage": news_handoff["coverage"], "sources": receipts}
+        if "portfolio_exposure" in news_handoff:
+            runtime.news_handoff["portfolio_exposure"] = news_handoff["portfolio_exposure"]
+    runtime.open_research_required = open_research_required
     if prior_research:
         # Recheck inherited knowledge permissions before each turn and on later reads.
         runtime.prior_research = prior_research["context"]
@@ -975,91 +1677,165 @@ def run_investment_research(question, *, model, yahoo=None, knowledge_db=None, r
     closing_prepared = False
     correction_pending = False
     closing_reserve = min(3, max_steps - 1)
-    result = {"status": "incomplete", "question": question, "answer": None, "sources": [], "reason": "研究步數已用完，尚未完成投資判斷。"}
+    changed_memory = runtime.text("研究期間記憶來源已變更，請重新研究。",
+                                  "A memory source changed during the research. Start a new review.")
+    last_progress = (0, False, False)
+    result = {"status": "incomplete", "question": question, "output_language": output_language,
+              "answer": None, "sources": [], "reason": runtime.text("研究步數已用完，尚未完成投資判斷。",
+                  "The research step limit was reached before a conclusion was ready.")}
     for step in range(max_steps):
         if not _receipts_valid(runtime.receipts, knowledge_db):
-            result["reason"] = "研究期間記憶來源已變更，請重新研究。"
+            result["reason"] = changed_memory
             break
         if time.monotonic() - started >= timeout_seconds:
-            result["reason"] = "已達研究時間上限，尚未完成投資判斷。"
+            result["reason"] = runtime.text("已達研究時間上限，尚未完成投資判斷。",
+                                            "The research time limit was reached before a conclusion was ready.")
             break
         if count >= max_tool_calls:
-            result["reason"] = "已達工具查詢上限，尚未完成投資判斷。"
+            result["reason"] = runtime.text("已達工具查詢上限，尚未完成投資判斷。",
+                                            "The tool-call limit was reached before a conclusion was ready.")
             break
         try:
             from .workbench.research_api import BudgetExceeded
-            closing = (closing_prepared or max_steps - step <= closing_reserve or
+            repair_fields = (runtime.submission_feedback or {}).get("code") in {
+                "unknown_market_evidence", "recommendation_requires_declared_evidence", "invalid_conclusion_schema"}
+            substantive = any(source["tool"] not in {"get_market", "get_sector", "get_industry", "screen", "search"}
+                              for source in runtime.evidence.values())
+            closing = (repair_fields or closing_prepared or max_steps - step <= closing_reserve or
                        max_tool_calls - count <= closing_reserve or stalled >= 6 or
                        time.monotonic() - started >= max(1, timeout_seconds - 45))
             final_reserve = 0.0
+            hold_repair = False
+            compact_mode = False
+            budget_plan = {}
             if hasattr(model, "request_budget"):
+                from .investment_agent_model import InvestmentAgentModelError
                 preview, final_tools = runtime.finalization_preview(question,
                     steps_left=max_steps-step, tools_left=max_tool_calls-count)
                 try:
                     quote = model.request_budget(messages=preview, tools=final_tools, tool_choice="required")
-                    final_reserve = quote["reservation_usd"]
-                    runtime.budget_status = {key: quote[key] for key in
-                        ("remaining_usd", "requests_left", "seconds_left")}
-                    runtime.budget_status["finalization_reserve_usd"] = final_reserve
-                    if not quote["affordable"] or quote["requests_left"] <= 1:
-                        closing = True
-                except Exception as exc:
-                    from .investment_agent_model import InvestmentAgentModelError
-                    if not isinstance(exc, InvestmentAgentModelError) or exc.code != "context_limit":
+                    budget_plan["full_delivery_quote_usd"] = quote["reservation_usd"]
+                except InvestmentAgentModelError as exc:
+                    if exc.code != "context_limit":
                         raise
-                    # An oversized delivery preview needs the actual final
-                    # capacity fitter now, rather than another research call.
+                    quote = None
+                if quote is None or not quote["affordable"]:
+                    compact_mode = True
+                    quote = model.request_budget(messages=_compact_research_messages(runtime, preview),
+                                                 tools=final_tools, tool_choice="required")
+                    budget_plan["compact_delivery_quote_usd"] = quote["reservation_usd"]
+                final_reserve = quote["reservation_usd"]
+                runtime.budget_status = {key: quote[key] for key in ("remaining_usd", "requests_left", "seconds_left")}
+                budget_plan["remaining_usd"] = quote["remaining_usd"]
+                if not quote["affordable"] or quote["requests_left"] <= (2 if substantive else 1):
                     closing = True
-            for planning_attempt in range(2):
-                if closing and (not closing_prepared or not runtime.conclusion_ready):
+                    budget_plan["close_trigger"] = "delivery_quote_or_reserved_requests"
+                hold_repair = (not runtime.submission_attempts and quote["requests_left"] >= 2
+                    and max_steps - step >= 2 and max_tool_calls - count >= 2)
+            # Each retry only changes a local quote: full to compact, research
+            # to delivery, or (when necessary) a single affordable delivery.
+            for planning_attempt in range(4):
+                reserve = 0.0
+                if final_reserve:
+                    # While evidence is still being collected, a very small
+                    # budget must support one useful query and a first draft.
+                    # Once a draft is ready, close early to fund its correction.
+                    can_hold_two = (hold_repair and (closing or runtime.conclusion_ready
+                        or quote["remaining_usd"] >= 3 * final_reserve))
+                    reserve = (0.0 if closing else final_reserve) + (final_reserve if can_hold_two else 0.0)
+                    runtime.budget_status["finalization_reserve_usd"] = reserve
+                if closing:
                     runtime.phase = "conclusion"
                     closing_prepared = True
-                    if runtime.evidence:
+                    if runtime.evidence and not runtime.conclusion_ready:
                         runtime.execute("prepare_conclusion", {
                             "memory_query": runtime.research_memory_query(), "skill_ids": []})
                 messages = runtime.messages(question, rounds, steps_left=max_steps-step, tools_left=max_tool_calls-count)
                 definitions = runtime.definitions()
                 choice = "auto"
                 if closing:
-                    substantive = any(s["tool"] not in {"get_market", "get_sector", "get_industry", "screen", "search"}
-                                      for s in runtime.evidence.values())
                     allowed = {"submit_conclusion", "finish_incomplete"} if substantive else {"finish_incomplete"}
-                    if correction_pending and step + 1 < max_steps and final_reserve:
-                        allowed.update({"query_yahoo", "read_memory", "read_evidence", "read_evidence_fields",
+                    if (correction_pending and not repair_fields and step + 1 < max_steps
+                            and count + 1 < max_tool_calls and (final_reserve or local_model and budget_plan)
+                            and quote["requests_left"] > 1):
+                        allowed.update({"query_yahoo", "read_memory", "read_evidence", "read_evidence_fields", "read_daily_source",
                                         "record_research_notes", "read_research_notes", "prepare_conclusion"})
+                        reserve = final_reserve
                     definitions = [d for d in definitions if d["name"] in allowed]
                     choice = "required"
                     messages[0]["content"] += ("\n本輪已進入交付階段。以現有證據提出有限範圍的基準判斷，交代假設、局部缺口、配置取捨和改判條件。"
                         "非關鍵資料缺口不取消全部判斷；若核心論點仍缺實質依據，finish_incomplete列出真正阻礙判斷的缺口。市場概況不能冒充完整研究。"
-                        + ("本輪只補正上次提交指出的具體缺口，不重新探索其他方向。" if correction_pending else ""))
+                        + ("根據submission_feedback修正上一份草稿；沿用已有證據並重新提交。" if repair_fields else
+                           "本輪只補正上次提交指出的具體缺口，不重新探索其他方向。" if correction_pending else ""))
                 elif stalled >= 3:
                     definitions = [d for d in definitions if d["name"] not in {"load_skills", "search_memory", "activate_memory", "read_memory", "read_evidence"}]
                     choice = "required"
                     messages[0]["content"] += "\n最近數步沒有新資訊。已載入的資料在上下文；現在請選新的Yahoo查詢、更新候選或準備結論。"
-                reserve = final_reserve if not closing or correction_pending else 0.0
                 try:
+                    if compact_mode:
+                        messages = _compact_research_messages(runtime, messages)
                     messages = fit_model_messages(model, messages, definitions, runtime=runtime,
                         tool_choice=choice, reserve_usd=reserve, enforce_budget=True)
                     break
                 except BudgetExceeded:
+                    if not compact_mode and hasattr(model, "request_budget"):
+                        compact_mode = True
+                        quote = model.request_budget(messages=_compact_research_messages(runtime, preview),
+                                                     tools=final_tools, tool_choice="required")
+                        budget_plan["compact_delivery_quote_usd"] = quote["reservation_usd"]
+                        budget_plan["compact_trigger"] = "full_delivery_unaffordable" if closing else "research_with_delivery_reserve"
+                        final_reserve = quote["reservation_usd"]
+                        if quote["affordable"]:
+                            continue
                     if not closing or correction_pending:
                         closing, correction_pending = True, False
+                        budget_plan["close_trigger"] = "compact_research_with_delivery_reserve_unaffordable"
+                        continue
+                    if hold_repair and reserve:
+                        hold_repair = False
                         continue
                     raise
             else:
                 raise BudgetExceeded("No affordable delivery request remains.")
+            if budget_plan:
+                budget_plan.update(context_mode="compact" if compact_mode else "full", held_for_delivery_usd=reserve)
             reply = model(messages=messages, tools=definitions, tool_choice=choice)
         except Exception as exc:
             from .workbench.research_api import BudgetExceeded
-            result["reason"] = "已達本輪費用上限，研究尚未完成。" if isinstance(exc, BudgetExceeded) else "模型請求未完成，已保存取得的資料；沒有自動重送。"
+            from .investment_agent_model import InvestmentAgentModelError
+            diagnostic = exc.transport_diagnostic if isinstance(exc, InvestmentAgentModelError) else None
+            if local_model and isinstance(exc, BudgetExceeded):
+                result["reason"] = runtime.text("本機研究已達推論次數或時間上限。", "The local inference call or time limit was reached.")
+            elif local_model and isinstance(exc, InvestmentAgentModelError):
+                code = exc.code if isinstance(exc.code, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,60}", exc.code) else "local_inference_error"
+                result["reason"] = runtime.text(f"本機 Qwen 推論未完成（{code}）。",
+                                                f"The local Qwen inference did not complete ({code}).")
+            elif isinstance(exc, BudgetExceeded):
+                result["reason"] = runtime.text("已達本輪費用上限，研究尚未完成。",
+                                                "The research budget was exhausted before a conclusion was ready.")
+            elif diagnostic:
+                labels = [diagnostic["kind"]]
+                if "http_status" in diagnostic:
+                    labels.append(f'HTTP {diagnostic["http_status"]}')
+                labels.extend(diagnostic[k] for k in ("provider_code", "reported_category", "param") if k in diagnostic)
+                result["reason"] = (runtime.text("投資研究服務連線未完成", "The research service request did not complete")
+                                    + " (" + ", ".join(labels) + ").")
+            else:
+                result["reason"] = runtime.text("模型請求未完成，已保存取得的資料；沒有自動重送。",
+                                                "The model request did not complete. The available data was saved.")
             events.append({"step": step, "status": "model_error", "error_type": type(exc).__name__})
             break
         calls = reply.get("calls", [])
         if not calls:
+            if repair_fields:
+                result["reason"] = runtime.text("交稿修正未傳回報告。已保存本輪研究資料。",
+                    "The correction request returned no report. The research data was saved.")
+                break
             rounds.append([{ "role": "user", "content": "請調用工具繼續研究，或以 submit_conclusion / finish_incomplete 完成本輪。"}])
             continue
         if len(calls) != 1:
-            result["reason"] = "模型回傳了無法安全依序處理的工具呼叫，本輪研究未完成。"
+            result["reason"] = runtime.text("模型回傳了無法安全依序處理的工具呼叫，本輪研究未完成。",
+                                            "The model returned tool calls that could not be processed in sequence.")
             break
         call = calls[0]
         count += 1
@@ -1073,7 +1849,7 @@ def run_investment_research(question, *, model, yahoo=None, knowledge_db=None, r
         except Exception as exc:
             status = "tool_error"
             # No raw network exception, DB content or credentials enter a model turn.
-            if isinstance(exc, (SubmissionValidationError, ConclusionFieldError)):
+            if isinstance(exc, (SubmissionValidationError, SubmissionSchemaError, ConclusionFieldError)):
                 response = exc.to_tool_result()
             else:
                 code = str(exc) if isinstance(exc, ValueError) and re.fullmatch(r"[a-z][a-z0-9_]{0,119}", str(exc)) else type(exc).__name__
@@ -1086,29 +1862,64 @@ def run_investment_research(question, *, model, yahoo=None, knowledge_db=None, r
         correction_pending = bool(closing and call["name"] == "submit_conclusion" and status == "tool_error"
             and response.get("code") in {"entry_requires_current_numeric_instrument_quote",
                 "entry_requires_matching_economic_evidence", "conclusion_requires_retrieved_memory_application",
-                "conclusion_requires_selected_caveats", "entry_requires_executable_instrument",
-                "unknown_market_evidence", "recommendation_requires_declared_evidence"})
+                "conclusion_requires_selected_caveats", "entry_requires_executable_instrument", "stock_request_requires_researched_company",
+                "unknown_market_evidence", "recommendation_requires_declared_evidence",
+                "invalid_conclusion_schema"})
         made_progress = before != runtime.progress_fingerprint()
         stalled = 0 if made_progress else stalled + 1
         runtime.record_action(call["name"], call["arguments"], response, made_progress)
         events.append({"step": step, "tool": call["name"], "arguments_sha256": signature, "status": status,
                        "new_information": made_progress, "phase": runtime.phase,
+                       **({"budget_plan": budget_plan} if budget_plan else {}),
                        **({"error_code": response["code"]} if response.get("code") else {})})
         runtime.checkpoint(step, status=status)
+        if repair_fields and status == "tool_error":
+            result["reason"] = runtime.text("已使用一次交稿修正，最終報告仍未通過驗證。已保存本輪研究資料。",
+                "The revised report did not pass validation. The research data was saved.")
+            break
+        if progress is not None and status not in {"completed", "incomplete"}:
+            evidence_count = len(runtime.evidence)
+            rejected = call["name"] == "submit_conclusion" and status == "tool_error"
+            current_progress = (evidence_count, runtime.conclusion_ready, rejected)
+            if current_progress != last_progress:
+                message = runtime.text(f"已保存 {evidence_count} 筆證據。", f"Evidence records saved: {evidence_count}.")
+                if rejected:
+                    message += runtime.text(" 草稿未通過交稿檢查。", " The draft did not pass the submission checks.")
+                elif runtime.conclusion_ready:
+                    message += runtime.text(" 正在準備結論。", " Preparing the conclusion.")
+                progress(message)
+                last_progress = current_progress
         if call["name"] in {"submit_conclusion", "finish_incomplete"} and status in {"completed", "incomplete"}:
             result.update({k: v for k, v in response.items() if k != "evidence_ids"})
             if status == "completed":
                 if not _receipts_valid(runtime.receipts, knowledge_db):
-                    result.update(status="incomplete", answer=None, reason="研究期間記憶來源已變更，請重新研究。")
+                    result.update(status="incomplete", answer=None, reason=changed_memory)
                 else:
                     result.pop("reason", None)
                     result["sources"] = [{k: v for k, v in runtime.evidence[eid].items() if k != "data"} for eid in response["evidence_ids"]]
+                    for source in result["sources"]:
+                        data = runtime.evidence[source["id"]]["data"]
+                        if data.get("pdf_pages"):
+                            source["pdf_pages"] = [{"doc_id": page["doc_id"], "page": page["page"]}
+                                                   for page in data["pdf_pages"]]
+                        if source["tool"] == "research_filing_financials":
+                            source["filing_fact"] = {k: data[k] for k in
+                                ("symbol", "metric", "unit", "report_end", "summary", "periods", "yoy") if k in data}
+                        elif source["content_scope"] == "official_document_excerpt" and data.get("financial_table_rows"):
+                            source["financial_table_rows"] = data["financial_table_rows"]
+                            document_hash = data.get("document_sha256")
+                            if isinstance(document_hash, str) and re.fullmatch(r"[0-9a-f]{64}", document_hash):
+                                source["document_sha256"] = document_hash
             break
         output = reply.get("output") or [{"type": "function_call", "name": call["name"],
             "arguments": _dump(call["arguments"]), "call_id": call["call_id"]}]
         rounds.append(output + [{"type": "function_call_output", "call_id": call["call_id"], "output": _dump(response)}])
     result.update(as_of=as_of or _now(), completed_at=_now(), knowledge_receipts=runtime.receipts,
                   skill_receipt=runtime.skill_receipt, events=events, tool_calls=count)
+    if runtime.company_reviews:
+        result["company_reviews"] = list(runtime.company_reviews.values())
+    if getattr(runtime, "open_research_state", None):
+        result["open_research_state"] = _research_progress(runtime.open_research_state, runtime.evidence)
     write_json(records / "result.json", result)
     runtime.checkpoint(len(events), status=result["status"])
     return _public(result)

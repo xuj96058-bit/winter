@@ -665,14 +665,13 @@ class SectorModel:
         user_payload = payload
         if self.research_profile == "investment_v2" and payload.get("skill_instructions"):
             from .sector_skills import compose_system
-            from .investment_skills import validate_investment_skill_context
-            validate_investment_skill_context(payload["skill_instructions"])
-            system = compose_system(system, payload["skill_instructions"])
+            from .investment_skills import current_research_context, investment_skill_receipt
+            context = current_research_context(payload["skill_instructions"])
+            system = compose_system(system, context)
             # Procedures are already in the system message; keep their compact
             # receipt in the user context rather than paying for duplicate text.
-            from .investment_skills import investment_skill_receipt
             user_payload = {k:v for k,v in payload.items() if k not in {"skill_instructions", "decision_instructions"}}
-            user_payload["skill_receipt"] = investment_skill_receipt(payload["skill_instructions"])
+            user_payload["skill_receipt"] = investment_skill_receipt(context)
         if self.research_profile=="investment_v2":
             user_payload=dict(user_payload)
             for field in ("observations","metric_catalog"):

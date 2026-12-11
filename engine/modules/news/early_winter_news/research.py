@@ -6,6 +6,8 @@ and the appendix are assembled locally; the model only interprets supplied text.
 
 from __future__ import annotations
 
+from .report_language import report_generation, report_label, report_prompt, tr
+
 import json
 import re
 import time
@@ -61,14 +63,14 @@ class ResearchError(ValueError):
         # Location labels come from the application schema, never model prose.
         self.section = section if section in {heading for _, heading in _SECTIONS} | {"報告標題"} else None
         self.paragraph = paragraph if isinstance(paragraph, int) and 1 <= paragraph <= MAX_RESPONSE_CHARS else None
-        message = _SAFE_ERRORS[self.reason]
+        message = report_label(_SAFE_ERRORS[self.reason])
         if self.section:
-            message += f" 問題位置：{self.section}"
+            message += tr(f" 問題位置：{self.section}", f" Location: {report_label(self.section)}")
             if self.paragraph:
-                message += f"，第 {self.paragraph} 段"
-            message += "。"
+                message += tr(f"，第 {self.paragraph} 段", f", paragraph {self.paragraph}")
+            message += tr("。", ".")
         if repair_attempted:
-            message += " 已嘗試一次自動修正，仍未通過檢查。"
+            message += tr(" 已嘗試一次自動修正，仍未通過檢查。", " The automatic repair also failed validation.")
         super().__init__(message)
 
 
@@ -415,38 +417,38 @@ def prepare_evidence(existing_sources: list[dict], evidence: list[dict]) -> list
 
 
 def _markdown_text(value: object) -> str:
-    text = " ".join(_text(value).split()) or "未提供"
+    text = " ".join(_text(value).split()) or tr("未提供", "Not provided")
     return re.sub(r"([\\`*_{}\[\]<>])", r"\\\1", text)
 
 
 def format_sources_appendix(sources: list[dict]) -> str:
     """Render citation metadata exclusively from the retained evidence snapshot."""
     checked = _validated_sources(sources)
-    lines = ["## 來源附錄", "", "以下為本次使用的來源快照；來源類型與內容範圍是輸入標示，未經本工具獨立查證。", ""]
+    lines = [tr("## 來源附錄", "## Source appendix"), "", tr("以下為本次使用的來源快照；來源類型與內容範圍是輸入標示，未經本工具獨立查證。", "These snapshots were used for this report. Source types and coverage are supplied labels and require independent verification."), ""]
     for source in checked:
-        link = f"[原始連結](<{source['url']}>)" if source.get("url") else "未提供有效公開連結"
+        link = tr(f"[原始連結](<{source['url']}>)", f"[Original source](<{source['url']}>)") if source.get("url") else tr("未提供有效公開連結", "No valid public link")
         lines.extend([
             f"### [{source['id']}] {_markdown_text(source['title'])}",
-            f"出版者：{_markdown_text(source.get('publisher'))}；{link}",
-            f"發表日期：{_markdown_text(source.get('publication_date') or source.get('published_at'))}；"
+            tr(f"出版者：{_markdown_text(source.get('publisher'))}；{link}", f"Publisher: {_markdown_text(source.get('publisher'))} · {link}"),
+            tr(f"發表日期：{_markdown_text(source.get('publication_date') or source.get('published_at'))}；"
             f"數據觀察日期／期間：{_markdown_text(source.get('observation_date'))}；"
-            f"擷取日期：{_markdown_text(source.get('retrieved_date') or source.get('retrieved_at'))}",
-            f"類型：{_markdown_text(source.get('source_type'))}；內容範圍：{_markdown_text(source.get('content_scope'))}；"
-            f"報告輸入截斷：{'是' if source.get('content_truncated') else '否'}",
+            f"擷取日期：{_markdown_text(source.get('retrieved_date') or source.get('retrieved_at'))}", f"Published: {_markdown_text(source.get('publication_date') or source.get('published_at'))} · Observation period: {_markdown_text(source.get('observation_date'))} · Retrieved: {_markdown_text(source.get('retrieved_date') or source.get('retrieved_at'))}"),
+            tr(f"類型：{_markdown_text(source.get('source_type'))}；內容範圍：{_markdown_text(source.get('content_scope'))}；"
+            f"報告輸入截斷：{'是' if source.get('content_truncated') else '否'}", f"Type: {_markdown_text(source.get('source_type'))} · Coverage: {_markdown_text(report_label(source.get('content_scope')))} · Truncated in report input: {'Yes' if source.get('content_truncated') else 'No'}"),
         ])
-        for field, label in (("chart_id", "圖表識別碼"), ("chart_content_hash", "圖表快照 SHA-256"),
-                             ("source_article_id", "關聯文章識別碼"), ("source_content_hash", "關聯文章快照 SHA-256"),
-                             ("article_content_hash", "文章快照 SHA-256"), ("image_sha256", "來源圖片 SHA-256")):
+        for field, label in (("chart_id", tr("圖表識別碼", "Chart ID")), ("chart_content_hash", tr("圖表快照 SHA-256", "Chart snapshot SHA-256")),
+                             ("source_article_id", tr("關聯文章識別碼", "Related article ID")), ("source_content_hash", tr("關聯文章快照 SHA-256", "Related article snapshot SHA-256")),
+                             ("article_content_hash", tr("文章快照 SHA-256", "Article snapshot SHA-256")), ("image_sha256", tr("來源圖片 SHA-256", "Source image SHA-256"))):
             if source.get(field):
                 lines.append(f"{label}：{source[field]}")
         if source.get("origins"):
-            lines.append("保留的來源歸屬：")
+            lines.append(tr("保留的來源歸屬：", "Source attributions:"))
             for origin in source["origins"]:
-                origin_link = f"[連結](<{origin['url']}>)" if origin.get("url") else "未提供有效公開連結"
+                origin_link = tr(f"[連結](<{origin['url']}>)", f"[Link](<{origin['url']}>)") if origin.get("url") else tr("未提供有效公開連結", "No valid public link")
                 lines.append(
-                    f"- {_markdown_text(origin.get('publisher'))} ({_markdown_text(origin.get('source_type'))})；"
+                    tr(f"- {_markdown_text(origin.get('publisher'))} ({_markdown_text(origin.get('source_type'))})；"
                     f"{origin_link}；發表：{_markdown_text(origin.get('published_at'))}；"
-                    f"擷取：{_markdown_text(origin.get('retrieved_at'))}；範圍：{_markdown_text(origin.get('content_scope'))}"
+                    f"擷取：{_markdown_text(origin.get('retrieved_at'))}；範圍：{_markdown_text(origin.get('content_scope'))}", f"- {_markdown_text(origin.get('publisher'))} ({_markdown_text(origin.get('source_type'))}) · {origin_link} · Published: {_markdown_text(origin.get('published_at'))} · Retrieved: {_markdown_text(origin.get('retrieved_at'))} · Coverage: {_markdown_text(report_label(origin.get('content_scope')))}")
                 )
         lines.append("")
     return "\n".join(lines).rstrip()
@@ -717,12 +719,12 @@ def _parse_draft(raw: str, sources: list[dict]) -> tuple[ResearchDraft, list[str
                     for key in ("content", "title", "published_at", "publication_date", "observation_date")
                 )
                 if not _number_values(stripped).issubset(_number_values(evidence_text)):
-                    review_warnings.append(_NUMERIC_REVIEW_WARNING)
+                    review_warnings.append(report_label(_NUMERIC_REVIEW_WARNING))
                 # Literal occurrence checks are review prompts, not verification:
                 # legitimate calculations/conversions may introduce new figures.
                 for number in re.findall(r"[零〇一二兩三四五六七八九十][零〇一二兩三四五六七八九十百千萬億兆]*[元年月日倍%％]", stripped):
                     if number not in evidence_text:
-                        review_warnings.append(_NUMERIC_REVIEW_WARNING)
+                        review_warnings.append(report_label(_NUMERIC_REVIEW_WARNING))
     return result, list(dict.fromkeys(review_warnings))
 
 
@@ -744,7 +746,8 @@ def _number_values(text: str) -> set[Decimal]:
     return values
 
 
-def generate_research_report(topic, sources, *, api_key: str, provider: str = "deepseek",
+@report_generation
+def generate_research_report(topic, sources, *, api_key: str, provider: str = "deepseek", output_language="zh-Hant",
                              model: str | None = None, as_of: str, instructions: str = "", client=None,
                              on_progress: Callable[[str, int], None] | None = None,
                              register_cancel: Callable[[Callable[[], None]], None] | None = None,
@@ -777,7 +780,8 @@ def generate_research_report(topic, sources, *, api_key: str, provider: str = "d
     user = json.dumps({"topic": topic, "as_of_hong_kong_date": as_of_date,
                        "report_scope": report_scope, "additional_instructions": instructions,
                        "sources": checked}, ensure_ascii=False)
-    if len(user) + len(_SYSTEM) > MAX_PROMPT_CHARS:
+    writer_prompt, repair_prompt = report_prompt(_SYSTEM), report_prompt(_REPAIR_SYSTEM)
+    if len(user) + len(writer_prompt) > MAX_PROMPT_CHARS:
         raise ResearchError("source_budget")
     owned_client = False
     repaired = False
@@ -822,7 +826,7 @@ def generate_research_report(topic, sources, *, api_key: str, provider: str = "d
                 if (str(client.base_url).rstrip("/") != selected.base_url.rstrip("/")
                         or client.api_key != key):
                     raise ProviderConfigurationError("invalid_model")
-        raw = request_raw(_SYSTEM, user)
+        raw = request_raw(writer_prompt, user)
         _progress(on_progress, "validating", len(raw))
         try:
             draft, review_warnings = _parse_draft(raw, checked)
@@ -832,7 +836,7 @@ def generate_research_report(topic, sources, *, api_key: str, provider: str = "d
             repair_user = json.dumps({**json.loads(user), "citation_repair": {
                 "failure": error.reason, "section": error.section, "paragraph": error.paragraph,
                 "draft": json.loads(raw)}}, ensure_ascii=False)
-            if len(repair_user) + len(_REPAIR_SYSTEM) > MAX_PROMPT_CHARS:
+            if len(repair_user) + len(repair_prompt) > MAX_PROMPT_CHARS:
                 raise error from None
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -842,7 +846,7 @@ def generate_research_report(topic, sources, *, api_key: str, provider: str = "d
             if provider == "anthropic" and remaining < 100:
                 raise error from None
             _progress(on_progress, "repairing", 0)
-            raw = request_raw(_REPAIR_SYSTEM, repair_user, repairing=True)
+            raw = request_raw(repair_prompt, repair_user, repairing=True)
             _progress(on_progress, "repairing", len(raw))
             try:
                 draft, review_warnings = _parse_draft(raw, checked)
@@ -868,17 +872,17 @@ def generate_research_report(topic, sources, *, api_key: str, provider: str = "d
                 pass
     title = " ".join(draft.title.split())
     if not any(source["source_type"] in {"rss", "investat"} for source in checked):
-        scope_label = "使用者明確提供的公開核對資料／手動證據（未選入 RSS／Investat 新聞）"
+        scope_label = tr("使用者明確提供的公開核對資料／手動證據（未選入 RSS／Investat 新聞）", "Explicit user-supplied public references and manual evidence (no RSS or Investat news selected)")
     else:
-        scope_label = "RSS／Investat 與使用者明確提供的補充證據" if report_scope == "with_explicit_evidence" else "所選 RSS／Investat 新聞"
-    lines = [f"# {_markdown_text(title)}", "", f"資料截至：{as_of_date}（香港日期）｜資料範圍：{scope_label}", "",
-             "> AI 研究草稿，尚未獨立核實。來源全文、官方資料與數字未經本工具自動查證，發布前需要人工核對。", ""]
+        scope_label = tr("RSS／Investat 與使用者明確提供的補充證據", "RSS and Investat news with supplemental evidence") if report_scope == "with_explicit_evidence" else tr("所選 RSS／Investat 新聞", "Selected RSS and Investat news")
+    lines = [f"# {_markdown_text(title)}", "", tr(f"資料截至：{as_of_date}（香港日期）｜資料範圍：{scope_label}", f"Data as of {as_of_date} (Hong Kong date) · Source scope: {scope_label}"), "",
+             tr("> AI 研究草稿，尚未獨立核實。來源全文、官方資料與數字未經本工具自動查證，發布前需要人工核對。", "> AI-generated research draft. Verify original documents, official data and figures before publication."), ""]
     if review_warnings:
-        lines.extend([f"> 數字核對提示：{review_warnings[0]}", ""])
+        lines.extend([tr(f"> 數字核對提示：{review_warnings[0]}", f"> Figures to check: {review_warnings[0]}"), ""])
     for field, heading in _SECTIONS:
-        lines.extend([f"## {heading}", "", getattr(draft, field).strip(), ""])
-    lines.extend(["來源篇數與來源歸屬數不代表獨立事件數、交易擁擠度或投資者持倉。", "", format_sources_appendix(checked)])
-    metadata = {"provider": provider, "model": selected_model, "report_scope": report_scope}
+        lines.extend([f"## {report_label(heading)}", "", getattr(draft, field).strip(), ""])
+    lines.extend([tr("來源篇數與來源歸屬數不代表獨立事件數、交易擁擠度或投資者持倉。", "Source and publisher counts do not measure independent events, market crowding, or investor holdings."), "", format_sources_appendix(checked)])
+    metadata = {"provider": provider, "model": selected_model, "report_scope": report_scope, "output_language": output_language}
     if repaired:
         metadata["citation_repaired"] = True
     if review_warnings:

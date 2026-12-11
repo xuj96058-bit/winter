@@ -25,6 +25,8 @@ def _schema(db):
       status TEXT NOT NULL, warnings TEXT NOT NULL, created_at TEXT NOT NULL, deleted_at TEXT);
     CREATE UNIQUE INDEX IF NOT EXISTS knowledge_active_content
       ON knowledge_sources(content_hash) WHERE status='ready';
+    CREATE TABLE IF NOT EXISTS knowledge_shared_pdf (
+      source_id TEXT PRIMARY KEY REFERENCES knowledge_sources(id), doc_id TEXT NOT NULL UNIQUE);
     CREATE TABLE IF NOT EXISTS knowledge_sections (
       id INTEGER PRIMARY KEY, source_id TEXT NOT NULL REFERENCES knowledge_sources(id),
       note_id INTEGER NOT NULL UNIQUE REFERENCES notes(id), ordinal INTEGER NOT NULL,
@@ -198,19 +200,66 @@ class KnowledgeStore:
             ids = [row[0] for row in db.execute('SELECT id FROM knowledge_sources ' + clause + ' ORDER BY created_at DESC,id')]
             return [self._source(db, source_id) for source_id in ids]
 
-    def import_source(self, filename, data, title='', kind='book'):
+    @staticmethod
+    def _prepare_pdf(db, body):
+        """Run potentially slow local parsing before reserving the knowledge DB for writes."""
+        from early_winter.document_library import document_info
+        from early_winter.document_parser import parse_pdf, parser_revision
+        info = document_info(hashlib.sha256(body).hexdigest(), store_path=db)
+        if not info or info['retryable'] or info['parser_revision'] != parser_revision():
+            return parse_pdf(body)
+        return None
+
+    @staticmethod
+    def _share_pdf(db, source_id, pages):
+        """Index an active PDF and bind it to the source in the same transaction."""
+        from early_winter.document_library import index_pdf
+        existing = db.execute('SELECT doc_id FROM knowledge_shared_pdf WHERE source_id=?', (source_id,)).fetchone()
+        if existing and pages is None:
+            return existing[0]
+        source = db.execute("SELECT filename,content FROM knowledge_sources "
+                            "WHERE id=? AND media_type='application/pdf' AND status='ready'", (source_id,)).fetchone()
+        if not source:
+            raise ValueError('找不到可加入部門搜尋的 PDF。')
+        doc_id = index_pdf(bytes(source['content']), source['filename'], store_path=db, pages=pages)
+        if not existing:
+            db.execute('INSERT INTO knowledge_shared_pdf(source_id,doc_id) VALUES(?,?)', (source_id, doc_id))
+        return doc_id
+
+    def shared_pdf(self, source_id):
+        with closing(self._open()) as db:
+            row = db.execute("SELECT p.doc_id FROM knowledge_shared_pdf p JOIN knowledge_sources s "
+                             "ON s.id=p.source_id WHERE p.source_id=? AND s.status='ready'", (source_id,)).fetchone()
+            return row[0] if row else None
+
+    def share_pdf(self, source_id):
+        """Opt an older library document or chat attachment into department search."""
+        with closing(self._open()) as db, db:
+            row = db.execute("SELECT content FROM knowledge_sources WHERE id=? AND media_type='application/pdf' "
+                             "AND status='ready'", (source_id,)).fetchone()
+            if not row:
+                raise ValueError('找不到可加入部門搜尋的 PDF。')
+            pages = self._prepare_pdf(db, row[0])
+            db.execute('BEGIN IMMEDIATE')
+            return self._share_pdf(db, source_id, pages)
+
+    def import_source(self, filename, data, title='', kind='book', *, share_pdf=True):
         if kind not in ('book', 'experience'):
             raise ValueError('知識類型必須為 book 或 experience。')
         filename = str(filename).replace('\\', '/').split('/')[-1]
         title = str(title).strip() or filename
         if not filename or not title or len(title) > 200 or len(filename) > 240:
             raise ValueError('請提供有效的名稱（200 字以內）。')
-        parsed = extract_document(filename, data)
+        is_shared_pdf = share_pdf and filename.lower().endswith('.pdf')
+        parsed = extract_document(filename, data, allow_image_only_pdf=is_shared_pdf)
         fingerprint = hashlib.sha256(data).hexdigest()
         with closing(self._open()) as db, db:
+            pages = self._prepare_pdf(db, data) if is_shared_pdf else None
             db.execute('BEGIN IMMEDIATE')
             old = db.execute("SELECT id FROM knowledge_sources WHERE content_hash=? AND status='ready'", (fingerprint,)).fetchone()
             if old:
+                if is_shared_pdf:
+                    self._share_pdf(db, old[0], pages)
                 return {**self._source(db, old[0]), 'duplicate': True}
             source_id, created = str(uuid.uuid4()), memory.utc_now()
             db.execute('INSERT INTO knowledge_sources VALUES(?,?,?,?,?,?,?,?,?,?,NULL)',
@@ -224,6 +273,8 @@ class KnowledgeStore:
                 db.execute('INSERT INTO knowledge_memory_sources VALUES(?,?)', (note_id, source_id))
                 self._new_editor_memory(db, note_id, created, original=section['text'])
             db.execute("INSERT INTO knowledge_source_learning(source_id,status,updated_at) VALUES(?,'pending',?)", (source_id, created))
+            if is_shared_pdf:
+                self._share_pdf(db, source_id, pages)
             result = self._source(db, source_id)
             result['duplicate'] = False
             return result
@@ -790,6 +841,11 @@ class KnowledgeStore:
             preview = self._preview(db, source_id)
             if preview['source']['status'] == 'deleted':
                 return {**preview, 'already_deleted': True, 'status': 'deleted'}
+            shared = db.execute('SELECT doc_id FROM knowledge_shared_pdf WHERE source_id=?', (source_id,)).fetchone()
+            if shared:
+                from early_winter.document_library import delete_document
+                delete_document(shared[0], store_path=db)
+                db.execute('DELETE FROM knowledge_shared_pdf WHERE source_id=?', (source_id,))
             ids, now = self._affected(db, source_id), memory.utc_now()
             affected_sources = memory.note_source_ids(db, ids)
             self._invalidate_notes(db, ids, now, deleted=True)

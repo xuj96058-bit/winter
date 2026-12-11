@@ -59,8 +59,8 @@ def _source_rows(result):
     return rows
 
 
-def _attach_receipts(text, rows):
-    cited = set(re.findall(r"\[(新聞\d+)\]", text))
+def _attach_receipts(text, rows, *, output_language="zh-Hant"):
+    cited = {"新聞" + n for n in re.findall(r"\[(?:新聞|News)\s*(\d+)\]", text, re.I)}
     known = {row["id"] for row in rows}
     if cited - known:
         from .chat import ChatError
@@ -75,24 +75,33 @@ def _attach_receipts(text, rows):
         if row.get("publication_status") == "unknown" or row.get("publication_basis") in {"retrieved_at", "retrieval_time", "summary_generated_at"}:
             date = "原文發布時間未確認，摘要取得 " + str(row.get("retrieved_at") or row.get("available_at") or "日期未知")
         url = row["url"].replace("(", "%28").replace(")", "%29").replace(" ", "%20")
-        lines.append(f"- {row['id']}：[ {title} ]({url}) · {date} · 摘要／片段")
-    return text.rstrip() + "\n\n本次新聞來源：\n\n" + "\n".join(lines)
+        if output_language == "en":
+            date = date.replace("原始發布日期未確認", "Publication date unconfirmed").replace(
+                "原文發布時間未確認，摘要取得 ", "Publication date unconfirmed; summary retrieved ").replace("日期未知", "date unknown")
+            lines.append(f"- {row['id'].replace('新聞', 'News')}: [{title}]({url}) · {date} · Summary / excerpt")
+        else:
+            lines.append(f"- {row['id']}：[ {title} ]({url}) · {date} · 摘要／片段")
+    heading = "News sources" if output_language == "en" else "本次新聞來源："
+    return text.rstrip() + "\n\n" + heading + "\n\n" + "\n".join(lines)
 
 
 def complete_chat_with_news(provider_id, model, api_key, messages, context=None, *,
                             images=None, enabled=True, as_of=None, news_db_path=None,
                             search_api_key=None, include_x=False, model_step=None,
                             news_searcher=None, finalizer=None, investment_tracking=False,
-                            include_fundamentals=True, tracking_context=None):
+                            include_fundamentals=True, tracking_context=None, output_language="zh-Hant"):
     from . import chat, task_model
     from .task_tools import _validate
     finalizer = finalizer or chat.complete_chat
+    reply_options = {"images": images} if images else {}
+    if output_language == "en":
+        reply_options["output_language"] = "en"
     question = chat._prepare_messages(messages)[-1]["content"]
     from .investment_tracking import investment_question
     tracking = bool(investment_tracking and investment_question(question))
     lookup = enabled and needs_financial_news(question)
     if not lookup and not tracking:
-        return finalizer(provider_id, model, api_key, messages, context, **({"images": images} if images else {}))
+        return finalizer(provider_id, model, api_key, messages, context, **reply_options)
     selector = model_step or task_model.step
     plan, arguments = {}, {}
     result = {"status": "not_requested", "sources": []}
@@ -121,7 +130,7 @@ def complete_chat_with_news(provider_id, model, api_key, messages, context=None,
                 result = {"status": "unavailable", "sources": [], "provider_status": {},
                           "diagnostics": ["本次新聞查詢未完成，未自動重試。"]}
         elif not tracking:
-            return finalizer(provider_id, model, api_key, messages, context, **({"images": images} if images else {}))
+            return finalizer(provider_id, model, api_key, messages, context, **reply_options)
     rows = _source_rows(result)
     # Preserve the original book/experiment structure and its revocation checks.
     if isinstance(context, str):
@@ -163,8 +172,8 @@ def complete_chat_with_news(provider_id, model, api_key, messages, context=None,
         except (ValueError, KeyError, TypeError, OSError) as error:
             raise chat.ChatError("投資追蹤資料準備未完成（" + type(error).__name__ + "），尚未登記；請查看資料來源狀態。") from None
     answer = finalizer(provider_id, model, api_key, messages, packed,
-                       **({"images": images} if images else {}), **structured_options)
-    answer["text"] = _attach_receipts(answer["text"], rows)
+                       **reply_options, **structured_options)
+    answer["text"] = _attach_receipts(answer["text"], rows, output_language=output_language)
     answer["news_sources"] = deepcopy(rows)
     answer["news_status"] = receipt.get("status", "unavailable")
     answer["news_lookup_count"] = int(plan.get("kind") == "tool")

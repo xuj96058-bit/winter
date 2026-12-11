@@ -7,6 +7,8 @@ workflow. This module has no network access and never accepts new source IDs.
 
 from __future__ import annotations
 
+from .report_language import tr
+
 import html
 import json
 import re
@@ -143,7 +145,7 @@ def _clean_prose(text):
     text = _LINK.sub(lambda match: match.group(1), text)
     text = _REFERENCE_LINK.sub("", text)
     text = _HTML.sub("", text)
-    text = _URL.sub("（連結由來源附錄提供）", text)
+    text = _URL.sub(tr("（連結由來源附錄提供）", "(see the source appendix for links)"), text)
     return text.strip()
 
 
@@ -218,9 +220,9 @@ def parse_essay(payload, sources, brief=None):
             raise ModelResponseError("invalid_schema")
         cleaned = _clean_prose(original)
         if _INLINE_CITATIONS.search(original):
-            warn("inline_citations_ignored", section, index, "正文引用符號已移除；引用只由來源清單產生。")
+            warn("inline_citations_ignored", section, index, tr("正文引用符號已移除；引用只由來源清單產生。", "Inline citations were removed. Citations come from the source list."))
         if any(pattern.search(original) for pattern in (_LINK, _REFERENCE_LINK, _URL, _HTML)):
-            warn("model_markup_removed", section, index, "模型加入的連結或標記已移除；原始連結由來源附錄提供。")
+            warn("model_markup_removed", section, index, tr("模型加入的連結或標記已移除；原始連結由來源附錄提供。", "Model-supplied links or markup were removed. See the source appendix for original links."))
         if not cleaned:
             raise ModelResponseError("invalid_schema")
         return cleaned
@@ -231,16 +233,16 @@ def parse_essay(payload, sources, brief=None):
         text = prose(value.get("text"), section, index)
         raw_ids, ids = value.get("source_ids"), []
         if not isinstance(raw_ids, list):
-            warn("missing_source_ids", section, index, "本段未提供來源清單，需核對支持材料。")
+            warn("missing_source_ids", section, index, tr("本段未提供來源清單，需核對支持材料。", "This paragraph lists no supporting sources."))
         else:
             if len(raw_ids) > 40:
-                warn("unknown_source_ids", section, index, "來源清單超過上限，多餘引用已排除。")
+                warn("unknown_source_ids", section, index, tr("來源清單超過上限，多餘引用已排除。", "Citations exceeding the limit were removed."))
             for identifier in raw_ids[:40]:
                 if isinstance(identifier, str) and identifier in allowed:
                     if identifier not in ids:
                         ids.append(identifier)
                 else:
-                    warn("unknown_source_ids", section, index, "未提供或不合格式的來源編號已排除。")
+                    warn("unknown_source_ids", section, index, tr("未提供或不合格式的來源編號已排除。", "Unknown or malformed citation IDs were removed."))
         return {"text": text, "source_ids": ids}
 
     def paragraphs(value, section, *, required=False):
@@ -316,55 +318,55 @@ def essay_findings(draft, plan):
     for section, index, paragraph in essay_paragraphs(draft):
         identifiers = paragraph["source_ids"]
         if selected is not None and not set(identifiers).issubset(selected):
-            add(section, index, "本段使用研究計劃未選取的來源，需重新確認相關性。", identifiers, "error")
+            add(section, index, tr("本段使用研究計劃未選取的來源，需重新確認相關性。", "This paragraph uses sources outside the research plan. Check their relevance."), identifiers, "error")
         normalized = _normal(paragraph["text"])
         if normalized in seen:
             first_section, first_index = seen[normalized]
-            add(section, index, f"本段與 {first_section} 第 {first_index} 段重複，應合併或補充新的推理。", identifiers)
+            add(section, index, tr(f"本段與 {first_section} 第 {first_index} 段重複，應合併或補充新的推理。", f"This repeats {first_section}, paragraph {first_index}. Combine the passages or add new reasoning."), identifiers)
         else:
             seen[normalized] = (section, index)
     for section in ("thesis", "conclusion"):
         for index, paragraph in enumerate(draft.get(section, []), 1):
             if not paragraph["source_ids"]:
-                add(section, index, "核心判斷未列支持來源，需核對論據或改寫為明確待驗證假說。", severity="error")
+                add(section, index, tr("核心判斷未列支持來源，需核對論據或改寫為明確待驗證假說。", "The core judgment lacks a supporting source. Cite the evidence or state it as a hypothesis."), severity="error")
     if not draft.get("arguments"):
         severity = "warning" if plan and plan.get("answer_scope") == "insufficient" else "error"
-        add("thesis", 1, "尚無可論證的分論點；目前只能保留有限判斷與具體補證任務。", severity=severity)
+        add("thesis", 1, tr("尚無可論證的分論點；目前只能保留有限判斷與具體補證任務。", "The current evidence supports a limited assessment. Identify the material needed for a fuller argument."), severity=severity)
     counter_evidence = set()
     for number, argument in enumerate(draft.get("arguments", []), 1):
         prefix = f"arguments.{number}."
         if not argument["claim"]["source_ids"]:
-            add(prefix + "claim", 1, "分論點未列支持來源，不能作為已成立判斷。", severity="error")
+            add(prefix + "claim", 1, tr("分論點未列支持來源，不能作為已成立判斷。", "The supporting claim lacks a citation."), severity="error")
         evidence_ids = {identifier for paragraph in argument["evidence"] for identifier in paragraph["source_ids"]}
         if not argument["evidence"] or not evidence_ids:
-            add(prefix + "claim", 1, "分論點缺少帶來源的新聞或數據論據。", severity="error")
+            add(prefix + "claim", 1, tr("分論點缺少帶來源的新聞或數據論據。", "The supporting claim lacks cited news or data."), severity="error")
         for index, paragraph in enumerate(argument["evidence"], 1):
             if not paragraph["source_ids"]:
-                add(prefix + "evidence", index, "本段論據未列支持來源；其他段落的引用不能代替本段取證。", severity="error")
+                add(prefix + "evidence", index, tr("本段論據未列支持來源；其他段落的引用不能代替本段取證。", "This evidence paragraph needs its own citations."), severity="error")
         reasoning = _normal(argument["reasoning"]["text"])
         repeated = [_normal(argument["claim"]["text"])] + [_normal(paragraph["text"]) for paragraph in argument["evidence"]]
         if reasoning in repeated:
-            add(prefix + "reasoning", 1, "推理只重複論點或材料，未解釋證據如何支持判斷。", argument["reasoning"]["source_ids"], "error")
+            add(prefix + "reasoning", 1, tr("推理只重複論點或材料，未解釋證據如何支持判斷。", "The reasoning repeats the claim or evidence without explaining how they connect."), argument["reasoning"]["source_ids"], "error")
         if argument["counterargument"] is None:
-            add(prefix + "claim", 1, "未處理反方證據或替代解釋，需補充並分清事實與假說。", argument["claim"]["source_ids"])
+            add(prefix + "claim", 1, tr("未處理反方證據或替代解釋，需補充並分清事實與假說。", "Address counterevidence or an alternative explanation and distinguish facts from hypotheses."), argument["claim"]["source_ids"])
         else:
             counter_evidence.update(argument["counterargument"]["source_ids"])
         if argument["condition"] is None:
-            add(prefix + "claim", 1, "未提供論點成立或被推翻的可檢驗條件。", argument["claim"]["source_ids"])
+            add(prefix + "claim", 1, tr("未提供論點成立或被推翻的可檢驗條件。", "Specify a testable condition that would support or invalidate the claim."), argument["claim"]["source_ids"])
         elif not _verifiable(argument["condition"]["text"]):
-            add(prefix + "condition", 1, "成立條件未指出具體觀察項及支持／推翻判斷的方向。", argument["condition"]["source_ids"])
+            add(prefix + "condition", 1, tr("成立條件未指出具體觀察項及支持／推翻判斷的方向。", "Specify the observable change that would support or invalidate the claim."), argument["condition"]["source_ids"])
     if plan:
         required_counters = {identifier for argument in plan.get("arguments", []) for identifier in argument.get("counter_source_ids", [])}
         omitted = sorted(required_counters - counter_evidence)
         if omitted:
-            add("thesis", 1, "研究計劃選出的反方來源未進入反方論證，需檢查是否忽略重要反證。", omitted)
+            add("thesis", 1, tr("研究計劃選出的反方來源未進入反方論證，需檢查是否忽略重要反證。", "The counterargument omits evidence selected in the plan. Check the omitted sources."), omitted)
         if plan.get("answer_scope") in {"narrowed", "insufficient"} and not draft.get("limitations"):
-            add("thesis", 1, "回答範圍已縮小，但正文未集中交代仍不能回答的問題。")
+            add("thesis", 1, tr("回答範圍已縮小，但正文未集中交代仍不能回答的問題。", "Explain which parts of the original question remain unanswered."))
     if not draft.get("watchlist"):
-        add("conclusion", 1, "未列下一步可驗證的觀察或具體補證任務。")
+        add("conclusion", 1, tr("未列下一步可驗證的觀察或具體補證任務。", "Identify the next observable test or evidence to collect."))
     for index, paragraph in enumerate(draft.get("watchlist", []), 1):
         if not _verifiable(paragraph["text"]):
-            add("watchlist", index, "後續觀察過於泛泛，需列明指標／披露及什麼變化會支持或推翻判斷。", paragraph["source_ids"])
+            add("watchlist", index, tr("後續觀察過於泛泛，需列明指標／披露及什麼變化會支持或推翻判斷。", "Specify the metric or disclosure to monitor and which change would support or invalidate the judgment."), paragraph["source_ids"])
     return findings
 
 
@@ -383,7 +385,7 @@ def render_essay(draft):
         citations = "".join(f"[{identifier}]" for identifier in paragraph["source_ids"] if _ID.fullmatch(identifier))
         lines.extend([(f"**{label}：** " if label else "") + text + (" " + citations if citations else ""), ""])
 
-    lines.extend(["## 核心判斷", ""])
+    lines.extend([tr("## 核心判斷", "## Main judgment"), ""])
     for paragraph in draft["thesis"]:
         emit(paragraph)
     for argument in draft["arguments"]:
@@ -395,7 +397,7 @@ def render_essay(draft):
         for field, label in (("counterargument", "反方與替代解釋"), ("condition", "驗證條件")):
             if argument[field] is not None:
                 emit(argument[field])
-    for field, heading in (("conclusion", "結論"), ("watchlist", "後續驗證"), ("limitations", "研究範圍與限制")):
+    for field, heading in (("conclusion", tr("結論", "Conclusion")), ("watchlist", tr("後續驗證", "What to watch")), ("limitations", tr("研究範圍與限制", "Scope and limitations"))):
         if draft[field]:
             lines.extend(["## " + heading, ""])
             for paragraph in draft[field]:

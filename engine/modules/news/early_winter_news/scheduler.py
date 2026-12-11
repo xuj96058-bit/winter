@@ -67,7 +67,7 @@ def _options(source_id, options):
     return options
 
 
-def configure_schedule(store, source_id, interval_minutes, enabled=True, options=None):
+def configure_schedule(store, source_id, interval_minutes, enabled=True, options=None, *, owner_managed=False):
     if not isinstance(source_id, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,99}", source_id):
         raise ValueError("Invalid source ID")
     if isinstance(interval_minutes, bool) or not isinstance(interval_minutes, int) or not 1 <= interval_minutes <= 525600:
@@ -78,6 +78,9 @@ def configure_schedule(store, source_id, interval_minutes, enabled=True, options
     previous = store.connection.execute("SELECT options_json,enabled FROM collection_schedules WHERE source_id=?", (source_id,)).fetchone()
     saved = _options(source_id, json.loads(previous["options_json"]) if options is None and previous else options)
     with store.connection:
+        if owner_managed:
+            store.connection.execute("CREATE TABLE IF NOT EXISTS owner_managed_schedules(source_id TEXT PRIMARY KEY)")
+            store.connection.execute("INSERT OR IGNORE INTO owner_managed_schedules VALUES(?)", (source_id,))
         store.connection.execute("""INSERT INTO collection_schedules
             (source_id,interval_minutes,enabled,options_json,next_run_at) VALUES (?,?,?,?,?)
             ON CONFLICT(source_id) DO UPDATE SET interval_minutes=excluded.interval_minutes,
@@ -86,6 +89,11 @@ def configure_schedule(store, source_id, interval_minutes, enabled=True, options
                     THEN excluded.next_run_at ELSE collection_schedules.next_run_at END""",
             (source_id, interval_minutes, int(enabled), json.dumps(saved, ensure_ascii=False), _now().isoformat()))
     return next(item for item in list_schedules(store) if item["source_id"] == source_id)
+
+
+def has_owner_schedule(store, source_id):
+    return bool(store.connection.execute("SELECT 1 FROM sqlite_master WHERE name='owner_managed_schedules'").fetchone()
+                and store.connection.execute("SELECT 1 FROM owner_managed_schedules WHERE source_id=?", (source_id,)).fetchone())
 
 
 def list_schedules(store):

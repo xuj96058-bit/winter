@@ -15,6 +15,21 @@ from runtime import ROOT, configure, initialize_local_stores
 configure()
 from news_api import Handler as NewsHandler, WinterServer
 from winter_agents.coordinator import Coordinator
+from winter_agents.department_sources import WorkbenchSources
+from winter_agents.department_paper import PaperExecution
+from ndxbots.order import OrderError
+
+
+WORKFLOW_PATH = "/api/v1/departments/workflow"
+WORKFLOW_ACTIONS = {"select_candidate", "deactivate"}
+PAPER_PATH = "/api/v1/departments/paper"
+NEWS_REPLAY_PATH = "/api/v1/news-signal-replay"
+AUTO_RUN_PATH = "/api/v1/auto-run"
+DAILY_NEWS_PATH = "/api/v1/research/daily-news"
+MACRO_CONNECTION_PATH = "/api/v1/macro/connection"
+SCENARIO_PATH = "/api/v1/departments/qlib-scenarios"
+ARCHIVE_PATH = "/api/v1/research/archives"
+PAPER_ACTIONS = {"prepare", "preview", "submit", "reconcile"}
 
 
 class DesktopServer(WinterServer):
@@ -35,18 +50,69 @@ class Handler(NewsHandler):
             if path == "/":
                 url = self.server.workbench.open()
                 params = parse_qs(urlsplit(self.path).query)
-                forwarding = {key: params[key][0] for key in ("conversation","edition","view") if key in params}
+                forwarding = {key: params[key][0] for key in ("conversation","edition","view","comparison","lang") if key in params}
                 self.send_response(303)
                 self.send_header("Location", url + "/" + ("?" + urlencode(forwarding) if forwarding else ""))
                 self.end_headers()
             elif path == "/news":
                 self.send_bytes(200, (ROOT / "static/index.html").read_bytes(), "text/html; charset=utf-8")
             elif path in ("/api/health", "/health"):
-                self.output({"service": "winter-commander", "installation": str(ROOT), "status": "ready"})
+                self.output({"service": "winter-commander", "installation": str(ROOT), "status": "ready",
+                             "workspace": "assistant-departments",
+                             "forward_workers": self.server.forward_monitor.snapshot(),
+                             "daily_news_worker": self.server.daily_news.snapshot()["worker_online"]})
+            elif path == DAILY_NEWS_PATH:
+                self.output(self.server.daily_news.snapshot())
+            elif path == AUTO_RUN_PATH:
+                from winter_agents import news_signal_auto
+                self.output(dict(news_signal_auto.status(), local_trading_traces=self.server.a5.local_trading_traces()))
+            elif path == "/api/v1/research/assistant-results":
+                department = parse_qs(urlsplit(self.path).query).get("department", [""])[0]
+                self.output(self.server.a5.department_results(department))
+            elif path == ARCHIVE_PATH:
+                from winter_agents.research_archives import list_archives
+                query = parse_qs(urlsplit(self.path).query)
+                self.output(list_archives(ROOT, conversation_id=query.get("conversation_id", [None])[0],
+                                          cutoff=query.get("as_of",[None])[0]))
+            elif path.startswith(ARCHIVE_PATH + "/"):
+                from winter_agents.research_archives import read_archive
+                query = parse_qs(urlsplit(self.path).query)
+                record = read_archive(ROOT, path.removeprefix(ARCHIVE_PATH + "/"),
+                                      conversation_id=query.get("conversation_id",[None])[0],
+                                      cutoff=query.get("as_of",[None])[0])
+                if record is None:
+                    self.output({"error":"找不到可讀取的研究版本。 / Saved research unavailable."}, 404)
+                else:
+                    self.output(record)
+            elif path == NEWS_REPLAY_PATH or path.startswith(NEWS_REPLAY_PATH + "/"):
+                from winter_agents import news_signal_replay as replay
+                if path == NEWS_REPLAY_PATH:
+                    self.output({"runs": replay.list_runs(), "schedule": replay.schedule_status()})
+                else:
+                    result = replay.get_run(path.removeprefix(NEWS_REPLAY_PATH + "/"))
+                    self.output(result or {"error": "找不到這次歷史重播。"}, 200 if result else 404)
+            elif path == WORKFLOW_PATH:
+                self.output(self.server.a5.workflow.snapshot())
+            elif path == SCENARIO_PATH + "/metadata":
+                from winter_agents.qlib_scenarios import metadata
+                self.output(metadata())
+            elif path == SCENARIO_PATH:
+                self.output(self.server.a5.workflow.list_scenario_comparisons())
+            elif path.startswith(SCENARIO_PATH + "/"):
+                result = self.server.a5.workflow.get_scenario_comparison(path.removeprefix(SCENARIO_PATH + "/"))
+                if result is None:
+                    self.output({"error": "找不到該次比較。 / Comparison not found."}, 404)
+                else:
+                    self.output(result)
+            elif path == PAPER_PATH:
+                strategy = parse_qs(urlsplit(self.path).query).get("strategy_id", [""])[0]
+                self.output(self.server.paper.list_plans(strategy))
             elif path == "/.well-known/agent-card.json":
                 self.output(self.server.a5.agent_card())
             elif path.startswith("/api/v1/bus/trace/"):
                 self.output(self.server.a5.get_trace(path.rsplit("/", 1)[-1]))
+            elif path == "/api/v1/departments/analysis/tasks":
+                self.output(self.server.a5.recent_analysis_tasks())
             elif path == "/api/v1/conversations":
                 self.output(self.server.a5.list_conversations())
             elif path.startswith("/api/v1/conversations/") and path.endswith("/messages"):
@@ -96,7 +162,11 @@ class Handler(NewsHandler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
-        if path not in ("/api/v1/a2a/inbox", "/api/v1/conversations", "/api/v1/jobs"):
+        workflow_action = path.removeprefix(WORKFLOW_PATH + "/") if path.startswith(WORKFLOW_PATH + "/") else None
+        paper_action = path.removeprefix(PAPER_PATH + "/") if path.startswith(PAPER_PATH + "/") else None
+        if workflow_action is None and paper_action is None and path not in (SCENARIO_PATH, NEWS_REPLAY_PATH,
+                AUTO_RUN_PATH, AUTO_RUN_PATH + "/run", DAILY_NEWS_PATH, MACRO_CONNECTION_PATH,
+                NEWS_REPLAY_PATH + "/schedule", "/api/v1/a2a/inbox", "/api/v1/conversations", "/api/v1/jobs"):
             return super().do_POST()
         if not self.local_request():
             return
@@ -107,16 +177,59 @@ class Handler(NewsHandler):
             body = json.loads(self.rfile.read(length) or b"{}")
             if not isinstance(body, dict):
                 raise ValueError("請提交 JSON 物件。")
-            if path.endswith("/inbox"):
+            if path == MACRO_CONNECTION_PATH:
+                from winter_agents import macro_research
+                if set(body) != {"session", "provider", "model"}:
+                    raise ValueError("Invalid macro connection fields")
+                macro_research.set_connection(body["session"], body["provider"], body["model"],
+                                              self.headers.get("X-Winter-Research-Key", ""),
+                                              investat_token=self.headers.get("X-Winter-Investat-Token", ""))
+                self.output({"ok": True})
+            elif path == DAILY_NEWS_PATH:
+                if set(body) != {"enabled"}:
+                    raise ValueError("請提供每日新聞整理開關。")
+                self.output(self.server.daily_news.set_enabled(body["enabled"]))
+            elif path in (AUTO_RUN_PATH, AUTO_RUN_PATH + "/run"):
+                from winter_agents import news_signal_auto
+                if path == AUTO_RUN_PATH and set(body) == {"enabled"}:
+                    self.output(news_signal_auto.set_enabled(body["enabled"]))
+                elif path.endswith("/run") and not body:
+                    self.output(news_signal_auto.request_run(), 202)
+                else:
+                    raise ValueError("自動運行只接受模式開關或立即執行。")
+            elif path == NEWS_REPLAY_PATH:
+                from winter_agents import news_signal_replay as replay
+                if body.keys() - {"start_date", "end_date", "capital", "use_model", "opening_symbol", "opening_shares", "managed"}:
+                    raise ValueError("重播只接受歷史日期、假設帳戶與本機模型選項。")
+                self.output(replay.replay(**body))
+            elif path == NEWS_REPLAY_PATH + "/schedule":
+                from winter_agents import news_signal_replay as replay
+                if set(body) != {"enabled"}:
+                    raise ValueError("請提供排程開關。")
+                self.output(replay.set_schedule(body["enabled"]))
+            elif path == SCENARIO_PATH:
+                if set(body) != {"scenarios"}:
+                    raise ValueError("請提交待比較的情境。 / Expected a list of scenarios.")
+                self.output(self.server.a5.workflow.compare_scenarios(body["scenarios"]))
+            elif workflow_action is not None:
+                if workflow_action not in WORKFLOW_ACTIONS:
+                    return self.output({"error": "未知的部門操作。"}, 404)
+                self.output(getattr(self.server.a5.workflow, workflow_action)(**body))
+            elif paper_action is not None:
+                if paper_action not in PAPER_ACTIONS:
+                    return self.output({"error": "未知的模擬交易操作。"}, 404)
+                self.output(getattr(self.server.paper, paper_action)(**body))
+            elif path.endswith("/inbox"):
                 self.output(self.server.a5.handle_incoming(body))
             elif path.endswith("/conversations"):
                 self.output(self.server.a5.create_conversation(body.get("title")), 201)
             else:
-                if "research_api_key" in body:
+                if "research_api_key" in body or "strategy_api_key" in body:
                     raise ValueError("研究連線不能寫入任務內容。")
-                job = self.server.a5.submit(**body, research_api_key=self.headers.get("X-Winter-Research-Key"))
+                job = self.server.a5.submit(**body, research_api_key=self.headers.get("X-Winter-Research-Key"),
+                                            strategy_api_key=self.headers.get("X-Winter-Strategy-Key"))
                 self.output(job, 202)
-        except (KeyError, ValueError, TypeError) as exc:
+        except (KeyError, ValueError, TypeError, OrderError) as exc:
             self.output({"error":str(exc)}, 400)
         except Exception:
             logging.exception("POST failed: %s", path)
@@ -145,13 +258,26 @@ def main():
     os.environ["WINTER_COMMANDER_URL"] = url
     with httpd:
         initialize_local_stores()
-        httpd.a5 = Coordinator(args.state_dir.resolve())
+        private = ROOT / "engine/memory_training/private"
+        sources = WorkbenchSources(ROOT / "engine/modules/news/data/news.sqlite3", private / "research.sqlite3",
+                                   knowledge_db=private / "knowledge.db")
+        httpd.a5 = Coordinator(args.state_dir.resolve(), news_journal=httpd.journal, workbench_sources=sources)
+        httpd.paper = PaperExecution(httpd.a5.workflow)
         httpd.RequestHandlerClass = Handler
+        from winter_agents.forward_monitor import start_monitor as start_forward_monitor
+        from winter_agents.vibe_daily import start_monitor
+        from winter_agents.daily_news_schedule import start_monitor as start_daily_news
+        daily_monitor = start_monitor(coordinator=httpd.a5)
+        httpd.forward_monitor = start_forward_monitor()
+        httpd.daily_news = start_daily_news(args.state_dir.resolve(), ROOT / "engine/modules/news/data/news.sqlite3")
         try:
             if args.open:
                 webbrowser.open(url)
             httpd.serve_forever()
         finally:
+            httpd.daily_news.set()
+            httpd.forward_monitor.set()
+            daily_monitor.set()
             httpd.a5.close()
 
 

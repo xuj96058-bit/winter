@@ -121,7 +121,7 @@ def _crowding_raw(close, amount, members, benchmark, settings, expected_members=
     }, index=close.index)
 
 
-def compute_regime(panel, settings):
+def compute_regime(panel, settings, *, leverage_settings=None):
     panel = panel.copy()
     panel["date"] = pd.to_datetime(panel["date"]).dt.normalize()
     close = _wide(panel, "close")
@@ -136,7 +136,7 @@ def compute_regime(panel, settings):
     membership_coverage = _contributor_coverage(breadth["n_members"], expected_members)
     membership_known = expected_members.notna()
     membership_inadequate = membership_known & ~(membership_coverage >= getattr(settings, "regime_min_coverage", 0.8))
-    monthly, lev_source = load_margin_debt(settings)
+    monthly, lev_source = load_margin_debt(leverage_settings or settings)
     leverage = leverage_on_trading_days(
         monthly, close.index, settings.regime_leverage_lag_days,
         max_age_days=getattr(settings, "regime_leverage_max_age_days", 90),

@@ -1,11 +1,11 @@
 # Winter 研究工作台
 
-Winter 是在自己電腦上運行的投資研究工作台。你在同一段對話提問，A5 判斷應由 A1 做投資研究、由 A3 做歷史回測，或直接查閱已有結果。介面提供市場研究、AI 對話、策略與回測、行情與執行、知識庫五個入口。
+Winter 是在自己電腦上運行的投資研究工作台。你可以從首頁的助手提出問題，也可以直接進入新聞收集部、市場研究部、策略開發部、風控部或模擬執行部。策略開發部可設定歷史回測，研究成果和知識庫可用來查閱已保存的資料。
 
 ## Windows 快速啟動
 
 1. 安裝 **64 位元 Python 3.12 或以上版本**。本專案的 Windows 驗收使用 Python 3.14。安裝後在新的終端輸入 `py -3 --version` 可查看版本。[Python 官方 Windows 下載頁](https://www.python.org/downloads/windows/)
-2. 使用有權限的 GitHub 帳戶開啟本倉庫，選 **Code → Download ZIP**，將 ZIP **完整解壓**到自己的資料夾。也可以使用下方的 Git 指令下載。[下載 main 分支 ZIP](https://github.com/xuj96058-bit/prisquant-winter/archive/refs/heads/main.zip)
+2. 使用有權限的 GitHub 帳戶開啟本倉庫，選 **Code → Download ZIP**，將 ZIP **完整解壓**到自己的資料夾。也可以使用下方的 Git 指令下載。[下載 main 分支 ZIP](https://github.com/xuj96058-bit/winter/archive/refs/heads/main.zip)
 3. 雙擊解壓後根目錄的 **`winter.cmd`**。第一次需要網路，啟動器會建立專案的 Python 環境，安裝工作台和 Yahoo Finance MCP 的依賴，然後打開瀏覽器。以後在**同一個資料夾**雙擊同一個檔案即可。
 
 工作台入口是 [http://127.0.0.1:8766/](http://127.0.0.1:8766/)。使用期間保留啟動視窗。要停止服務，在該視窗按 **Ctrl+C**。每位組員各自在自己的電腦啟動，本機網址會連到該組員自己的服務。
@@ -13,8 +13,8 @@ Winter 是在自己電腦上運行的投資研究工作台。你在同一段對�
 如果使用 Git，在 PowerShell 執行以下三行即可下載並啟動。
 
 ```powershell
-git clone https://github.com/xuj96058-bit/prisquant-winter.git
-cd prisquant-winter
+git clone https://github.com/xuj96058-bit/winter.git
+cd winter
 .\winter.cmd
 ```
 
@@ -22,7 +22,7 @@ cd prisquant-winter
 
 | 想使用的功能 | 操作 |
 |---|---|
-| 確認桌面與 A5 可用 | 進入 **AI 對話 → A5 協作對話**，輸入「你可以聯絡新聞 Agent 嗎？」。這個能力查詢可直接在本機完成。 |
+| 確認桌面與助手可用 | 在首頁的 **助手** 輸入「你可以聯絡新聞 Agent 嗎？」。這個能力查詢可直接在本機完成。 |
 | 語意派工、A1 完整投資研判 | 在 **設定 → AI 與研究** 選 OpenAI，輸入並套用**自己的** API Key，再回到同一分頁。可問「每個月用一筆錢買指數基金，現在開始合適嗎？」。A5 的模型派工與 A1 研究共用該輪費用上限。 |
 | 第一次做 A3 回測 | 在專案根目錄執行下方行情下載指令，成功後在 A5 輸入「回測 XLE 相對 SPY 的十日動能」。這條已接通的規則使用行業 ETF 和 SPY 的日線，結果包含含成本回報及比較基準。 |
 | 建立自己的第一份週報 | 在專案根目錄執行下方週報指令，完成後到 **市場研究** 查看。 |

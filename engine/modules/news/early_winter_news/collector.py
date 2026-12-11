@@ -28,15 +28,17 @@ def load_events() -> list[dict]:
     return events
 
 
-def is_duplicate(text: str, existing: Optional[list[dict]] = None) -> bool:
+def is_duplicate(text: str, existing: Optional[list[dict]] = None, *, output_language=None) -> bool:
     h = content_hash(text)
-    events = existing or load_events()
-    return any(e.get("hash") == h for e in events)
+    events = load_events() if existing is None else existing
+    return any(e.get("hash") == h and (output_language is None or
+               e.get("output_language", "zh-Hant") == output_language) for e in events)
 
 
-def save_event(news_text: str, analysis: dict, source: str = "manual"):
+def save_event(news_text: str, analysis: dict, source: str = "manual", *,
+               output_language="zh-Hant", published_at=None, source_url=None):
     """儲存一則分析過的新聞（已去重）。"""
-    if is_duplicate(news_text):
+    if is_duplicate(news_text, output_language=output_language):
         return False
     record = {
         "hash": content_hash(news_text),
@@ -44,6 +46,9 @@ def save_event(news_text: str, analysis: dict, source: str = "manual"):
         "source": source,
         "news": news_text[:500],  # 截斷以省空間
         "analysis": analysis,
+        "output_language": output_language,
+        "published_at": published_at,
+        "source_url": source_url,
     }
     EVENTS_FILE.parent.mkdir(parents=True, exist_ok=True)
     with open(EVENTS_FILE, "a", encoding="utf-8") as f:

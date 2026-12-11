@@ -4,6 +4,8 @@ import math
 from datetime import datetime
 from pathlib import Path
 
+from .output_language import wording
+
 SOURCES = (Path(__file__).resolve().parents[1] / "engine/memory_training/private"
            / "chat_tracking_service/fundamentals/sources")
 UNITS = {"forward_pe": "multiple", "eps_revision_30d_fy1_pct": "percent"}
@@ -20,8 +22,9 @@ def _timestamp(value):
     return None
 
 
-def cached_fundamentals(symbol, cutoff, *, source_dir=SOURCES):
+def cached_fundamentals(symbol, cutoff, *, source_dir=SOURCES, output_language="zh-Hant"):
     """Return the latest company-only snapshot whose recorded observations were available."""
+    t = wording(output_language)
     best = None
     latest = None
     for path in source_dir.glob("FND-*.json"):
@@ -54,14 +57,15 @@ def cached_fundamentals(symbol, cutoff, *, source_dir=SOURCES):
                 values[metric] = value
         facts = []
         if "forward_pe" in values:
-            facts.append(f"預測市盈率為 {values['forward_pe']:.2f} 倍（供應商估算）")
+            facts.append(t(f"預測市盈率為 {values['forward_pe']:.2f} 倍（供應商估算）", f"estimated forward P/E was {values['forward_pe']:.2f}×"))
         if "eps_revision_30d_fy1_pct" in values:
-            facts.append(f"下個財年的每股盈利預測較供應商同一快照所列的 30 天前數值變動 "
-                         f"{values['eps_revision_30d_fy1_pct']:+.2f}%")
+            facts.append(t(f"下個財年的每股盈利預測較供應商同一快照所列的 30 天前數值變動 {values['eps_revision_30d_fy1_pct']:+.2f}%",
+                           f"next fiscal year’s EPS estimate changed {values['eps_revision_30d_fy1_pct']:+.2f}% from the 30-day comparison in the same snapshot"))
         if facts:
             day = acquired.astimezone(cutoff.tzinfo).date().isoformat()
             latest = available
             best = {"id": path.stem, "title": row["title"], "url": row["url"], "date": day,
                     "available_at": available.isoformat(),
-                    "text": f"{day} 取得的 Yahoo Finance 個股估值快照顯示，{symbol} 的" + "，".join(facts) + "。"}
+                    "text": t(f"{day} 取得的 Yahoo Finance 個股估值快照顯示，{symbol} 的" + "，".join(facts) + "。",
+                              f"Yahoo Finance snapshot for {symbol} on {day}: " + "; ".join(facts) + ".")}
     return best

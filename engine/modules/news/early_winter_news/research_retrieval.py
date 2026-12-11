@@ -86,16 +86,26 @@ class RetrievalError(ValueError):
 
 def _public_addresses(host, port=443):
     addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    if not addresses or any(not ipaddress.ip_address(address[4][0]).is_global for address in addresses):
+    ips = [ipaddress.ip_address(address[4][0]) for address in addresses]
+    if not ips or any(not ip.is_global or ip.is_multicast for ip in ips):
         raise RetrievalError("unsafe_address")
     return addresses
 
 
+def _allowed_host(host, public_domains):
+    if not public_domains:
+        return host in PUBLIC_HOSTS
+    return bool(host and re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}", host)
+                and not host.endswith((".localhost", ".local", ".internal", ".onion", ".home.arpa")))
+
+
 class _PublicHTTPSConnection(HTTPSConnection):
+    public_domains = False
+
     def _new_conn(self):
         # Validate and connect the SAME resolved addresses. A second hostname
         # lookup by the normal transport could otherwise permit DNS rebinding.
-        if self._dns_host not in PUBLIC_HOSTS or self.port != 443:
+        if not _allowed_host(self._dns_host, self.public_domains) or self.port != 443:
             raise RetrievalError("unsafe_address")
         try:
             addresses = _public_addresses(self._dns_host, self.port)
@@ -126,19 +136,32 @@ class _PublicHTTPSPool(HTTPSConnectionPool):
     ConnectionCls = _PublicHTTPSConnection
 
 
+class _AnyPublicHTTPSConnection(_PublicHTTPSConnection):
+    public_domains = True
+
+
+class _AnyPublicHTTPSPool(_PublicHTTPSPool):
+    ConnectionCls = _AnyPublicHTTPSConnection
+
+
 class _PublicHTTPSAdapter(HTTPAdapter):
+    def __init__(self, *args, public_domains=False, **kwargs):
+        self.public_domains = public_domains
+        super().__init__(*args, **kwargs)
+
     def init_poolmanager(self, *args, **kwargs):
         super().init_poolmanager(*args, **kwargs)
-        self.poolmanager.pool_classes_by_scheme = dict(self.poolmanager.pool_classes_by_scheme, https=_PublicHTTPSPool)
+        pool = _AnyPublicHTTPSPool if self.public_domains else _PublicHTTPSPool
+        self.poolmanager.pool_classes_by_scheme = dict(self.poolmanager.pool_classes_by_scheme, https=pool)
 
 
-def _safe_url(value, *, resolve=True):
+def _safe_url(value, *, resolve=True, public_domains=False):
     if not isinstance(value, str) or not value or len(value) > 2048 or re.search(r"[\s<>\\]", value):
         raise RetrievalError("unsafe_url")
     try:
         parts = urlsplit(value)
         host = parts.hostname
-        if (parts.scheme != "https" or host not in PUBLIC_HOSTS or parts.username is not None
+        if (parts.scheme != "https" or not _allowed_host(host, public_domains) or parts.username is not None
                 or parts.password is not None or parts.port not in {None, 443}):
             raise RetrievalError("unsafe_url")
         for key, _ in parse_qsl(parts.query, keep_blank_values=True):
@@ -210,18 +233,18 @@ class _ArticleDocument(HTMLParser):
         return re.sub(r"\n{3,}", "\n\n", value).strip()
 
 
-def _capture(url, get=None):
+def _capture(url, get=None, *, public_domains=False):
     response, client = None, None
     deadline = time.monotonic() + FETCH_SECONDS
     if get is None:
         client = requests.Session()
         client.trust_env = False  # No .netrc, ambient proxy, cookies or auth.
-        client.mount("https://", _PublicHTTPSAdapter(max_retries=0))
+        client.mount("https://", _PublicHTTPSAdapter(max_retries=0, public_domains=public_domains))
         get = client.get
     try:
         current = url
         for hop in range(4):
-            current = _safe_url(current)
+            current = _safe_url(current, public_domains=public_domains)
             if time.monotonic() >= deadline:
                 raise RetrievalError("timeout")
             response = get(current, headers={"User-Agent": "news-research-reader/2.0",
@@ -232,7 +255,7 @@ def _capture(url, get=None):
             if getattr(response, "history", ()):
                 raise RetrievalError("unsafe_redirect")
             actual = getattr(response, "url", None)
-            if actual and _safe_url(actual) != current:
+            if actual and _safe_url(actual, public_domains=public_domains) != current:
                 raise RetrievalError("unsafe_redirect")
             if status in {301, 302, 303, 307, 308}:
                 target = response.headers.get("Location")
@@ -240,7 +263,7 @@ def _capture(url, get=None):
                 response = None
                 if hop == 3 or not target:
                     raise RetrievalError("redirect_limit")
-                current = _safe_url(urljoin(current, target))
+                current = _safe_url(urljoin(current, target), public_domains=public_domains)
                 continue
             if status != 200:
                 raise RetrievalError("http_error")

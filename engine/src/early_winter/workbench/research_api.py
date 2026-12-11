@@ -6,10 +6,11 @@ request outcomes retain their entire reservation and are never retried here.
 from __future__ import annotations
 
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import json
 import math
 import os
+import re
 from pathlib import Path
 import stat
 import threading
@@ -20,10 +21,35 @@ from . import chat, task_model
 from .task_store import clean
 
 
-PRICE_SOURCE = "https://developers.openai.com/api/docs/models/gpt-6.1-sol"
-PRICE_DATE = "2026-11-16"
-# Includes the higher cache-write rate; cache hits are deliberately not discounted.
-RATES = {"gpt-6.1-sol": (2.50, 10.00)}
+PRICE_SOURCE = "https://developers.openai.com/api/docs/pricing"
+PRICE_DATE = "2026-12-04"
+# Standard-tier input ceilings include cache writes; cache hits are not discounted.
+# 6.2 Sol input is $2/M, or $2.50/M and $5/M for short and 12-hour cache writes.
+# These requests do not specify retention, so use the higher rate for all input.
+RATES = {"gpt-6.1-sol": (2.50, 10.00), "gpt-6.2-sol": (5.00, 10.00)}
+
+
+def provider_response_identity(data, requested_model, secret):
+    """Return safe response metadata and any conflict with the priced request."""
+    response = data if isinstance(data, dict) else {}
+    model, tier = response.get("model"), response.get("service_tier")
+    metadata = {"response_service_tier": None}
+    if isinstance(tier, str) and re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", tier) and secret not in tier:
+        metadata["response_service_tier"] = tier
+    if isinstance(model, str) and re.fullmatch(r"gpt-[A-Za-z0-9._-]{1,96}", model) and secret not in model:
+        metadata["response_model"] = model
+    if model is not None and model != requested_model:
+        dated = re.fullmatch(re.escape(requested_model) + r"-([0-9]{4}-[0-9]{2}-[0-9]{2})",
+                             model) if isinstance(model, str) else None
+        if dated is None:
+            return metadata, "response_model_mismatch"
+        try:
+            date.fromisoformat(dated[1])
+        except ValueError:
+            return metadata, "response_model_mismatch"
+    if tier is not None and tier != "default":
+        return metadata, "response_service_tier_mismatch"
+    return metadata, None
 
 
 def _safe_storage_path(value):
@@ -95,7 +121,8 @@ class Budget:
     def _read(self):
         return json.loads(_safe_storage_path(self.path).read_text(encoding="utf-8"))
 
-    def estimate(self, payload):
+    @staticmethod
+    def estimate(payload):
         """Return the same conservative ceiling as reserve, without ledger writes.
 
         Planning must not consume a request or create a pending reservation. Keep
@@ -157,10 +184,14 @@ class Budget:
                     or any(e.get("overrun") for e in state["entries"])):
                 raise BudgetExceeded("Experiment request/time/USD limit reached before sending a request.")
             identifier = uuid.uuid4().hex
+            input_rate, output_rate = RATES[model]
             state["entries"].append({"id": identifier, "label": label, "model": model,
                 "status": "reserved", "reserved_usd": reservation, "charged_upper_usd": reservation,
+                "input_upper_usd_per_million": input_rate, "output_usd_per_million": output_rate,
                 "input_ceiling": input_ceiling, "output_ceiling": output_ceiling,
                 "created_at": datetime.now(timezone.utc).isoformat()})
+            if model == "gpt-6.2-sol":
+                state.update(price_source=PRICE_SOURCE, price_date=PRICE_DATE)
             write_json(self.path, state)
         return identifier
 
@@ -175,9 +206,11 @@ class Budget:
             known = type(inp) is int and inp >= 0 and type(out) is int and out >= 0
             entry["status"] = "failed_known" if failed and known else "completed" if known else "unknown"
             if known:
-                rates = RATES[entry["model"]]
+                legacy_input, legacy_output = RATES[entry["model"]]
+                input_rate = entry.get("input_upper_usd_per_million", legacy_input)
+                output_rate = entry.get("output_usd_per_million", legacy_output)
                 entry["usage"] = {"input_tokens": inp, "output_tokens": out}
-                entry["charged_upper_usd"] = (inp * rates[0] + out * rates[1]) / 1_000_000
+                entry["charged_upper_usd"] = (inp * input_rate + out * output_rate) / 1_000_000
                 entry["overrun"] = inp > entry["input_ceiling"] or out > entry["output_ceiling"]
             write_json(self.path, state)
             return entry["charged_upper_usd"]
@@ -190,7 +223,7 @@ class Budget:
             "unknown_requests": sum(e["status"] in {"reserved", "unknown"} for e in state["entries"]),
             "input_tokens": sum(e.get("usage", {}).get("input_tokens", 0) for e in state["entries"]),
             "output_tokens": sum(e.get("usage", {}).get("output_tokens", 0) for e in state["entries"]),
-            "price_source": PRICE_SOURCE, "price_date": PRICE_DATE}
+            "price_source": state["price_source"], "price_date": state["price_date"]}
 
 
 class ResearchAPI:

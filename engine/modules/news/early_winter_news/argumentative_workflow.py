@@ -10,6 +10,8 @@ import json
 import re
 import time
 
+from .report_language import report_generation, report_label, report_prompt, tr
+
 from openai import OpenAI
 
 from .analysis_errors import ModelResponseError, ProviderAPIError, ProviderConfigurationError
@@ -44,14 +46,14 @@ def _checked_essay(payload, sources, brief, previous_research=None):
         except ModelResponseError:
             draft["research_change"] = unavailable_research_change()
             warnings.append({"code": "invalid_research_change", "section": "research_change.reason",
-                "paragraph": 1, "message": "前次研究比較未通過欄位或引用檢查，已標示資料不足。"})
+                "paragraph": 1, "message": tr("前次研究比較未通過欄位或引用檢查，已標示資料不足。", "The comparison with earlier research failed validation. Evidence remains insufficient.")})
     urls = _allowed_urls(sources)
     def heading_numbers(text, ids, section):
         evidence = "\n".join(str(source.get(k) or "") for source in sources if source["id"] in ids
             for k in ("content", "title", "published_at", "publication_date", "observation_date"))
         if not _number_values(text).issubset(_number_values(evidence)):
             warnings.append({"code":"untraceable_numbers", "section":section, "paragraph":1,
-                "message":"標題中的數字未能追溯至支持來源。"})
+                "message":tr("標題中的數字未能追溯至支持來源。", "A number in the heading could not be traced to its source.")})
     heading_numbers(draft["title"], {s["id"] for s in sources}, "thesis")
     for n, argument in enumerate(draft["arguments"], 1):
         ids = set(argument["claim"]["source_ids"])
@@ -61,11 +63,11 @@ def _checked_essay(payload, sources, brief, previous_research=None):
         paragraph["text"], unknown = _safe_model_text(paragraph["text"], urls)
         if unknown:
             warnings.append({"code": "unknown_links_removed", "section": section,
-                "paragraph": index, "message": "已移除來源以外的連結。"})
+                "paragraph": index, "message": tr("已移除來源以外的連結。", "Links outside the supplied sources were removed.")})
         if any(source.get("source_type") == "search" and source["id"] in paragraph["source_ids"]
                for source in sources):
             warnings.append({"code": "search_summary_not_original", "section": section,
-                "paragraph": index, "message": "本段引用模型搜尋摘要，尚未以原文獨立核對，不能視為已核實證據。"})
+                "paragraph": index, "message": tr("本段引用模型搜尋摘要，尚未以原文獨立核對，不能視為已核實證據。", "This paragraph cites a model-generated search summary. The original source still needs to be checked.")})
         evidence = "\n".join(str(source.get(key) or "") for source in sources
             if source["id"] in paragraph["source_ids"]
             for key in ("content", "title", "published_at", "publication_date", "observation_date"))
@@ -73,7 +75,7 @@ def _checked_essay(payload, sources, brief, previous_research=None):
         computed, missing = _computed_numbers(brief, paragraph["source_ids"], text, evidence)
         if not _number_values(text).issubset(_number_values(evidence) | computed) or missing:
             warnings.append({"code": "untraceable_numbers", "section": section,
-                "paragraph": index, "message": "數字或算式未能追溯至本段全部來源及操作數。"})
+                "paragraph": index, "message": tr("數字或算式未能追溯至本段全部來源及操作數。", "The cited sources do not establish all numbers or calculation inputs.")})
     return draft, warnings
 
 
@@ -111,9 +113,9 @@ def _review(raw, sources, brief, plan, previous_research=None):
         raise ModelResponseError("invalid_schema")
     for key in QUALITY_DIMENSIONS:
         if quality[key] < 3:
-            clean.append(_finding(f"品質項目 {key} 尚未達標，需補證或修改。"))
+            clean.append(_finding(tr(f"品質項目 {key} 尚未達標，需補證或修改。", f"The {key} quality check needs additional evidence or revision.")))
     if quality["verdict"] != "pass":
-        clean.append(_finding("審稿要求修改或補充證據，尚未達成可交付的論證。"))
+        clean.append(_finding(tr("審稿要求修改或補充證據，尚未達成可交付的論證。", "The review calls for revisions or further evidence.")))
     clean.extend(essay_findings(draft, plan))
     summary = payload["summary"]
     if not isinstance(summary, str) or not 1 <= len(summary) <= 2000:
@@ -126,56 +128,57 @@ def _body(draft, sources, as_of, *, plan, warnings=(), findings=(), summary="", 
           previous_research=None):
     from .argumentation import render_essay, essay_paragraphs
     from .research_context import change_paragraphs
-    title = draft["title"] if draft else "待核對議論文草稿"
-    lines = [f"# {_markdown_text(title)}", "", f"資料截至：{as_of}（香港日期）", ""]
+    title = draft["title"] if draft else tr("待核對議論文草稿", "Research draft awaiting review")
+    lines = [f"# {_markdown_text(title)}", "", tr(f"資料截至：{as_of}（香港日期）", f"Data as of {as_of} (Hong Kong date)"), ""]
     if stage == "review_failed":
-        lines.extend(["> 審稿未完成；已保留初稿。", ""])
+        lines.extend([tr("> 審稿未完成；已保留初稿。", "> Review incomplete. The initial draft was retained."), ""])
     elif warnings or any(item["severity"] in {"warning", "error"} for item in findings):
-        lines.extend(["> 草稿尚有待核對問題。", ""])
+        lines.extend([tr("> 草稿尚有待核對問題。", "> Some issues in this draft require verification."), ""])
     if plan["answer_scope"] != "full":
-        lines.extend(["> 本文依現有證據縮小論證範圍；原研究問題尚未完整回答。", ""])
+        lines.extend([tr("> 本文依現有證據縮小論證範圍；原研究問題尚未完整回答。", "> The current evidence answers only part of the original research question."), ""])
     if previous_research:
-        lines.extend(["## 與前次研究比較", "",
-            f"前次研究：{_markdown_text(previous_research['title'])}；其結論作為歷史假說重新檢驗。", ""])
+        lines.extend([tr("## 與前次研究比較", "## Comparison with prior research"), "",
+            tr(f"前次研究：{_markdown_text(previous_research['title'])}；其結論作為歷史假說重新檢驗。", f"Previous report: {_markdown_text(previous_research['title'])}. Its earlier conclusion is reassessed as a historical hypothesis."), ""])
         if draft and draft.get("research_change"):
-            labels = {"maintain": "維持", "strengthen": "加強", "weaken": "削弱",
-                      "reverse": "推翻", "insufficient": "資料不足，尚不能比較"}
-            lines.extend([f"判斷變化：{labels[draft['research_change']['status']]}", ""])
+            labels = {"maintain": tr("維持", "Maintained"), "strengthen": tr("加強", "Strengthened"), "weaken": tr("削弱", "Weakened"),
+                      "reverse": tr("推翻", "Reversed"), "insufficient": tr("資料不足，尚不能比較", "Insufficient evidence for comparison")}
+            lines.extend([tr(f"判斷變化：{labels[draft['research_change']['status']]}", f"Change in assessment: {labels[draft['research_change']['status']]}"), ""])
             for _section, _index, paragraph in change_paragraphs(draft):
                 citations = " ".join(f"[{identifier}]" for identifier in paragraph["source_ids"])
                 lines.extend([_markdown_text(paragraph["text"]) + (" " + citations if citations else ""), ""])
         else:
-            lines.extend(["前後比較尚未通過檢查，不能據此認定前次判斷已被確認或推翻。", ""])
+            lines.extend([tr("前後比較尚未通過檢查，不能據此認定前次判斷已被確認或推翻。", "The comparison did not pass validation. The earlier conclusion remains unconfirmed."), ""])
     if draft:
         lines.extend(render_essay(draft))
     else:
-        lines.extend(["## 未完成格式檢查的初稿", ""])
+        lines.extend([tr("## 未完成格式檢查的初稿", "## Draft pending format validation"), ""])
         lines.extend("    " + line for line in raw.splitlines())
     # Keep audit details after the useful prose, not ahead of the conclusion.
     if warnings or findings or plan["missing_evidence"]:
-        lines.extend(["## 核對與補證", ""])
+        lines.extend([tr("## 核對與補證", "## Verification and evidence gaps"), ""])
         messages = list(dict.fromkeys([item["message"] for item in [*warnings, *findings]
             if item.get("severity") != "info"] + list(plan["missing_evidence"])))
         lines.extend("- " + _markdown_text(message) for message in messages)
         lines.append("")
     if summary:
-        lines.extend(["## 審稿紀錄", "", summary, ""])
+        lines.extend([tr("## 審稿紀錄", "## Review notes"), "", summary, ""])
     used = {identifier for _s, _i, paragraph in [*essay_paragraphs(draft), *change_paragraphs(draft)]
             for identifier in paragraph["source_ids"]} if draft else set(plan["source_ids"])
-    lines.extend(["## 引用來源", ""])
+    lines.extend([tr("## 引用來源", "## Sources"), ""])
     for source in sources:
         if source["id"] not in used:
             continue
         label = _markdown_text(source["title"])
         if source.get("url"):
             label = f"[{label}]({source['url']})"
-        lines.extend([f"- [{source['id']}] {label} — {_markdown_text(source.get('publisher') or '')}；"
+        lines.extend([tr(f"- [{source['id']}] {label} — {_markdown_text(source.get('publisher') or '')}；"
             f"發布：{_markdown_text(source.get('publication_date') or '未知')}；"
-            f"材料：{_markdown_text(source.get('content_scope') or '片段')}。"])
+            f"材料：{_markdown_text(source.get('content_scope') or '片段')}。", f"- [{source['id']}] {label} — {_markdown_text(source.get('publisher') or '')}. Published: {_markdown_text(source.get('publication_date') or 'Unknown')}. Coverage: {_markdown_text(report_label(source.get('content_scope') or 'Excerpt'))}.")])
     return "\n".join(lines)
 
 
-def generate_argumentative_report(topic, sources, *, api_key, provider="deepseek", model=None,
+@report_generation
+def generate_argumentative_report(topic, sources, *, api_key, provider="deepseek", model=None, output_language="zh-Hant",
         as_of, instructions="", on_progress=None, register_cancel=None, on_draft=None,
         client=None, research_brief=None, retrieve_sources=True, search_enabled=False,
         search_api_key="", include_x=False, max_search_rounds=1, max_search_turns=2,
@@ -253,6 +256,7 @@ def generate_argumentative_report(topic, sources, *, api_key, provider="deepseek
     preparation_diagnostics = {"table_row_count": len(table_rows)}
 
     def request(system, packet, stage):
+        system = report_prompt(system)
         nonlocal calls
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -305,13 +309,13 @@ def generate_argumentative_report(topic, sources, *, api_key, provider="deepseek
             calls += 1
             try:
                 extracted = extract_research_observations(topic, checked, api_key=key, provider=provider,
-                    model=model, as_of=date, client=client, register_cancel=register_cancel,
+                    model=model, as_of=date, client=client, register_cancel=register_cancel, output_language=output_language,
                     on_progress=lambda _s,n: _progress(on_progress,"organizing",n))
                 preparation_diagnostics.update(extracted.get("preparation", {}), warnings=extracted["warnings"])
                 brief = build_research_brief(topic, checked,
                     observations=[*brief["observations"], *extracted["observations"]], as_of=date)
             except ModelResponseError:
-                retrieval.append({"status": "error", "name": "數據整理", "error": "數據回覆未通過格式檢查；保留來源供論點規劃。"})
+                retrieval.append({"status": "error", "name": tr("數據整理", "Data preparation"), "error": tr("數據回覆未通過格式檢查；保留來源供論點規劃。", "The extracted data failed format validation. The sources were retained for research planning.")})
         packet = {"topic": topic, "as_of": date, "additional_instructions": instructions,
             "sources": checked, "research_brief": brief}
         if previous:
@@ -324,19 +328,19 @@ def generate_argumentative_report(topic, sources, *, api_key, provider="deepseek
             lookup = searcher or search_event_evidence
             searched_queries = set()
             search_log["warnings"] = [
-                "搜尋回合及輸出上限不是金額硬上限；實際工具及推理用量依服務商回覆記錄。",
-                "搜尋摘要不是原文或獨立核實；未核對發布日期的資料不能證明符合歷史截止日期。"]
+                tr("搜尋回合及輸出上限不是金額硬上限；實際工具及推理用量依服務商回覆記錄。", "Search rounds and output limits do not set a monetary cap. Recorded usage depends on the provider."),
+                tr("搜尋摘要不是原文或獨立核實；未核對發布日期的資料不能證明符合歷史截止日期。", "Search summaries require verification against the original sources and publication dates.")]
             for round_number in range(1, max_search_rounds + 1):
                 if not plan["missing_evidence"]:
                     break
                 if len(checked) >= MAX_SOURCES or sum(len(s["content"]) for s in checked) >= MAX_TOTAL_SOURCE_CHARS:
-                    search_log["warnings"].append("來源快照已達上限，未再發出補證請求。")
+                    search_log["warnings"].append(tr("來源快照已達上限，未再發出補證請求。", "The snapshot limit was reached before another search could be sent."))
                     break
                 query = search_query(topic, plan["missing_evidence"], as_of=date)
                 if query in searched_queries:
                     break
                 if deadline - time.monotonic() < 65:
-                    search_log["warnings"].append("剩餘時間不足以完成補證，保留現有證據。")
+                    search_log["warnings"].append(tr("剩餘時間不足以完成補證，保留現有證據。", "There was insufficient time for another search. Existing evidence was retained."))
                     break
                 searched_queries.add(query)
                 _progress(on_progress, "retrieving")
@@ -358,7 +362,7 @@ def generate_argumentative_report(topic, sources, *, api_key, provider="deepseek
                             try:
                                 message = safe_saved_text(message[:300], max_length=300)
                             except ValueError:
-                                message = "搜尋回覆另有無法安全保存的診斷，請核對引用。"
+                                message = tr("搜尋回覆另有無法安全保存的診斷，請核對引用。", "Other search diagnostics could not be saved safely. Check the citations.")
                             message = message.replace(search_api_key, "[已移除]").replace(key, "[已移除]")
                             if message and message not in outcome["warnings"]:
                                 outcome["warnings"].append(message)
@@ -372,7 +376,7 @@ def generate_argumentative_report(topic, sources, *, api_key, provider="deepseek
                     expanded, added_ids = merge_search_sources(checked, candidates)
                     outcome.update(status="added" if added_ids else "no_new_sources", source_ids=added_ids,
                                    sources=[source for source in expanded if source["id"] in added_ids],
-                                   message="補證摘要已加入，仍須核對原文。" if added_ids else "沒有可加入的新來源。")
+                                   message=tr("補證摘要已加入，仍須核對原文。", "Search summaries added. Verify the original sources.") if added_ids else tr("沒有可加入的新來源。", "No new sources were available."))
                     if not added_ids:
                         break
                     checked = expanded
@@ -381,12 +385,12 @@ def generate_argumentative_report(topic, sources, *, api_key, provider="deepseek
                     try:
                         plan = parse_plan(request(plan_system, packet, "planning"), checked, topic)
                     except ModelResponseError:
-                        outcome.update(status="replan_failed", message="補證後的計劃未通過檢查，沿用前次有效計劃。")
+                        outcome.update(status="replan_failed", message=tr("補證後的計劃未通過檢查，沿用前次有效計劃。", "Replanning with the new evidence failed validation. The last valid plan was retained."))
                         break
                 except Exception as error:
                     outcome["status"] = "error"
                     outcome["usage"] = _usage({"usage": getattr(error, "usage", None)}) or outcome["usage"]
-                    outcome["message"] = "補證未完成，已保留現有來源及資料缺口。"
+                    outcome["message"] = tr("補證未完成，已保留現有來源及資料缺口。", "Additional research did not complete. Existing sources and unresolved gaps were retained.")
                     break
         checked = [source for source in checked if source["id"] in plan["source_ids"]]
         if not checked:
@@ -395,13 +399,13 @@ def generate_argumentative_report(topic, sources, *, api_key, provider="deepseek
                 # all inputs. Save a deterministic gap notice, without another
                 # paid call or unsupported factual essay.
                 from .research_context import unavailable_research_change
-                notice = {"text": "現有材料不足以回答研究問題，尚不能形成有來源支持的判斷。", "source_ids": []}
-                draft = {"title": topic[:180], "thesis": [notice], "arguments": [],
-                    "conclusion": [{"text": "補齊下列證據後再判斷；目前不確認或推翻任何市場假說。", "source_ids": []}],
+                notice = {"text": tr("現有材料不足以回答研究問題，尚不能形成有來源支持的判斷。", "The available evidence is insufficient to answer the research question."), "source_ids": []}
+                draft = {"title": tr(topic, plan["research_question"])[:180], "thesis": [notice], "arguments": [],
+                    "conclusion": [{"text": tr("補齊下列證據後再判斷；目前不確認或推翻任何市場假說。", "Collect the missing evidence before assessing the market hypothesis."), "source_ids": []}],
                     "watchlist": [], "limitations": []}
                 if previous:
                     draft["research_change"] = unavailable_research_change()
-                metadata = {"provider": provider, "model": model, "writing_style": "argumentative",
+                metadata = {"provider": provider, "model": model, "writing_style": "argumentative", "output_language": output_language,
                     "report_mode": "argumentative", "workflow_stage": "insufficient_evidence",
                     "review_status": "needs_review", "quality_status": "needs_review", "manually_verified": False,
                     "argument_plan": plan, "structured_draft": draft, "research_brief": brief,
@@ -428,13 +432,13 @@ def generate_argumentative_report(topic, sources, *, api_key, provider="deepseek
         if search_ids and any(set(argument["source_ids"]) <= search_ids for argument in plan["arguments"]):
             if plan["answer_scope"] == "full":
                 plan["answer_scope"] = "narrowed"
-            gap = "部分論點僅有模型搜尋摘要支持，仍需取得並核對對應原始發布。"
+            gap = tr("部分論點僅有模型搜尋摘要支持，仍需取得並核對對應原始發布。", "Some claims rely only on search summaries. Obtain and verify the original publications.")
             plan["missing_evidence"] = list(dict.fromkeys([*plan["missing_evidence"], gap]))
         if brief["profile"]["key"] != "generic" and not brief["ready"]:
             if plan["answer_scope"] == "full":
                 plan["answer_scope"] = "narrowed"
             plan["missing_evidence"] = list(dict.fromkeys(plan["missing_evidence"] + [
-                row["label"] + "：" + row["reason"] for row in brief["requirements"]
+                row["label"] + tr("：", ": ") + row["reason"] for row in brief["requirements"]
                 if row["status"] != "fulfilled"]))
         packet.update(sources=checked, argument_plan=plan, research_brief=brief)
         raw = request(writer_system, packet, "writing")
@@ -443,9 +447,9 @@ def generate_argumentative_report(topic, sources, *, api_key, provider="deepseek
         except ModelResponseError:
             draft = None
             warnings = [{"code": "invalid_schema", "section": "thesis", "paragraph": 1,
-                "message": "初稿格式未通過檢查，已保存收到的正文供修改。"}]
+                "message": tr("初稿格式未通過檢查，已保存收到的正文供修改。", "The initial draft failed format validation. Its text was saved for editing.")}]
         findings = essay_findings(draft, plan) if draft else []
-        metadata = {"provider": provider, "model": model, "writing_style": "argumentative",
+        metadata = {"provider": provider, "model": model, "writing_style": "argumentative", "output_language": output_language,
             "report_mode": "argumentative", "workflow_stage": "writer_saved",
             "review_status": "pending", "quality_status": "pending", "manually_verified": False,
             "argument_plan": plan, "structured_draft": draft, "research_brief": brief,
@@ -458,7 +462,7 @@ def generate_argumentative_report(topic, sources, *, api_key, provider="deepseek
         if previous:
             metadata.update(previous_research_summary=previous,
                 research_change=draft.get("research_change") if draft else None)
-        result = {"title": draft["title"] if draft else topic[:180], "sources": checked,
+        result = {"title": draft["title"] if draft else tr(topic, plan["research_question"])[:180], "sources": checked,
             "body": _body(draft, checked, date, plan=plan, warnings=warnings, findings=findings, raw=raw,
                           previous_research=previous),
             "metadata": metadata}
@@ -487,10 +491,10 @@ def generate_argumentative_report(topic, sources, *, api_key, provider="deepseek
                 # A model's full/pass labels do not resolve an explicit
                 # evidence gap, including failed or empty optional searches.
                 needs_review = True
-                findings.append(_finding("仍有未補齊的研究證據，需核對後才能確認論證完整。"))
+                findings.append(_finding(tr("仍有未補齊的研究證據，需核對後才能確認論證完整。", "The research still has evidence gaps. Verify the missing information before relying on the argument.")))
             if plan["answer_scope"] != "full":
                 needs_review = True
-                findings.append(_finding("原研究問題尚未完整回答；本稿已依證據縮小論證範圍。"))
+                findings.append(_finding(tr("原研究問題尚未完整回答；本稿已依證據縮小論證範圍。", "The research answers only part of the original question. Its scope reflects the available evidence.")))
             metadata.update(workflow_stage="review_complete", review_status="needs_review" if needs_review else "reviewed",
                 quality_status="needs_review" if needs_review else "reviewed_snapshot", quality=quality,
                 structured_draft=revised, validation_warnings=warnings, review_findings=findings,

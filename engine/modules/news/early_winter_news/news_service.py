@@ -17,14 +17,15 @@ import time
 
 from dotenv import dotenv_values
 from .paths import data_dir
+from . import delivery_settings, investat_credentials
 
 from .news_store import NewsStore
 from .notifications import (
     TelegramSender, configure_route, has_route, load_notification_config,
-    notification_status, process_pending,
+    notification_status, process_pending, activate_feed_subscriptions,
 )
 from .notification_language import prepare_payload
-from .scheduler import configure_schedule, list_schedules, run_due
+from .scheduler import configure_schedule, has_owner_schedule, list_schedules, run_due
 from .telegram_source import TelegramStore, load_config, sync_once
 
 
@@ -130,6 +131,9 @@ def can_activate_investat(report):
 
 
 def load_investat_token(root=ROOT):
+    saved = investat_credentials.saved_token()
+    if saved:
+        return saved
     values = dotenv_values(Path(root) / ".env")
     value = values.get("INVESTAT_MCP_TOKEN", _PROCESS_INVESTAT_TOKEN)
     token = value.strip() if isinstance(value, str) else ""
@@ -189,7 +193,7 @@ def telegram_cycle(root, telegram_config, notify_config):
             "added": result.get("added", 0), "updated": result.get("updated", 0)}
 
 
-def collection_cycle(store, notify_config, *, investat_token=""):
+def collection_cycle(store, notify_config, *, investat_token="", managed_schedule=False):
     # An explicit empty token prevents a removed/changed .env value from
     # falling back to the stale value imported when this process started.
     outcomes = run_due(store, investat_token=investat_token)
@@ -202,7 +206,7 @@ def collection_cycle(store, notify_config, *, investat_token=""):
             active = True
     investat = next((item for item in outcomes if item["source_id"] == "investat"), None)
     schedule = next((item for item in list_schedules(store) if item["source_id"] == "investat"), {})
-    if (investat_token and investat and investat["status"] == "partial"
+    if (not managed_schedule and investat_token and investat and investat["status"] == "partial"
             and can_activate_investat(investat.get("report", {}))
             and schedule.get("last_run_at")
             and schedule.get("next_run_at") == investat.get("next_run_at")):
@@ -220,7 +224,7 @@ def collection_cycle(store, notify_config, *, investat_token=""):
             )
         schedule = next(item for item in list_schedules(store) if item["source_id"] == "investat")
     if not investat_token:
-        if investat:
+        if investat and not managed_schedule:
             # Missing configuration is not a provider outage. Keep the normal
             # cadence, with immediate retry when a local token appears.
             next_run = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
@@ -244,11 +248,12 @@ def collection_cycle(store, notify_config, *, investat_token=""):
 
 
 class NewsService:
-    def __init__(self, root, notify_config, telegram_config=None, *, stop_event=None):
+    def __init__(self, root, notify_config, telegram_config=None, *, stop_event=None, managed_schedule=False):
         self.root = Path(root)
         self.notify_config = notify_config
         self.telegram_config = telegram_config
-        if telegram_config and telegram_config.chat_id == notify_config.destination_chat_id:
+        self.managed_schedule = managed_schedule
+        if telegram_config and notify_config and telegram_config.chat_id == notify_config.destination_chat_id:
             raise ValueError("Telegram source and destination channels must differ.")
         self.stop = stop_event or threading.Event()
         self._status_lock = threading.Lock()
@@ -265,8 +270,8 @@ class NewsService:
         with self._status_lock:
             states = dict(self._states)
         return {"state": state, "pid": os.getpid(), "root": str(self.root.resolve()),
-                "heartbeat_at": time.time(), "destination_chat_id": self.notify_config.destination_chat_id,
-                "sender_bot_id": self.notify_config.bot_id, "workers": states}
+                "heartbeat_at": time.time(), "destination_chat_id": self.notify_config.destination_chat_id if self.notify_config else None,
+                "sender_bot_id": self.notify_config.bot_id if self.notify_config else None, "workers": states}
 
     def telegram_loop(self):
         if self.telegram_config is None:
@@ -274,7 +279,10 @@ class NewsService:
             return
         while not self.stop.is_set():
             try:
-                result = telegram_cycle(self.root, self.telegram_config, self.notify_config)
+                if self.notify_config:
+                    result = telegram_cycle(self.root, self.telegram_config, self.notify_config)
+                else:
+                    result = sync_once(self.telegram_config, data_dir(self.root) / "telegram.sqlite3")
             except Exception:
                 result = {"status": "error"}
             self.status("telegram", result)
@@ -287,7 +295,10 @@ class NewsService:
         while not self.stop.is_set():
             try:
                 with NewsStore(data_dir(self.root) / "news.sqlite3") as store:
-                    if not configured:
+                    if self.notify_config:
+                        activate_feed_subscriptions(store.connection, self.notify_config)
+                    managed = self.managed_schedule or has_owner_schedule(store, "investat")
+                    if self.notify_config and not managed and not configured:
                         configure_investat_schedule(store, self.notify_config)
                         configured = True
                     token = load_investat_token(self.root)
@@ -298,13 +309,21 @@ class NewsService:
                     # corrected credential; it never enters status or SQLite.
                     previous_token_digest = token_digest
                     token_observed = True
-                    result = collection_cycle(store, self.notify_config, investat_token=token)
+                    if self.notify_config is None:
+                        outcomes = run_due(store, investat_token=token)
+                        result = {"status": "collected", "jobs": len(outcomes)}
+                    elif managed:
+                        result = collection_cycle(store, self.notify_config, investat_token=token, managed_schedule=True)
+                    else:
+                        result = collection_cycle(store, self.notify_config, investat_token=token)
             except Exception:
                 result = {"status": "error"}
             self.status("investat", result)
             self.stop.wait(30)
 
     def sender_loop(self):
+        if self.notify_config is None:
+            return
         client = TelegramSender(self.notify_config)
         while not self.stop.is_set():
             for name, store_class, filename in (
@@ -314,6 +333,11 @@ class NewsService:
                 if self.stop.is_set():
                     return
                 try:
+                    settings = delivery_settings.current(self.root)
+                    if not delivery_settings.within_delivery_hours(settings):
+                        self.status("delivery_" + name, {"status": settings["mode"]})
+                        self.stop.wait(5)
+                        continue
                     with store_class(data_dir(self.root) / filename) as store:
                         result = process_pending(store.connection, self.notify_config, client=client,
                                                  limit=1, prepare_payload=prepare_payload)
@@ -355,8 +379,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Background news collection and Telegram delivery")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--worker", action="store_true")
+    group.add_argument("--collect-only", action="store_true")
     group.add_argument("--status", action="store_true")
     group.add_argument("--stop", action="store_true")
+    parser.add_argument("--department", action="store_true", help="Use owner-configured source schedules")
     args = parser.parse_args(argv)
     if args.status:
         print(json.dumps({"running": service_running(), **read_status()}, ensure_ascii=False))
@@ -366,12 +392,12 @@ def main(argv=None):
         print("News service stop requested.")
         return 0
     try:
-        config = load_notification_config()
-        if config is None:
+        config = None if args.collect_only else load_notification_config()
+        if config is None and not args.collect_only:
             print("Telegram delivery is not configured; background service was not started.")
             return 0
-        receiver = load_config()
-        service = NewsService(ROOT, config, receiver)
+        receiver = load_config() if not args.department or delivery_settings.current(ROOT)["source"] else None
+        service = NewsService(ROOT, config, receiver, managed_schedule=args.department)
     except (ValueError, TypeError):
         print("News service configuration is invalid; check local Telegram settings.")
         return 1

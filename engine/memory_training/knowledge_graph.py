@@ -134,11 +134,11 @@ def _endpoint(db, note_id, cache, *, source_metadata=None):
 
 
 def _relations(db, source_ids=None, *, memory_id=None, as_of=None, include_inactive=False,
-               endpoint_cache=None, source_metadata=None):
+               endpoint_cache=None, source_metadata=None, relation_ids=None):
     """Read relations; optional lookup data belongs to this unchanged transaction only."""
     scope = _scope(source_ids)
     cutoff = memory.timestamp(as_of if as_of is not None else memory.utc_now())
-    if scope == set() or not _has_table(db, "knowledge_memories"):
+    if scope == set() or relation_ids == set() or not _has_table(db, "knowledge_memories"):
         return []
     cache = endpoint_cache if endpoint_cache is not None else {}
     result, rows = [], []
@@ -148,6 +148,8 @@ def _relations(db, source_ids=None, *, memory_id=None, as_of=None, include_inact
             sql += " WHERE from_id=? OR to_id=?"
             params = (memory_id, memory_id)
         for row in db.execute(sql + " ORDER BY id", params):
+            if relation_ids is not None and row["id"] not in relation_ids:
+                continue
             item = dict(row)
             item["inference"] = json.loads(item.pop("inference_json", "{}"))
             item["synthetic"] = False
@@ -159,11 +161,14 @@ def _relations(db, source_ids=None, *, memory_id=None, as_of=None, include_inact
         sql += " WHERE note_id=? OR parent_note_id=?"
         params = (memory_id, memory_id)
     for row in db.execute(sql + " ORDER BY note_id,parent_note_id", params):
+        parent_id = f"parent:{row[0]}:{row[1]}"
+        if relation_ids is not None and parent_id not in relation_ids:
+            continue
         left, right = (_endpoint(db, ident, cache, source_metadata=source_metadata) for ident in row)
         if not left or not right:
             continue
         known_at = max(left["visible_at"], right["visible_at"]).isoformat()
-        rows.append({"id": f"parent:{row[0]}:{row[1]}", "from_id": row[0], "to_id": row[1],
+        rows.append({"id": parent_id, "from_id": row[0], "to_id": row[1],
                      "from_revision": left["revision"], "to_revision": right["revision"],
                      "kind": "derived_from", "reason": "既有記憶的來源依賴；不代表研究主張已被驗證。",
                      "origin": "provenance", "status": "confirmed", "known_at": known_at,
@@ -202,11 +207,13 @@ def _relations(db, source_ids=None, *, memory_id=None, as_of=None, include_inact
     return result
 
 
-def scoped_relations(db, source_ids, *, as_of=None):
-    """Current accepted relations in the complete allowed provenance scope."""
+def scoped_relations(db, source_ids, *, as_of=None, relation_ids=None):
+    """Check current provenance and eligibility for all or the specified relations."""
     if source_ids is None:
         raise ValueError("召回知識關係必須指定來源範圍。")
-    return [item for item in _relations(db, source_ids, as_of=as_of) if item["status"] in RETRIEVABLE_STATUSES]
+    selected = None if relation_ids is None else set(relation_ids)
+    return [item for item in _relations(db, source_ids, as_of=as_of, relation_ids=selected)
+            if item["status"] in RETRIEVABLE_STATUSES]
 
 
 def graph_fingerprint(db, source_ids):

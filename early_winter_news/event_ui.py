@@ -16,10 +16,12 @@ from .collector import save_event
 from .event_analysis import MAX_SOURCE_CHARS, WORKFLOW_VERSION, analyze_event, brief_to_analysis
 from .event_store import EventStore
 from .llm_providers import provider_environment_key
+from .persona import limitation, timestamp
 
 
 _STAGES = {"planning": "整理論點與資料缺口", "searching": "補查資料", "writing": "撰寫短篇研判",
-           "reviewing": "核對證據與反方解釋", "saving": "保存研判", "ready": "分析完成"}
+           "reviewing": "核對證據與反方解釋", "saving": "保存研判", "ready": "分析完成",
+           "buffett_review": "正在用巴菲特風格核對公司基本面"}
 
 
 def _safe_url(value):
@@ -158,6 +160,28 @@ def render_event_revision(revision, *, historical=False):
             st.warning("審稿未完成，目前顯示的是已保存初稿。")
         else:
             st.caption("初稿 · 尚未完成審稿")
+    persona_review = metadata.get("persona_review", {})
+    if persona_review.get("company"):
+        with st.expander("巴菲特風格 · 公司基本面覆核"):
+            st.text(persona_review["company"] + " · " + persona_review["question"])
+            if persona_review.get("status") == "reviewed":
+                _statement({"text": persona_review["reasoning"], "source_ids": persona_review["evidence_ids"]}, source_ids)
+                application = brief.get("persona_application") or {}
+                label = {"adopted": "採納", "qualified": "部分採納", "rejected": "未採納"}.get(application.get("disposition"))
+                if label:
+                    _statement({"text": label + " · " + application["reason"], "source_ids": application["source_ids"]}, source_ids)
+                st.caption("ai-hedge-fund " + persona_review["upstream_version"] + " · 資料截至 " + _hk_time(persona_review["as_of"]))
+                if (persona_review.get("ticker") and metadata.get("review_status") in {"passed", "needs_review"}
+                        and application.get("disposition") in {"adopted", "qualified"}):
+                    from early_winter.workbench.position_ui import render_position_sizing
+                    render_position_sizing(key="news_position_" + str(revision["id"]), persona_review={
+                        **persona_review, "disposition": application["disposition"], "application_reason": application["reason"]})
+            elif observation := limitation(persona_review, source_ids):
+                st.caption("人物保留判斷的理由")
+                st.text(observation["reasoning"])
+                _brief_sources({"source_ids": observation["evidence_ids"]}, sources)
+            else:
+                st.caption("本次沒有可採用的人物意見 · " + str(persona_review.get("reason", "")))
     context = revision.get("knowledge_context")
     if context:
         with st.expander("本次參考的方法與套用情況", expanded=True):
@@ -240,6 +264,14 @@ def render_news_analysis_tab(*, provider, model, api_key, analysis_available, db
                                       knowledge_bridge=knowledge_bridge, view_store=view_store)
     except Exception as exc:
         st.error(analysis_error_message(exc))
+    # The standalone news package can run without the wider Winter workbench.
+    try:
+        from early_winter.workbench.analyst_acceptance import render_costco_acceptance
+    except ModuleNotFoundError as exc:
+        if exc.name not in {"early_winter", "early_winter.workbench", "early_winter.workbench.analyst_acceptance"}:
+            raise
+    else:
+        render_costco_acceptance(provider, model, api_key, analysis_available, context="news")
 
 
 def _render_analysis_controls(news_text, *, store, provider, model, api_key, analysis_available,
@@ -272,6 +304,9 @@ def _render_analysis_controls(news_text, *, store, provider, model, api_key, ana
                               placeholder="留空時以新聞首行作為事件名稱", persist_state="session")
         source_url = st.text_input("新聞原文連結（選填）", key="event_source_url",
                                    placeholder="https://…", max_chars=2000, persist_state="session").strip()
+        published_at = st.text_input("原文發布時間（選填，須含時區）", key="event_published_at",
+            placeholder="2025-06-12T16:15:00-04:00", max_chars=64,
+            help="未填時，以本次貼上時間記錄材料何時可用。").strip()
         if using_methods:
             st.session_state["event_save_daily"] = False
         save_daily = st.checkbox("同時儲存到日報庫", value=not using_methods, key="event_save_daily",
@@ -329,6 +364,8 @@ def _render_analysis_controls(news_text, *, store, provider, model, api_key, ana
                        "source_name": "手動貼上的新聞", "source_kind": "manual"}
             progress = st.empty()
             try:
+                if published_at:
+                    article["published_at"] = timestamp(published_at).isoformat()
                 progress.info("開始整理事件及相關歷史…")
                 method_context = knowledge_bridge.retrieve(resolved_topic + "\n" + news_text.strip(),
                     **({"as_of": knowledge_as_of} if knowledge_as_of else {})) if using_methods else None

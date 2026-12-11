@@ -5,6 +5,16 @@
     linear-gradient(155deg, #e8f0f7 0%, #f4f7fb 60%, #eef4fa 100%);
 }
 [data-testid="stHeader"] { background: transparent; }
+/* Keep the native language picker beside the Streamlit toolbar as its actions change. */
+[data-testid="stToolbarActions"] { anchor-name: --ew-toolbar-actions; }
+.st-key-ew-language {
+  position: fixed;
+  top: .625rem;
+  right: 8.5rem;
+  right: calc(anchor(--ew-toolbar-actions left, 8.5rem) + .5rem);
+  width: max-content !important;
+  z-index: 1000010;
+}
 [data-testid="stSidebar"] {
   background: #ffffff8f;
   backdrop-filter: blur(18px);
@@ -44,6 +54,12 @@
 .st-key-ew-navigation [data-testid="stRadioGroup"] > div:nth-child(3) { --ew-nav-icon: "science"; }
 .st-key-ew-navigation [data-testid="stRadioGroup"] > div:nth-child(4) { --ew-nav-icon: "candlestick_chart"; }
 .st-key-ew-navigation [data-testid="stRadioGroup"] > div:nth-child(5) { --ew-nav-icon: "menu_book"; }
+.st-key-winter-departments .st-key-ew-navigation [data-testid="stRadioGroup"] > div:nth-child(1) { --ew-nav-icon: "forum"; }
+.st-key-winter-departments .st-key-ew-navigation [data-testid="stRadioGroup"] > div:nth-child(2) { --ew-nav-icon: "newspaper"; }
+.st-key-winter-departments .st-key-ew-navigation [data-testid="stRadioGroup"] > div:nth-child(3) { --ew-nav-icon: "query_stats"; }
+.st-key-winter-departments .st-key-ew-navigation [data-testid="stRadioGroup"] > div:nth-child(4) { --ew-nav-icon: "science"; }
+.st-key-winter-departments .st-key-ew-navigation [data-testid="stRadioGroup"] > div:nth-child(5) { --ew-nav-icon: "shield"; }
+.st-key-winter-departments .st-key-ew-navigation [data-testid="stRadioGroup"] > div:nth-child(6) { --ew-nav-icon: "candlestick_chart"; }
 .ew-sidebar-footer { padding: 15px; border: 1px solid #94a3b82e; border-radius: 12px;
   background: #ffffff9c; margin-top: 10px; }
 .ew-sidebar-footer strong { display: block; font-size: 12px; font-weight: 550; }

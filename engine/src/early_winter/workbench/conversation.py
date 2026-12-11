@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 
+from .i18n import tr
 from .chat import ChatError, MAX_CONTEXT_CHARS
 from .knowledge_chat import load_book_chat_message, save_book_chat_message
 
@@ -29,7 +30,7 @@ def pack_context(experiment_context, knowledge_context=None):
         value["experiment_context"] = json.loads(experiment_context)
     encoded = _dump(value)
     if len(encoded) > MAX_CONTEXT_CHARS:
-        raise ChatError("本次書籍與實驗資料過多，請減少附上的方案後再送出。")
+        raise ChatError(tr("本次書籍與實驗資料過多，請減少附上的方案後再送出。", "Too much book and experiment material is attached. Remove some cases and submit again."))
     return encoded
 
 
@@ -94,7 +95,7 @@ def resolve_messages(knowledge, messages, *, source_ids=None):
         elif selected is not None:
             continue
         else:
-            item["content"] = "這則書籍對話的來源或理解已更新／移除，舊內容已失效。請依目前記憶重新提問。"
+            item["content"] = tr("這則書籍對話的來源或理解已更新／移除，舊內容已失效。請依目前記憶重新提問。", "The source or interpretation for this message has changed or was removed. Ask again using the current memories.")
         resolved.append(item)
     return resolved
 
@@ -106,9 +107,9 @@ def validate_book_citations(content, context):
         if isinstance(summary, dict):
             for theme in summary.get("themes", []):
                 allowed.update(theme.get("memory_ids", []))
-    cited = {int(value) for value in re.findall(r"\[記憶\s*#(\d+)\]", content)}
+    cited = {int(value) for value in re.findall(r"\[(?:記憶|记忆|memory)\s*#(\d+)\]", content, re.I)}
     if not cited.issubset(allowed):
-        raise ChatError("AI 引用了本次未提供的記憶，未將這次回答保存；請重新提問。")
+        raise ChatError(tr("AI 引用了本次未提供的記憶，未將這次回答保存；請重新提問。", "The AI cited a memory outside the supplied material. The reply was not saved. Please ask again."))
 
 
 def connection_fingerprint(provider, model, key):

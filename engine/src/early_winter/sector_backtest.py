@@ -135,6 +135,8 @@ def simulate_portfolio(prices, cycles, *, config=None, as_of=None, _universe=ETF
             raise ValueError("Uncompleted research cycle cannot be traded")
         ident = raw.get("cycle_id") or _hash({"as_of": raw["as_of"], "candidates": raw.get("candidates", [])})
         body = {"as_of": _iso(when), "candidates": raw.get("candidates", [])}
+        if "position_limits" in raw:
+            body["position_limits"] = raw["position_limits"]
         fingerprint = _hash(body)
         if ident in unique:
             if unique[ident] != fingerprint:
@@ -217,6 +219,10 @@ def simulate_portfolio(prices, cycles, *, config=None, as_of=None, _universe=ETF
                 raise AssertionError("Order has no strictly subsequent session open")
             desired = order["target_dollars"] / row["open"]
             difference = desired - shares[order["ticker"]]
+            if order.get("planned_side") == "buy":
+                difference = max(0.0, difference)
+            elif order.get("planned_side") == "sell":
+                difference = min(0.0, difference)
             if difference < -EPS:
                 trade(order, -difference, "sell", row, when)
             elif difference > EPS:
@@ -239,33 +245,62 @@ def simulate_portfolio(prices, cycles, *, config=None, as_of=None, _universe=ETF
         for cycle in sorted(event["decisions"], key=lambda item: item["cycle_id"]):
             known_nav = nav()
             grouped = defaultdict(set)
+            structured = any("action" in item for item in cycle["candidates"])
+            candidates = []
             for candidate in cycle["candidates"]:
-                ticker, direction = candidate["proxy"], candidate["direction"]
+                ticker = candidate["proxy"]
                 if ticker not in universe or ticker not in data:
                     raise ValueError("Recommendation outside fixed priced universe")
-                if direction not in {"overweight", "underweight", "observe"}:
-                    raise ValueError("Invalid recommendation direction")
-                grouped[ticker].add(direction)
+                if "action" in candidate:
+                    candidates.append(candidate)
+                else:
+                    direction = candidate["direction"]
+                    if direction not in {"overweight", "underweight", "observe"}:
+                        raise ValueError("Invalid recommendation direction")
+                    grouped[ticker].add(direction)
+                    if structured:
+                        action = {"overweight": "enter", "underweight": "exit", "observe": "hold"}[direction]
+                        candidates.append({"proxy": ticker, "action": action})
             actions = []
-            for ticker, directions in sorted(grouped.items()):
-                direction = next(iter(directions)) if len(directions) == 1 else "observe"
+            sizing = None
+            if structured:
+                from .position_decision import plan_positions
+                weights = {t: q * marks[t]["price"] / known_nav for t, q in shares.items() if q > EPS}
+                limits = {"allocation_budget": config.target_weight, "max_position": 1.0,
+                          **cycle.get("position_limits", {})}
+                sizing = plan_positions(candidates, weights, as_of=cycle["as_of"], **limits)
+                for item in sizing["positions"]:
+                    direction = {"buy": "overweight", "sell": "underweight", "hold": "observe"}[item["side"]]
+                    actions.append({**item, "direction": direction})
+            else:
+                for ticker, directions in sorted(grouped.items()):
+                    direction = next(iter(directions)) if len(directions) == 1 else "observe"
+                    actions.append({"ticker": ticker, "direction": direction, "conflict": len(directions) > 1})
+            targeted = {item["proxy"] for item in candidates}
+            for item in actions:
+                ticker, direction = item["ticker"], item["direction"]
+                if structured and ticker not in targeted and direction == "observe":
+                    continue
                 for order in orders:
                     if order["ticker"] == ticker and order["status"] == "pending":
                         order.update(status="superseded", superseded_at=_iso(when))
-                actions.append({"ticker": ticker, "direction": direction, "conflict": len(directions) > 1})
                 if direction == "observe":
                     continue
-                target = known_nav * config.target_weight if direction == "overweight" else 0.0
+                weight = item.get("target_weight", config.target_weight if direction == "overweight" else 0.0)
                 next_row = next((row for row in data[ticker] if row["open_at"] > when), None)
                 execute_at = _iso(next_row["open_at"]) if next_row else None
                 order = {"id": _hash([cycle["cycle_id"], ticker])[:24], "cycle_id": cycle["cycle_id"],
                          "ticker": ticker, "direction": direction, "decision_at": _iso(when),
-                         "decision_nav": known_nav, "target_dollars": target,
+                         "decision_nav": known_nav, "target_dollars": known_nav * weight,
                          "execute_at": execute_at, "status": "pending"}
+                if structured:
+                    order.update(action=item["action"], planned_side=item["side"], target_weight=weight)
                 orders.append(order)
             decisions.append({"cycle_id": cycle["cycle_id"], "as_of": _iso(when),
                               "known_nav": known_nav, "cash": cash, "actions": actions,
                               "valuation_sources": {t: dict(marks[t]) for t in shares if shares[t] > EPS}})
+            if sizing:
+                decisions[-1]["position_policy"] = {key: value for key, value in sizing.items() if key != "positions"}
     peak, drawdown = config.initial_cash, 0.0
     for row in daily:
         peak = max(peak, row["nav"])

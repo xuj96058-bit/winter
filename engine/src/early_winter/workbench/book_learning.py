@@ -323,12 +323,12 @@ def _requester(store, job_id, generation, api_key, request):
     return send
 
 
-def _work(path, job_id, generation, provider, model, api_key, request):
+def _work(path, job_id, generation, provider, model, api_key, request, output_language):
     store = None
     try:
         store = KnowledgeStore(path)
         row = _check(store, job_id, generation)
-        send = _requester(store, job_id, generation, api_key, request or learning.request_json)
+        send = _requester(store, job_id, generation, api_key, request or learning.learning_request(output_language))
         for selected in json.loads(row["selection_json"]):
             _check(store, job_id, generation)
             item = store.memory_detail(selected["id"])["memory"]
@@ -342,7 +342,7 @@ def _work(path, job_id, generation, provider, model, api_key, request):
         _set_phase(store, job_id, generation, "summary")
         source = store.source_detail(row["source_id"])["source"]
         if source["learning"]["status"] != "ready":
-            result = learning.refresh_source_summary(store, row["source_id"], provider, model, api_key, requester=send)
+            result = learning.refresh_source_summary(store, row["source_id"], provider, model, api_key, requester=send, output_language=output_language)
             if result["error"]:
                 _check(store, job_id, generation)
                 # refresh_source_summary returns safe errors; do not persist raw
@@ -363,8 +363,8 @@ def _work(path, job_id, generation, provider, model, api_key, request):
                 del _WORKERS[key]
 
 
-def _launch(store, job_id, generation, provider, model, api_key, requester, background):
-    args = (store.path, job_id, generation, provider, model, api_key, requester)
+def _launch(store, job_id, generation, provider, model, api_key, requester, background, output_language):
+    args = (store.path, job_id, generation, provider, model, api_key, requester, output_language)
     worker = threading.Thread(target=_work, args=args, name="early-winter-book-learning", daemon=True) if background else threading.current_thread()
     with _LOCK:
         _WORKERS[_worker_key(store, job_id)] = (generation, worker)
@@ -387,7 +387,7 @@ def _research_running(db, source_id):
 
 
 def start_learning(store, source_id, provider_id, model, api_key, *, include_derived=False,
-                   max_calls=None, requester=None, background=True):
+                   max_calls=None, requester=None, background=True, output_language="zh-Hant"):
     """Start an explicit worker; duplicate clicks return the existing source job."""
     _, model, api_key = learning._configuration(provider_id, model, api_key)
     if type(include_derived) is not bool or type(background) is not bool:
@@ -421,7 +421,7 @@ def start_learning(store, source_id, provider_id, model, api_key, *, include_der
                        (job_id, source_id, guard["id"], provider_id, model, int(include_derived), cap,
                         _dump([{"id": item["id"], "revision": item["revision"]} for item in current]), "[]", pending,
                         generation, os.getpid(), _OWNER_TOKEN, _process_identity(os.getpid()) or "?", now, now))
-        _launch(store, job_id, generation, provider_id, model, api_key, requester, background)
+        _launch(store, job_id, generation, provider_id, model, api_key, requester, background, output_language)
     return _state(store, job_id)
 
 
@@ -437,7 +437,7 @@ def stop_learning(store, job_id):
     return _state(store, job_id)
 
 
-def resume_learning(store, job_id, provider_id, model, api_key, *, requester=None, background=True, max_calls=None):
+def resume_learning(store, job_id, provider_id, model, api_key, *, requester=None, background=True, max_calls=None, output_language="zh-Hant"):
     """Explicitly resume current pending versions without retrying completed notes.
 
 max_calls, when supplied, is an explicit replacement *total* budget. Past failed
@@ -471,5 +471,5 @@ or interrupted requests remain counted; there are no automatic refunds.
                        (guard["id"], provider_id, model, cap,
                         _dump([{"id": item["id"], "revision": item["revision"]} for item in current]), generation,
                         os.getpid(), _OWNER_TOKEN, _process_identity(os.getpid()) or "?", memory.utc_now(), job_id))
-        _launch(store, job_id, generation, provider_id, model, api_key, requester, background)
+        _launch(store, job_id, generation, provider_id, model, api_key, requester, background, output_language)
     return _state(store, job_id)

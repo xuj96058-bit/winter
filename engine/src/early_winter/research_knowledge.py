@@ -108,7 +108,8 @@ def _scope_versions(db, snapshot, relation_ids):
             "content_sha256": _hash({key: item[key] for key in ("text", "title", "kind", "source_ids")}),
             "learning_version": _learning_version(item),
             "hierarchy_sha256": _hash(dict(hierarchy) if hierarchy else None)})
-    current_relations = {edge["id"]: edge for edge in scoped_relations(db, source_ids, as_of=snapshot["as_of"])}
+    current_relations = {edge["id"]: edge for edge in scoped_relations(
+        db, source_ids, as_of=snapshot["as_of"], relation_ids=relation_ids)}
     relations = []
     for identifier in sorted(relation_ids, key=str):
         if identifier not in current_relations:

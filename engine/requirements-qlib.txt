@@ -1,0 +1,6 @@
+# Use CPython 3.12 in engine/.venv-qlib. From the Winter directory on Windows:
+# py -3.12 -m venv engine/.venv-qlib
+# engine/.venv-qlib/Scripts/python -m pip install -r engine/requirements-qlib.txt
+pyqlib==0.9.7
+numpy==1.26.4
+pandas==2.3.3

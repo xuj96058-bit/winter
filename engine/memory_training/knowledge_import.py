@@ -95,7 +95,7 @@ def _bounded_sections(pages, compact=False):
     return list(islice(sections, MAX_SECTIONS + 1))
 
 
-def extract_document(filename, data):
+def extract_document(filename, data, *, allow_image_only_pdf=False):
     """Return {format, sections, warnings}; never execute content or call a model."""
     if not isinstance(data, bytes) or not data or len(data) > MAX_FILE_BYTES:
         raise ValueError('檔案必須非空，且不得超過 20 MiB。')
@@ -122,7 +122,7 @@ def extract_document(filename, data):
             for number, page in enumerate(reader.pages, 1):
                 content = page.extract_text() or ''
                 if not content.strip():
-                    warnings.append(f'第 {number} 頁沒有可擷取文字（掃描頁需先 OCR）。')
+                    warnings.append(f'第 {number} 頁沒有內嵌文字，書籍原文未擷取此頁。')
                 pages.append((f'第 {number} 頁', content))
         except ValueError:
             raise
@@ -167,7 +167,7 @@ def extract_document(filename, data):
     if sum(len(t) for _, t in pages) > MAX_TEXT_CHARS:
         raise ValueError('解析文字超過四百萬字元上限，請分冊匯入。')
     sections = _bounded_sections(pages)
-    if not sections:
+    if not sections and not (allow_image_only_pdf and extension == '.pdf' and pages):
         raise ValueError('未找到可讀取文字；掃描書籍請先完成 OCR。')
     if len(sections) > MAX_SECTIONS:
         # Preserve existing small-document locators. Large books with many

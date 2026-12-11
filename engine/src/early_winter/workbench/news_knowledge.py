@@ -7,6 +7,7 @@ requests are made by this module.
 from __future__ import annotations
 
 from copy import deepcopy
+from contextlib import closing
 import json
 
 from .knowledge_chat import (
@@ -20,18 +21,51 @@ def _json(value):
 
 
 class NewsKnowledgeBridge:
-    def __init__(self, knowledge, source_ids=(), *, retrieval_mode=None):
+    def __init__(self, knowledge, source_ids=(), *, retrieval_mode=None, automatic=False):
         self.knowledge = knowledge
-        self.source_ids = list(dict.fromkeys(source_ids))
+        self._selected = list(dict.fromkeys(source_ids))
         self.retrieval_mode = retrieval_mode
-        if len(self.source_ids) > 8:
+        self.automatic = automatic
+        if not automatic and len(self._selected) > 8:
             raise ValueError("一次最多參考八個方法來源。")
 
+    @property
+    def source_ids(self):
+        if not self.automatic:
+            return self._selected
+        from ..department_access import allowed_source_ids
+        ids = [s["id"] for s in self.knowledge.list_sources(include_deleted=False)]
+        allowed = allowed_source_ids(self.knowledge.path, ids)
+        return [i for i in ids if i in allowed]
+
     def retrieve(self, query, *, as_of=None):
-        if not self.source_ids:
+        source_ids = self.source_ids
+        if self.automatic and source_ids:
+            from .knowledge_retrieval import normalize, query_terms
+            from memory_training.memory_agent import timestamp
+            # Rank the whole allowed catalog, then bind only relevant books to the
+            # event snapshot. Changes to an unrelated book need not revoke an event.
+            allowed, terms, scores = set(source_ids), query_terms(query), {}
+            cutoff = timestamp(as_of).isoformat() if as_of else None
+            with closing(self.knowledge._open()) as db:
+                rows = db.execute("""SELECT s.id,s.title,o.text FROM knowledge_sources s
+                    JOIN knowledge_sections k ON k.source_id=s.id
+                    JOIN knowledge_original_sections o ON o.note_id=k.note_id
+                    JOIN notes n ON n.id=k.note_id
+                    WHERE s.status='ready' AND n.deleted_at IS NULL AND
+                    (? IS NULL OR julianday(s.created_at)<=julianday(?))""", (cutoff,cutoff))
+                for sid, title, excerpt in rows:
+                    if sid not in allowed:
+                        continue
+                    body = normalize(title + " " + excerpt)
+                    weight = sum(min(7, len(term)) for term in terms if term in body)
+                    if weight:
+                        scores[sid] = max(weight, scores.get(sid, 0))
+            source_ids = sorted(scores, key=lambda sid:(-scores[sid], str(sid)))[:8]
+        if not source_ids:
             return None
         context = build_knowledge_context(
-            self.knowledge, self.source_ids, query[:12000], max_chars=18000,
+            self.knowledge, source_ids, query[:12000], max_chars=18000,
             max_memories=8, include_relations=True, as_of=as_of, retrieval_mode=self.retrieval_mode,
             retrieval_profile="research",
         )
@@ -69,17 +103,18 @@ class NewsKnowledgeBridge:
         return result
 
     def wrap_store(self, store, context=None, *, for_analysis=False):
-        return KnowledgeEventStore(store, self.knowledge, context,
-                                   allowed_source_ids=self.source_ids, for_analysis=for_analysis)
+        return KnowledgeEventStore(store, self.knowledge, context, allowed_source_ids=self.source_ids,
+                                   for_analysis=for_analysis, restricted_view=self.automatic)
 
 
 class KnowledgeEventStore:
     """EventStore adapter; source deletion/editing revokes derived news text too."""
-    def __init__(self, store, knowledge, context=None, *, allowed_source_ids=(), for_analysis=False):
+    def __init__(self, store, knowledge, context=None, *, allowed_source_ids=(), for_analysis=False, restricted_view=False):
         self.store, self.knowledge = store, knowledge
         self.context = deepcopy(context)
         self.allowed_source_ids = set(allowed_source_ids)
         self.for_analysis = for_analysis
+        self.restricted_view = restricted_view
 
     def create_event(self, title):
         return self.store.create_event(title)
@@ -96,7 +131,7 @@ class KnowledgeEventStore:
         loaded = load_book_chat_message(self.knowledge, reference.get("run_id"))
         if loaded.get("status") != "ready" or loaded.get("snapshot") != reference.get("snapshot"):
             return None
-        if self.for_analysis:
+        if self.for_analysis or self.restricted_view:
             needed = {s["id"] for s in loaded["snapshot"]["sources"]}
             if not needed.issubset(self.allowed_source_ids):
                 return None

@@ -31,7 +31,7 @@ def _wide(panel: pd.DataFrame, col: str, close: pd.DataFrame) -> pd.DataFrame | 
     return pivot(panel, col).reindex(index=close.index, columns=close.columns)
 
 
-def compute_factor_table(panel: pd.DataFrame, benchmark: str) -> pd.DataFrame:
+def compute_factor_table(panel: pd.DataFrame, benchmark: str, *, hurst_calculator=None) -> pd.DataFrame:
     close = pivot(panel, "close")
     volume = _wide(panel, "volume", close)
     pe = _wide(panel, "pe_ratio", close)
@@ -60,7 +60,8 @@ def compute_factor_table(panel: pd.DataFrame, benchmark: str) -> pd.DataFrame:
         excess = excess_return(trailing_return(close, 21), bench_ret21)
         pieces.append(melt_factor(excess, "excess_qqq_21"))
 
-    for name, wide in my_factors(close, volume, high, low, opn, pe).items():
+    options = {"hurst_calculator": hurst_calculator} if hurst_calculator is not None else {}
+    for name, wide in my_factors(close, volume, high, low, opn, pe, **options).items():
         pieces.append(melt_factor(wide.reindex(index=close.index, columns=close.columns), name))
 
     table = pieces[0]

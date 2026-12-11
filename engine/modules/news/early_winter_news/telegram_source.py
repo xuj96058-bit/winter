@@ -60,8 +60,9 @@ class TelegramConfig:
 
 def load_config():
     from . import env  # noqa: F401 — existing project-local .env loading
+    from .delivery_settings import current
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
-    chat = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    chat = current()["source"]
     if not token and not chat:
         return None
     if not token or not chat:

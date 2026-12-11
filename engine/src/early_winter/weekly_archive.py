@@ -30,6 +30,8 @@ def connection(db_path=None):
             CREATE INDEX IF NOT EXISTS weekly_date ON weekly_reports(week_end,created_at);
             CREATE TABLE IF NOT EXISTS weekly_schedule (
                 id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS weekly_publication_language (
+                id INTEGER PRIMARY KEY CHECK(id=1), language TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS weekly_jobs (
                 week_end TEXT PRIMARY KEY, retry_after REAL NOT NULL, token TEXT NOT NULL, state TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS weekly_ai_settings (
@@ -70,14 +72,18 @@ def _save(report, db):
     return identifier
 
 
-def append_study_edition(report, compose, *, db_path=None):
+def append_study_edition(report, compose, *, db_path=None, output_language="zh-Hant"):
     """Merge independent studies on the same evidence snapshot under a single write lock."""
     base = report.get("base_report_id", report["id"])
     with connection(db_path) as db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("""SELECT id,body FROM weekly_reports WHERE week_end=?
                          AND (id=? OR json_extract(body,'$.base_report_id')=?)
-                         ORDER BY created_at DESC,rowid DESC LIMIT 1""", (report["week_end"], base, base)).fetchone()
+                         AND COALESCE(json_extract(body,'$.output_language'),'zh-Hant')=?
+                         ORDER BY created_at DESC,rowid DESC LIMIT 1""",
+                         (report["week_end"], base, base, output_language)).fetchone()
+        if not row:
+            row = db.execute("SELECT id,body FROM weekly_reports WHERE id=?", (report["id"],)).fetchone()
         if not row:
             raise ValueError("原有週報版本無法讀取。")
         latest = dict(json.loads(row["body"]), id=row["id"])

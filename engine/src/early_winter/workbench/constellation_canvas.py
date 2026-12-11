@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import streamlit as st
 
+from .i18n import tr
+
 
 HTML = """
 <section class="starview" aria-label="專案恆星、核心方法行星與案例衛星圖">
@@ -111,10 +113,10 @@ function reset(s){detachCamera(s);let minX=Infinity,maxX=-Infinity,minY=Infinity
 function zoom(s,factor,x=s.w/2,y=s.h/2){detachCamera(s);const before=world(s,x,y);s.zoom=clamp(s.zoom*factor,.12,5);s.tx=x-s.w/2-before.x*s.zoom;s.ty=y-s.h/2-before.y*s.zoom;remember(s);schedule(s)}
 function at(s,x,y){let best=null,dist=Infinity;for(const n of [...s.projects,...s.nodes]){const p=screen(s,n),d=Math.hypot(x-p.x,y-p.y);if(d<Math.max(n.isStar?16:7,radius(n)*Math.sqrt(s.zoom)+3)&&d<dist){best=n;dist=d}}return best}
 function local(s,e){const r=s.canvas.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}}
-function pick(s,n){remember(s);if(n?.isStar){s.project=n.id;s.selected=null;s.emit('project_id',n.id);s.live.textContent=`已聚焦專案 ${n.name}，跨星系關係仍然顯示。`}else if(n){s.selected=n.id;s.emit('selected_id',n.id);s.live.textContent=n.hierarchy_role==='method'?`已選取方法 ${n.title}，正在展開案例衛星。`:`已選取${n.hierarchy_role==='case'?'案例':'記憶'} ${n.id}，詳情在星圖下方。`}else{s.selected=null;s.project=null;s.emit('project_id','');s.live.textContent='已顯示全部星系'}schedule(s)}
-function tooltip(s,n,x,y){s.hover=n;if(!n){s.tip.hidden=true;return}const star=n.isStar;s.tip.querySelector('strong').textContent=star?`恆星 · ${n.name}`:`#${n.id} · ${n.title||'記憶'}`;
- s.tip.querySelector('span').textContent=star?(s.methods?`${n.method_count||0} 個方法 · ${n.case_count||0} 個案例 · ${n.source_ids.length} 份來源`:`${n.visible_count} / ${n.total_count} 顆行星 · ${n.source_ids.length} 份來源`):String(n.text_preview||'').slice(0,150);
- s.tip.querySelector('small').textContent=star?(n.source_titles||[]).join(' · '):n.hierarchy_role==='method'?`核心方法 · ${n.case_count||0} 個案例 · 點選展開`:n.hierarchy_role==='case'?`案例 · ${(n.method_ids||[]).length>1?'多個方法共用 · ':''}${n.evidence_count||0} 條來源證據`:(n.project_names||[]).join(' · ')+((n.project_ids||[]).length>1?' · 跨專案共用':'');s.tip.hidden=false;s.tip.style.left=clamp(x+18,12,Math.max(12,s.w-295))+'px';s.tip.style.top=clamp(y+18,115,Math.max(115,s.h-180))+'px'}
+function pick(s,n){remember(s);if(n?.isStar){s.project=n.id;s.selected=null;s.emit('project_id',n.id);s.live.textContent=(s.en?`Focused on ${n.name}. Links between systems remain visible.`:`已聚焦專案 ${n.name}，跨星系關係仍然顯示。`)}else if(n){s.selected=n.id;s.emit('selected_id',n.id);s.live.textContent=n.hierarchy_role==='method'?(s.en?`Selected ${n.title}, expanding its cases.`:`已選取方法 ${n.title}，正在展開案例衛星。`):(s.en?`Selected ${n.hierarchy_role==='case'?'case':'memory'} ${n.id}. Details follow the map.`:`已選取${n.hierarchy_role==='case'?'案例':'記憶'} ${n.id}，詳情在星圖下方。`)}else{s.selected=null;s.project=null;s.emit('project_id','');s.live.textContent=(s.en?'Showing all systems':'已顯示全部星系')}schedule(s)}
+function tooltip(s,n,x,y){s.hover=n;if(!n){s.tip.hidden=true;return}const star=n.isStar;s.tip.querySelector('strong').textContent=star?(s.en?`Star · ${n.name}`:`恆星 · ${n.name}`):`#${n.id} · ${n.title||(s.en?'Memory':'記憶')}`;
+ s.tip.querySelector('span').textContent=star?(s.methods?(s.en?`${n.method_count||0} methods · ${n.case_count||0} cases · ${n.source_ids.length} sources`:`${n.method_count||0} 個方法 · ${n.case_count||0} 個案例 · ${n.source_ids.length} 份來源`):(s.en?`${n.visible_count} / ${n.total_count} planets · ${n.source_ids.length} sources`:`${n.visible_count} / ${n.total_count} 顆行星 · ${n.source_ids.length} 份來源`)):String(n.text_preview||'').slice(0,150);
+ s.tip.querySelector('small').textContent=star?(n.source_titles||[]).join(' · '):n.hierarchy_role==='method'?(s.en?`Core method · ${n.case_count||0} cases · Select to expand`:`核心方法 · ${n.case_count||0} 個案例 · 點選展開`):n.hierarchy_role==='case'?(s.en?`Case · ${(n.method_ids||[]).length>1?'Shared by multiple methods · ':''}${n.evidence_count||0} source references`:`案例 · ${(n.method_ids||[]).length>1?'多個方法共用 · ':''}${n.evidence_count||0} 條來源證據`):(n.project_names||[]).join(' · ')+((n.project_ids||[]).length>1?(s.en?' · Shared across projects':' · 跨專案共用'):'');s.tip.hidden=false;s.tip.style.left=clamp(x+18,12,Math.max(12,s.w-295))+'px';s.tip.style.top=clamp(y+18,115,Math.max(115,s.h-180))+'px'}
 function focusState(s){const h=s.hover,planet=h&&!h.isStar?h.id:s.selected,project=h?.isStar?h.id:s.project,near=new Set();if(planet!==null){near.add(planet);const selected=s.byId.get(planet),parent=selected?.parent_method_id;if(parent)near.add(parent);for(const n of s.nodes)if(n.parent_method_id===planet||(parent&&n.parent_method_id===parent))near.add(n.id);for(const e of s.edges){if(e.from_id===planet)near.add(e.to_id);if(e.to_id===planet)near.add(e.from_id)}}
  else if(project){for(const n of s.nodes)if(n.project_id===project)near.add(n.id);for(const e of s.edges){const a=s.byId.get(e.from_id),b=s.byId.get(e.to_id);if(a.project_id===project||b.project_id===project){near.add(a.id);near.add(b.id)}}}return{planet,project,near,active:planet!==null||!!project}}
 function starLabelBoxes(s){s.ctx.font="600 13px 'Segoe UI',sans-serif";return s.projects.map(p=>{const q=screen(s,p),r=Math.max(12,24*Math.sqrt(s.zoom)),label=p.name.length>16?p.name.slice(0,15)+'…':p.name,width=Math.max(100,s.ctx.measureText(label).width)+16;return{x:q.x-width/2,y:q.y+r+7,w:width,h:37}})}
@@ -134,16 +136,16 @@ function draw(s){const c=s.ctx,w=s.w,h=s.h;if(!w||!h)return;place(s);followCamer
  c.globalAlpha=active?.96:.18;const orb=c.createRadialGradient(p.x-r*.4,p.y-r*.4,0,p.x,p.y,r);orb.addColorStop(0,'#edfcff');orb.addColorStop(.3,color);orb.addColorStop(1,color+'88');c.fillStyle=orb;c.beginPath();c.arc(p.x,p.y,r,0,Math.PI*2);c.fill();
  if(chosen||hover||n.matched){c.strokeStyle=chosen?'#efffff':color;c.lineWidth=1;c.beginPath();c.arc(p.x,p.y,r+4,0,Math.PI*2);c.stroke()}
  if((n.project_ids||[]).length>1||(n.hierarchy_role==='case'&&(n.method_ids||[]).length>1)){c.strokeStyle='#e5d4ff';c.lineWidth=.8;c.beginPath();c.ellipse(p.x,p.y,r+3,r*.65, -.45,0,Math.PI*2);c.stroke()}
- const important=chosen||hover||n.matched;if(s.labels&&(important||(s.methods&&n.hierarchy_role==='method')||(s.zoom>1.8&&s.nodes.length<100))){const full=n.title||`記憶 ${n.id}`,label=full.length>20?full.slice(0,19)+'…':full;c.font=`${important?'600':'400'} 11px 'Segoe UI',sans-serif`;const width=c.measureText(label).width,box={x:p.x-width/2,y:p.y-r-18,w:width,h:15};const collision=occupied.some(b=>box.x<b.x+b.w+5&&box.x+box.w>b.x-5&&box.y<b.y+b.h&&box.y+box.h>b.y);
+ const important=chosen||hover||n.matched;if(s.labels&&(important||(s.methods&&n.hierarchy_role==='method')||(s.zoom>1.8&&s.nodes.length<100))){const full=n.title||(s.en?`Memory ${n.id}`:`記憶 ${n.id}`),label=full.length>20?full.slice(0,19)+'…':full;c.font=`${important?'600':'400'} 11px 'Segoe UI',sans-serif`;const width=c.measureText(label).width,box={x:p.x-width/2,y:p.y-r-18,w:width,h:15};const collision=occupied.some(b=>box.x<b.x+b.w+5&&box.x+box.w>b.x-5&&box.y<b.y+b.h&&box.y+box.h>b.y);
  if(important||!collision){occupied.push(box);c.fillStyle='#07101de8';c.fillRect(box.x-4,box.y-1,width+8,15);c.fillStyle='#d9efff';c.textAlign='center';c.fillText(label,p.x,box.y+11)}}}
  for(const p of s.projects){const q=screen(s,p),r=Math.max(12,24*Math.sqrt(s.zoom)),active=!f.active||p.id===f.project||s.nodes.some(n=>n.project_id===p.id&&f.near.has(n.id));c.globalAlpha=active?1:.35;
  const glow=c.createRadialGradient(q.x,q.y,0,q.x,q.y,r*3);glow.addColorStop(0,p.color+'aa');glow.addColorStop(.3,p.color+'44');glow.addColorStop(1,p.color+'00');c.fillStyle=glow;c.beginPath();c.arc(q.x,q.y,r*3,0,Math.PI*2);c.fill();
  const sun=c.createRadialGradient(q.x-r*.25,q.y-r*.25,0,q.x,q.y,r);sun.addColorStop(0,'#fff9dd');sun.addColorStop(.4,'#fff0bd');sun.addColorStop(1,p.color);c.fillStyle=sun;c.beginPath();c.arc(q.x,q.y,r,0,Math.PI*2);c.fill();
  if(p.id===s.project){c.strokeStyle='#f6f5de';c.lineWidth=1.3;c.beginPath();c.arc(q.x,q.y,r+6,0,Math.PI*2);c.stroke()}
- const label=p.name.length>16?p.name.slice(0,15)+'…':p.name;c.font="600 13px 'Segoe UI',sans-serif";c.textAlign='center';c.fillStyle='#e8f4ff';c.shadowColor='#07101d';c.shadowBlur=6;c.fillText(label,q.x,q.y+r+22);c.shadowBlur=0;c.font="10px 'Segoe UI',sans-serif";c.fillStyle='#96abc0';c.fillText(s.methods?`${p.method_count||0} 個核心方法`:`${p.visible_count} 顆記憶行星`,q.x,q.y+r+37)}c.globalAlpha=1;s.zoomLabel.textContent=Math.round(s.zoom*100)+'%';
+ const label=p.name.length>16?p.name.slice(0,15)+'…':p.name;c.font="600 13px 'Segoe UI',sans-serif";c.textAlign='center';c.fillStyle='#e8f4ff';c.shadowColor='#07101d';c.shadowBlur=6;c.fillText(label,q.x,q.y+r+22);c.shadowBlur=0;c.font="10px 'Segoe UI',sans-serif";c.fillStyle='#96abc0';c.fillText(s.methods?(s.en?`${p.method_count||0} core methods`:`${p.method_count||0} 個核心方法`):(s.en?`${p.visible_count} memory planets`:`${p.visible_count} 顆記憶行星`),q.x,q.y+r+37)}c.globalAlpha=1;s.zoomLabel.textContent=Math.round(s.zoom*100)+'%';
 }
 function schedule(s){if(s.frame||s.disposed)return;s.frame=requestAnimationFrame(t=>{s.frame=0;const delta=s.lastTime?Math.min(.05,(t-s.lastTime)/1000):0;s.lastTime=t;if(s.motion&&!s.hover&&!s.drag)s.elapsed+=delta;draw(s);if(s.motion&&!s.hover&&!s.drag)schedule(s)})}
-function motion(s,value){s.motion=Boolean(value)&&!s.reduced.matches;s.motionButton.textContent=s.motion?'公轉：開':'公轉：停';s.motionButton.setAttribute('aria-pressed',String(s.motion));s.lastTime=0;remember(s);schedule(s)}
+function motion(s,value){s.motion=Boolean(value)&&!s.reduced.matches;s.motionButton.textContent=s.motion?(s.en?'Orbits on':'公轉：開'):(s.en?'Orbits off':'公轉：停');s.motionButton.setAttribute('aria-pressed',String(s.motion));s.lastTime=0;remember(s);schedule(s)}
 function init(parent,viewKey){const canvas=parent.querySelector('.sky'),root=parent.querySelector('.starview');if(!canvas||!root)return null;const s={root,canvas,viewKey,ctx:canvas.getContext('2d'),nodes:[],edges:[],projects:[],byId:new Map(),projectMap:new Map(),selected:null,project:null,hover:null,drag:null,w:0,h:0,tx:0,ty:0,zoom:1,cameraTarget:null,expandedMethod:null,elapsed:0,lastTime:0,frame:0,disposed:false,labels:true,motion:true,crossLinks:true,
  tip:parent.querySelector('.sky-tooltip'),live:parent.querySelector('.sky-live'),zoomLabel:parent.querySelector('.zoom-level'),counts:parent.querySelector('.sky-counts'),motionButton:parent.querySelector('[data-action="motion"]'),reduced:matchMedia('(prefers-reduced-motion: reduce)')};
  Object.assign(s,viewStates.get(viewKey)||{});viewOwners.set(viewKey,s);
@@ -153,12 +155,42 @@ function init(parent,viewKey){const canvas=parent.querySelector('.sky'),root=par
  canvas.onpointerup=e=>{if(!s.drag||s.drag.pointer!==e.pointerId)return;const d=s.drag;s.drag=null;if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);canvas.style.cursor='grab';remember(s);if(!d.moved)pick(s,d.node);schedule(s)};
  canvas.onpointercancel=()=>{s.drag=null;schedule(s)};canvas.onpointerleave=()=>{if(!s.drag){tooltip(s,null);schedule(s)}};
  s.wheel=e=>{e.preventDefault();const p=local(s,e);zoom(s,Math.exp(-clamp(e.deltaY,-80,80)*.0035),p.x,p.y)};canvas.addEventListener('wheel',s.wheel,{passive:false});
- canvas.onkeydown=e=>{if(['+','=','-','_','Home','Escape','ArrowLeft','ArrowRight','Enter'].includes(e.key))e.preventDefault();if(e.key==='+'||e.key==='=')zoom(s,1.2);else if(e.key==='-'||e.key==='_')zoom(s,1/1.2);else if(e.key==='Home')reset(s);else if(e.key==='Escape')pick(s,null);else if(e.key==='Enter'&&s.hover)pick(s,s.hover);else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){const list=[...s.projects,...s.nodes];if(!list.length)return;let i=list.findIndex(n=>n===s.hover);i=i<0?0:(i+(e.key==='ArrowRight'?1:-1)+list.length)%list.length;const n=list[i],p=screen(s,n);tooltip(s,n,p.x,p.y);s.live.textContent=n.isStar?`專案 ${n.name}，按 Enter 聚焦。`:`記憶 ${n.id}：${n.title}，按 Enter 選取。`;schedule(s)}};
+ canvas.onkeydown=e=>{if(['+','=','-','_','Home','Escape','ArrowLeft','ArrowRight','Enter'].includes(e.key))e.preventDefault();if(e.key==='+'||e.key==='=')zoom(s,1.2);else if(e.key==='-'||e.key==='_')zoom(s,1/1.2);else if(e.key==='Home')reset(s);else if(e.key==='Escape')pick(s,null);else if(e.key==='Enter'&&s.hover)pick(s,s.hover);else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){const list=[...s.projects,...s.nodes];if(!list.length)return;let i=list.findIndex(n=>n===s.hover);i=i<0?0:(i+(e.key==='ArrowRight'?1:-1)+list.length)%list.length;const n=list[i],p=screen(s,n);tooltip(s,n,p.x,p.y);s.live.textContent=n.isStar?(s.en?`Project ${n.name}. Press Enter to focus.`:`專案 ${n.name}，按 Enter 聚焦。`):(s.en?`Memory ${n.id}: ${n.title}. Press Enter to select.`:`記憶 ${n.id}：${n.title}，按 Enter 選取。`);schedule(s)}};
  for(const button of parent.querySelectorAll('[data-action]'))button.onclick=()=>{const action=button.dataset.action;if(action==='reset')reset(s);if(action==='zoom-in')zoom(s,1.25);if(action==='zoom-out')zoom(s,.8);if(action==='motion'){s.userPaused=!s.userPaused;motion(s,s.requestedMotion&&!s.userPaused)}};
  s.reducedChange=()=>motion(s,s.requestedMotion&&!s.userPaused);s.reduced.addEventListener('change',s.reducedChange);s.cleanup=()=>{if(s.disposed)return;remember(s);if(viewOwners.get(viewKey)===s)viewOwners.delete(viewKey);s.disposed=true;cancelAnimationFrame(s.frame);s.observer.disconnect();s.reduced.removeEventListener('change',s.reducedChange);canvas.removeEventListener('wheel',s.wheel);for(const key of ['onpointerdown','onpointermove','onpointerup','onpointercancel','onpointerleave','onkeydown'])canvas[key]=null;for(const b of parent.querySelectorAll('[data-action]'))b.onclick=null;s.nodes=[];s.edges=[];s.projects=[];instances.delete(parent)};return s}
+function updateLanguage(s, parent, english) {
+  if (s.en === english) return;
+  s.en = english;
+  const labels = [
+    [".starview", "aria-label", "專案恆星、核心方法行星與案例衛星圖", "Project, method and case map"],
+    [".sky", "aria-label", "可縮放的知識星圖。左右方向鍵切換節點，Enter 選取，Esc 清除，正負鍵縮放，Home 重置。", "Knowledge map. Use the left and right arrow keys to move, Enter to select, Esc to clear, plus and minus to zoom, and Home to reset."],
+    [".sky-brand strong", "textContent", "識海星圖", "Knowledge map"],
+    [".sky-tools", "aria-label", "星圖視角", "Map controls"],
+    ["[data-action=zoom-out]", "aria-label", "縮小星圖", "Zoom out"],
+    ["[data-action=zoom-out]", "title", "縮小", "Zoom out"],
+    [".zoom-level", "aria-label", "目前縮放", "Zoom level"],
+    ["[data-action=zoom-in]", "aria-label", "放大星圖", "Zoom in"],
+    ["[data-action=zoom-in]", "title", "放大", "Zoom in"],
+    ["[data-action=reset]", "textContent", "置中", "Center"],
+    ["[data-action=reset]", "title", "重新置中星圖", "Recenter map"],
+    [".sky-legend", "aria-label", "關係線圖例", "Relationship legend"],
+  ];
+  for (const [selector, attribute, zh, en] of labels) {
+    const element = parent.querySelector(selector);
+    if (attribute === 'textContent') element.textContent = english ? en : zh;
+    else element.setAttribute(attribute, english ? en : zh);
+  }
+  const legend = english
+    ? ['Related', 'Supports', 'Contradicts', 'Qualifies', 'Supersedes', 'Derived']
+    : ['相關', '支持', '反駁', '條件', '取代', '衍生'];
+  parent.querySelectorAll('.sky-legend span').forEach((node, index) => {
+    node.lastChild.textContent = legend[index];
+  });
+}
 export default function renderComponent(component){const{parentElement,data,setTriggerValue}=component;let s=instances.get(parentElement);if(!s){s=init(parentElement,data?.view_key||component.name||'early_winter_constellation');if(!s)return;instances.set(parentElement,s)}s.emit=setTriggerValue;const payload=data?.payload||{},oldKey=s.layoutKey;
+ updateLanguage(s,parentElement,data?.language==='en');
  layout(s,payload);
- s.methods=payload.view==='methods'&&payload.hierarchy?.configured;s.selected=Number.isInteger(data?.selected_id)&&s.byId.has(data.selected_id)?data.selected_id:null;s.project=typeof data?.project_id==='string'&&s.projectMap.has(data.project_id)?data.project_id:null;s.labels=data?.labels!==false;s.crossLinks=data?.cross_links!==false;s.hover=null;s.drag=null;tooltip(s,null);s.counts.textContent=s.methods?`${s.projects.length} 顆專案恆星 · ${s.nodes.filter(n=>n.hierarchy_role==='method').length} 個核心方法 · ${s.nodes.filter(n=>n.hierarchy_role==='case').length} 個可見案例`:`${s.projects.length} 顆專案恆星 · ${s.nodes.length} 顆記憶行星 · ${s.edges.filter(e=>e.cross_system).length} 條跨星系關係`;parentElement.querySelector('.sky-hint').textContent=s.methods?'恆星＝專案 · 行星＝方法 · 衛星＝案例':'恆星＝專案 · 行星＝記憶 · 點選查看來源';
+ s.methods=payload.view==='methods'&&payload.hierarchy?.configured;s.selected=Number.isInteger(data?.selected_id)&&s.byId.has(data.selected_id)?data.selected_id:null;s.project=typeof data?.project_id==='string'&&s.projectMap.has(data.project_id)?data.project_id:null;s.labels=data?.labels!==false;s.crossLinks=data?.cross_links!==false;s.hover=null;s.drag=null;tooltip(s,null);s.counts.textContent=s.methods?(s.en?`${s.projects.length} projects · ${s.nodes.filter(n=>n.hierarchy_role==='method').length} core methods · ${s.nodes.filter(n=>n.hierarchy_role==='case').length} visible cases`:`${s.projects.length} 顆專案恆星 · ${s.nodes.filter(n=>n.hierarchy_role==='method').length} 個核心方法 · ${s.nodes.filter(n=>n.hierarchy_role==='case').length} 個可見案例`):(s.en?`${s.projects.length} projects · ${s.nodes.length} memories · ${s.edges.filter(e=>e.cross_system).length} cross-system links`:`${s.projects.length} 顆專案恆星 · ${s.nodes.length} 顆記憶行星 · ${s.edges.filter(e=>e.cross_system).length} 條跨星系關係`);parentElement.querySelector('.sky-hint').textContent=s.methods?(s.en?'Star = project · Planet = method · Moon = case':'恆星＝專案 · 行星＝方法 · 衛星＝案例'):(s.en?'Star = project · Planet = memory · Select to view its source':'恆星＝專案 · 行星＝記憶 · 點選查看來源');
  s.layoutKey=s.projects.map(p=>p.id+':'+p.orbit_radius).join('|');s.resize();place(s);syncCamera(s,payload,s.layoutKey!==oldKey);if(data?.animate!==s.requestedMotion){s.requestedMotion=data?.animate!==false;s.userPaused=false}motion(s,s.requestedMotion&&!s.userPaused);schedule(s);return s.cleanup;
 }
 """
@@ -177,7 +209,7 @@ def render_constellation(payload, *, selected_id=None, project_id=None, labels=T
     A trigger of ``0`` clears selection; ``None`` means no new event.
     """
     return _CONSTELLATION(
-        data={"payload": payload, "selected_id": selected_id, "view_key": key,
+        data={"language": tr("zh-Hant", "en"), "payload": payload, "selected_id": selected_id, "view_key": key,
               "project_id": project_id, "cross_links": bool(cross_links),
               "labels": bool(labels), "animate": bool(animate)},
         key=key, height=700, width="stretch", on_selected_id_change=lambda: None, on_project_id_change=lambda: None,

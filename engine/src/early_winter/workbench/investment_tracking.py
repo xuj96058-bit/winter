@@ -330,7 +330,25 @@ def _registration_receipt(result, reused=False):
             for c in result.get("candidates", [])]}
 
 
-def registration_text(receipt):
+def registration_text(receipt, *, output_language="zh-Hant"):
+    if output_language == "en":
+        if receipt.get("status") != "registered":
+            reason = receipt.get("reason") or "Check the tracking status."
+            reasons = {
+                "本次沒有結構化投資建議。": "This reply contains no structured investment recommendation.",
+                "缺少已保存的對話／訊息識別碼。": "The saved conversation or message ID is missing.",
+                "本次沒有需追蹤的投資建議。": "This reply contains no investment recommendation to track.",
+            }
+            return "Tracking conditions were not registered. " + str(reasons.get(reason, reason))
+        details = []
+        for case in receipt["cases"]:
+            line = (f"{case['proxy']} (version {case['version']}) has {len(case['conditions'])} monitorable "
+                    f"conditions and {len(case['unmonitorable_conditions'])} awaiting data. Next review: {case['review_at']}.")
+            if case["action"] != case["intended_action"]:
+                reasons = ", ".join(value.replace("_", " ") for value in case.get("actionability_reasons", []))
+                line += f" The checks changed the proposed action from {case['intended_action']} to {case['action']} ({reasons})."
+            details.append(line)
+        return "Investment tracking registered. " + " ".join(details) + " The tracking service checks conditions and reviews recommendations. It does not place trades."
     if receipt.get("status") != "registered":
         return "條件尚未登記：" + str(receipt.get("reason") or "請查看追蹤狀態。")
     lines = []
