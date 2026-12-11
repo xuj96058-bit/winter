@@ -35,7 +35,6 @@ def interpreter_candidates(root, environ=None, home=None, current=None, which=No
     configured = environ.get("EARLY_WINTER_PYTHON", "").strip()
     if configured:
         paths.append(Path(configured))
-    paths.append(home / "Downloads" / "ndxbots" / ".venv" / "Scripts" / "python.exe")
     if current:
         paths.append(Path(current))
     paths.extend(Path(value) for name in ("python", "python3") if (value := which(name)))
@@ -111,7 +110,7 @@ def ensure_port_available(port):
 
 
 def server_command(python, root, port):
-    return [*python, "-m", "streamlit", "run", str(root / "workbench_app.py"),
+    return [*python, "-m", "streamlit", "run", str(root / "winter_app.py"),
             "--server.address=127.0.0.1", f"--server.port={port}",
             "--server.headless=true", "--browser.serverAddress=127.0.0.1",
             f"--browser.serverPort={port}", "--browser.gatherUsageStats=false"]
@@ -170,12 +169,12 @@ def main(argv=None):
     try:
         python = select_python(ROOT)
         versions = check_dependencies(python, ROOT)
-        if not (ROOT / "workbench_app.py").is_file():
-            raise LaunchError("缺少 workbench_app.py，請確認下載了完整工作台版本。")
+        if not (ROOT / "winter_app.py").is_file():
+            raise LaunchError("缺少 winter_app.py，請確認下載了完整工作台版本。")
         if args.check:
             print(json.dumps({"python": python, "versions": versions,
                               "url": f"http://127.0.0.1:{args.port}",
-                              "app": str(ROOT / "workbench_app.py")}, ensure_ascii=False, indent=2))
+                              "app": str(ROOT / "winter_app.py")}, ensure_ascii=False, indent=2))
             return 0
         return run_server(python, ROOT, args.port, open_browser=not args.no_browser)
     except LaunchError as error:

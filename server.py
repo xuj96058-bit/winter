@@ -2,22 +2,65 @@
 import argparse
 import json
 import logging
+from logging.handlers import RotatingFileHandler
 import os
 from pathlib import Path
 import socket
+import sys
 import time
+from urllib.error import URLError
 from urllib.parse import urlsplit, parse_qs, urlencode
 from urllib.request import ProxyHandler, build_opener
 import webbrowser
 
-from runtime import ROOT, configure, initialize_local_stores
+_BOOT_ROOT = Path(__file__).resolve().parent
 
-configure()
-from news_api import Handler as NewsHandler, WinterServer
-from winter_agents.coordinator import Coordinator
-from winter_agents.department_sources import WorkbenchSources
-from winter_agents.department_paper import PaperExecution
-from ndxbots.order import OrderError
+
+def configure_logging(root: Path = _BOOT_ROOT) -> Path:
+    log_dir = root / "data"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = log_dir / "winter.log"
+    root_logger = logging.getLogger()
+    if not any(
+        isinstance(h, RotatingFileHandler) and Path(getattr(h, "baseFilename", "")) == log_path
+        for h in root_logger.handlers
+    ):
+        handler = RotatingFileHandler(
+            log_path, maxBytes=10 * 1024 * 1024, backupCount=5, encoding="utf-8"
+        )
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        root_logger.setLevel(logging.INFO)
+        root_logger.addHandler(handler)
+    return log_path
+
+
+def _install_excepthook(log_path: Path):
+    def _hook(exc_type, exc_value, exc_tb):
+        if issubclass(exc_type, KeyboardInterrupt):
+            sys.__excepthook__(exc_type, exc_value, exc_tb)
+            return
+        logging.getLogger("winter.startup").critical(
+            "Winter startup/runtime fatal error", exc_info=(exc_type, exc_value, exc_tb)
+        )
+        print(f"[Winter] 嚴重錯誤：{exc_type.__name__}: {exc_value}（詳見 {log_path}）", file=sys.stderr)
+    sys.excepthook = _hook
+
+
+_LOG_PATH = configure_logging(_BOOT_ROOT)
+_install_excepthook(_LOG_PATH)
+
+try:
+    from runtime import ROOT, configure, initialize_local_stores
+
+    configure()
+    from news_api import Handler as NewsHandler, WinterServer
+    from winter_agents.coordinator import Coordinator
+    from winter_agents.department_sources import WorkbenchSources
+    from winter_agents.department_paper import PaperExecution
+    from ndxbots.order import OrderError
+except Exception:
+    logging.getLogger("winter.startup").exception("Failed to import Winter application modules")
+    raise
 
 
 WORKFLOW_PATH = "/api/v1/departments/workflow"
@@ -236,25 +279,38 @@ class Handler(NewsHandler):
             self.output({"error":"請查看 Winter 的執行日誌。"}, 500)
 
 
-def main():
+def _probe_existing_instance(url: str) -> dict | None:
+    try:
+        with build_opener(ProxyHandler({})).open(url + "/api/health", timeout=2) as response:
+            return json.load(response)
+    except (OSError, URLError, ValueError):
+        return None
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--open", action="store_true")
+    parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--background", action="store_true")
     parser.add_argument("--port", default=8766, type=int)
     parser.add_argument("--state-dir", type=Path, default=ROOT / "data/commander")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    open_browser = bool(args.open and not args.no_browser and not args.background)
     url = f"http://127.0.0.1:{args.port}"
-    (ROOT / "data").mkdir(exist_ok=True)
-    logging.basicConfig(filename=ROOT / "data/winter.log", encoding="utf-8", level=logging.INFO)
+    configure_logging(ROOT)
     try:
         httpd = DesktopServer(args.port)
-    except OSError:
-        with build_opener(ProxyHandler({})).open(url + "/api/health", timeout=2) as response:
-            health = json.load(response)
-        if (health.get("service"), health.get("installation")) != ("winter-commander", str(ROOT)):
-            raise RuntimeError("此連接埠已有另一個程式使用。")
-        if args.open:
-            webbrowser.open(url)
-        return
+    except OSError as exc:
+        health = _probe_existing_instance(url)
+        if health and (health.get("service"), health.get("installation")) == ("winter-commander", str(ROOT)):
+            logging.info("Existing Winter instance detected on %s; reusing single instance.", url)
+            if open_browser:
+                webbrowser.open(url)
+            return 0
+        msg = f"連接埠 {args.port} 已被另一個程式使用（{exc}）。請關閉占用程式或改用 --port 8876。"
+        logging.error(msg)
+        print(msg, file=sys.stderr)
+        return 1
     os.environ["WINTER_COMMANDER_URL"] = url
     with httpd:
         initialize_local_stores()
@@ -271,15 +327,18 @@ def main():
         httpd.forward_monitor = start_forward_monitor()
         httpd.daily_news = start_daily_news(args.state_dir.resolve(), ROOT / "engine/modules/news/data/news.sqlite3")
         try:
-            if args.open:
+            if open_browser:
                 webbrowser.open(url)
             httpd.serve_forever()
+        except KeyboardInterrupt:
+            return 0
         finally:
             httpd.daily_news.set()
             httpd.forward_monitor.set()
             daily_monitor.set()
             httpd.a5.close()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

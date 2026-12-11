@@ -10,9 +10,12 @@ import sys
 from datetime import datetime, time, timedelta, timezone
 
 ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "src"))
-sys.path.insert(0, str(ROOT / "modules" / "news"))
+WINTER_ROOT = ROOT.parent
+if str(WINTER_ROOT) not in sys.path:
+    sys.path.insert(0, str(WINTER_ROOT))
+import runtime as _winter_runtime
+
+_winter_runtime.configure(preserve_test_env=os.environ.get("WINTER_ISOLATED_TEST") == "1")
 
 import pandas as pd
 import streamlit as st

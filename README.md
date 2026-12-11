@@ -45,9 +45,39 @@ cd winter
 
 ## 啟動時遇到問題
 
-- 若顯示**找不到 Python**，安裝上方的 64 位元 Python，重新開啟終端，再執行 `.\winter.cmd`。
+- 若顯示**找不到 Python**，安裝上方的 64 位元 Python（實測驗收版本為 **Python 3.14.7**），重新開啟終端，再執行 `.\winter.cmd`。
 - 若**第一次下載中斷**，確認能連到 Python 的套件來源，重新執行 `.\winter.cmd`。只想預先安裝依賴，可執行 `.\winter.cmd --setup-only`。
 - 若 **8766 已被另一個服務使用**，在 PowerShell 執行 `.\winter.cmd --port 8876`，從瀏覽器開啟 [http://127.0.0.1:8876/](http://127.0.0.1:8876/)。
+- 若使用背景／排程模式啟動（不開瀏覽器、失敗不暫停並傳回非零碼）：`.\winter.cmd --background`。
+
+## 日誌、資料庫位置與備份還原
+
+- **應用日誌**：`data/winter.log`（每 10 MB 輪替、保留 5 份；工作台子程序日誌在 `engine/.local/winter-workbench.log`）。模組匯入失敗與啟動例外皆會寫入 traceback。
+- **主要本機資料庫**：
+  - 新聞主庫：`engine/modules/news/data/news.sqlite3`（WAL 模式，`busy_timeout=30000`）
+  - 桌面事件日誌：`data/events.sqlite3` 與 `data/examples.sqlite3`
+  - Commander 對話與預算帳本：`data/commander/winter_a5.sqlite3`
+  - 知識庫與模擬執行帳本：`engine/memory_training/private/knowledge.db`、`vibe_paper_desk.sqlite3`、`weekly_market.sqlite3`、`research.sqlite3`
+  - 工作台對話：`engine/.local/workbench.sqlite3`
+- **SQLite 線上備份與獨立目錄試還原**：
+
+```powershell
+.\engine\.venv\Scripts\python.exe -B .\scripts\step0_backup_and_verify.py
+```
+
+## 依賴分離、統一測試與舊入口盤點
+
+- **基礎工作台與選配工具**在 `pyproject.toml` 分開列出：基礎工作台使用 `requirements-winter.txt`（對應 `engine\.venv`）；`qlib`、`gsquant`、`documents`、`vibe`、`yahoo-mcp` 各自維護獨立虛擬環境，互不污染。
+- **統一隔離測試（不碰本機正式資料庫）**：
+
+```powershell
+$env:WINTER_ISOLATED_TEST = "1"
+.\engine\.venv\Scripts\python.exe -B -m unittest tests/test_step1_news_merge_regression.py tests/test_step2_launcher_and_logging.py tests/test_step3_budget_and_real_guard.py tests/test_step4_retry_cas_and_sqlite.py tests/test_step5_news_report_kb_fixes.py tests/test_step7_dispatch_and_workers.py -v
+```
+
+- **保留的論文重現腳本**：`engine/run.py`、`engine/train.py`、`engine/train_v3.py`、`engine/train_v4.py`、`engine/replay_v4.py`。
+- **工作台單一入口**：`/` 固定開啟 `engine/winter_app.py`，`/news` 保留新聞頁；舊 `engine/workbench_app.py` 僅暫留以相容 `engine/ui_tests/` 既有 UI 測試遷移。
+- **更新桌面捷徑與註冊登入排程（選用，由使用者審閱後手動執行）**：見 `scripts/step2_update_shortcut.ps1` 與 `scripts/step4_register_login_task.ps1`。
 
 ## 專案來源
 

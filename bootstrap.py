@@ -63,6 +63,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8766, help="local Winter gateway port")
     parser.add_argument("--no-browser", action="store_true", help="start the service without opening a browser")
+    parser.add_argument("--background", action="store_true", help="start in non-interactive background mode")
     parser.add_argument("--setup-only", action="store_true", help="prepare dependencies and exit")
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
@@ -84,7 +85,11 @@ def main():
         return 0
     print(f"Opening Winter at http://127.0.0.1:{args.port}/  (Ctrl+C to stop)", flush=True)
     command = [str(APP_ENV / PYTHON), "-B", str(ROOT / "server.py"), "--port", str(args.port)]
-    if not args.no_browser:
+    if args.background:
+        command.append("--background")
+    elif args.no_browser:
+        command.append("--no-browser")
+    else:
         command.append("--open")
     return subprocess.run(command, cwd=ROOT).returncode
 
