@@ -10,12 +10,13 @@ from pathlib import Path
 import sqlite3
 import subprocess
 
+from runtime import storage_root
 from . import custom_pool_data as pool
 from .sector_history_archive import SYMBOLS as SECTOR_SYMBOLS
 from .equity_etfs import THEMATIC_PARENTS
 
 SYMBOLS = ("AAPL", "COST", "NVDA")
-DB_PATH = Path(__file__).resolve().parents[1] / "data" / "commander" / "news_signal_market.sqlite3"
+DB_PATH = storage_root() / "data" / "commander" / "news_signal_market.sqlite3"
 NY = pool.NY
 LAG = timedelta(minutes=15)
 FROZEN_END = date.fromisoformat(pool.END)

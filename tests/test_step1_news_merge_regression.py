@@ -4,7 +4,6 @@ from __future__ import annotations
 from contextlib import closing
 import inspect
 import json
-import os
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -42,8 +41,10 @@ def capture_db_and_config_fingerprint(news_db: Path, events_db: Path, sources_js
     events_rows = []
     if events_db.is_file() and events_db.stat().st_size > 0:
         with closing(sqlite3.connect(events_db.resolve().as_uri() + "?mode=ro", uri=True)) as con:
-            if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='events'").fetchone():
-                events_rows = [list(r) for r in con.execute("SELECT id, event_key, revision FROM events ORDER BY id")]
+            events_rows = [list(r) for r in con.execute(
+                "SELECT e.id,e.lead,e.revision,r.revision,r.data FROM journal_events e "
+                "JOIN journal_revisions r ON r.event=e.id ORDER BY e.id,r.revision"
+            )]
 
     raw_sources = json.loads(sources_json.read_text(encoding="utf-8"))
     source_states = sorted(
@@ -63,7 +64,6 @@ def capture_db_and_config_fingerprint(news_db: Path, events_db: Path, sources_js
 class TestStep1NewsMergeRegression(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        os.environ["WINTER_ISOLATED_TEST"] = "1"
         runtime.configure(preserve_test_env=True)
 
     def test_01_single_package_and_config_resolution(self):
@@ -135,9 +135,9 @@ class TestStep1NewsMergeRegression(unittest.TestCase):
                 self.assertEqual(found_again[0]["id"], article_id)
 
             sources = WorkbenchSources(news_copy, research_copy, knowledge_db=kb_copy)
-            dept_hits = sources.search_news("Step1 合併驗證範例新聞", limit=5) if hasattr(sources, "search_news") else []
-            if dept_hits:
-                self.assertEqual(dept_hits[0]["id"], article_id)
+            dept_hits = sources.search("Step1 合併驗證範例新聞", "2026-12-12")
+            self.assertEqual([hit["event_id"] for hit in dept_hits], ["article:" + article_id])
+            self.assertEqual(dept_hits[0]["url"], "https://example.invalid/winter-step1-sample")
 
             fp = capture_db_and_config_fingerprint(
                 news_copy, tmp_dir / "events.sqlite3", EXPECTED_CFG_DIR / "news_sources.json"
@@ -168,6 +168,63 @@ class TestStep1NewsMergeRegression(unittest.TestCase):
             fetched = Journal(jpath).get(ev1["id"])
             self.assertIsNotNone(fetched)
             self.assertEqual(fetched["id"], ev1["id"])
+
+    def test_06_migrate_legacy_copy_then_collect_public_feed_twice(self):
+        from unittest.mock import patch
+        from early_winter_news.event_store import EventStore
+        from early_winter_news.feeds import Article
+        from early_winter_news.journal import Journal
+        from early_winter_news.news_store import NewsStore
+        from feeds_bridge import collect
+        from winter_agents.department_sources import WorkbenchSources
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            news_db, journal_db = root / "news.sqlite3", root / "events.sqlite3"
+            def fingerprint():
+                return capture_db_and_config_fingerprint(news_db, journal_db, EXPECTED_CFG_DIR / "news_sources.json")
+
+            old = Article("rthk_finance", "RTHK", "media", "hong_kong", "Archived story",
+                          "https://example.invalid/old", "2026-12-10T08:00:00+08:00",
+                          "Old summary", "Old body text", "full_text", "old")
+            # Simulate a database created by the code before claim columns existed.
+            with patch.object(NewsStore, "_migrate_analysis_tracking", return_value=None), NewsStore(news_db) as db:
+                db.ingest([old.to_dict()], queue_notifications=False)
+                old_id = db.export_articles()[0]["id"]
+            with EventStore(news_db) as db:
+                event = db.create_event(old.title)
+                db.create_revision(event["id"], article_ids=[old_id], sources=[old.to_dict()],
+                                   brief={"summary": old.summary}, metadata={}, input_hash="legacy")
+            Journal(journal_db).publish(dict(title=old.title, body=old.content, summary=old.summary,
+                                            url=old.url, publisher=old.source_name, kind="report",
+                                            published_at=old.published_at))
+            before = fingerprint()
+            self.assertTrue(all(before.values()))
+            with NewsStore(news_db) as db:
+                self.assertEqual(db.pending()[0]["id"], old_id)
+            self.assertEqual(before, fingerprint())
+
+            fresh = Article("rthk_finance", "RTHK", "media", "hong_kong", "New feed article",
+                            "https://example.invalid/fresh", "2026-12-11T08:00:00+08:00",
+                            "New summary", "Fresh report body.", "full_text", "fresh")
+            for iteration in range(2):
+                journal = Journal(journal_db)
+                result = collect(journal, root, ["rthk_finance"], lambda *_a, **_kw: [fresh], news_db=news_db)
+                self.assertEqual(result["processed"], 1)
+                self.assertEqual(len(journal.events(fresh.title)), 1)
+                rows = WorkbenchSources(news_db, root / "research.sqlite3").search(fresh.title, "2026-12-12")
+                self.assertEqual([r["url"] for r in rows], [fresh.url])
+                after = fingerprint()
+                self.assertEqual(len(after["article_ids"]), 2)
+                self.assertEqual(len(after["desktop_events"]), 2)
+                self.assertEqual(set(after["article_ids"]), {old_id, rows[0]["event_id"].removeprefix("article:")})
+                for key, values in before.items():
+                    for value in values:
+                        self.assertIn(value, after[key], key)
+                if iteration == 0:
+                    first = after
+                else:
+                    self.assertEqual(after, first)
 
 
 if __name__ == "__main__":

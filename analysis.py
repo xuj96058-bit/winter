@@ -166,7 +166,7 @@ def _handoff(source, monitor, observations):
     return None, "提交的觀察值未能按原文核對指標、數值與單位；研究條件暫未觸發。"
 
 
-def _ai_analysis(source, data_dir):
+def _ai_analysis(source, data_dir, *, news_db=None):
     provider_name = os.getenv("WINTER_NEWS_PROVIDER", "").strip().lower() or "deepseek"
     # Resolve from this process only. The optional package uses winter's own
     # provider configuration. No old checkout, key file or runtime is searched.
@@ -194,7 +194,7 @@ def _ai_analysis(source, data_dir):
                "content": source["body"], "source_kind": source["kind"], "content_scope": "provided_text",
                "tickers": [source["ticker"]] if source.get("ticker") else []}
     try:
-        with EventStore(Path(data_dir) / "news.sqlite3") as store:
+        with EventStore(news_db or Path(data_dir) / "news.sqlite3") as store:
             revision = analyze_event([article], topic=source.get("topic") or source["title"], store=store,
                                      provider=provider_name, api_key=api_key,
                                      model=os.getenv("WINTER_NEWS_MODEL", "").strip() or None)
@@ -227,7 +227,7 @@ def _ai_analysis(source, data_dir):
                                "source_ids": brief["summary"]["source_ids"]}}
 
 
-def analyze_article(payload, data_dir):
+def analyze_article(payload, data_dir, *, news_db=None):
     """Return a flat Journal.publish payload. Only explicit ai mode uses a provider."""
     if not isinstance(payload, dict):
         raise ValueError("新聞輸入須為物件。")
@@ -237,7 +237,7 @@ def analyze_article(payload, data_dir):
         raise ValueError("分析模式須為 extractive 或 ai。")
     handoff, caveat = _handoff(source, payload.get("monitor"), payload.get("observations", []))
     if mode == "ai":
-        record = _ai_analysis(source, data_dir)
+        record = _ai_analysis(source, data_dir, news_db=news_db)
     else:
         facts = _excerpts(source["body"])
         record = {"title": source["title"], "summary": facts[0], "facts": facts, "caveats": []}

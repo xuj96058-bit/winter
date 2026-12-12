@@ -13,6 +13,7 @@ from analysis import analyze_article
 from archive_view import archive_html, catalog
 from early_winter_news.journal import Journal
 from feeds_bridge import collect
+from runtime import storage_root
 from workbench import Workbench
 
 
@@ -64,12 +65,19 @@ class WinterServer(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, port=PORT, data_dir=None):
-        self.data_dir = Path(data_dir or ROOT / "data").resolve()
-        self.data_dir.mkdir(parents=True, exist_ok=True)
-        self.journal = Journal(self.data_dir / "events.sqlite3")
-        self.demo = Journal(self.data_dir / "examples.sqlite3")
+        from early_winter_news.news_store import DEFAULT_DB_PATH
+        self.data_dir = Path(data_dir or storage_root() / "data").resolve()
+        self.news_db = self.data_dir / "news.sqlite3" if data_dir is not None else DEFAULT_DB_PATH
         self.workbench = Workbench(ROOT)
+        # A second launcher should not open or migrate the first process's journals.
         super().__init__(("127.0.0.1", port), Handler)
+        try:
+            self.data_dir.mkdir(parents=True, exist_ok=True)
+            self.journal = Journal(self.data_dir / "events.sqlite3")
+            self.demo = Journal(self.data_dir / "examples.sqlite3")
+        except BaseException:
+            self.server_close()
+            raise
 
     def server_close(self):
         self.workbench.stop()
@@ -171,12 +179,13 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("請提交 JSON 物件。")
             path = urlsplit(self.path).path
             if path == "/api/events":
-                item = analyze_article(payload,self.server.data_dir)
+                item = analyze_article(payload, self.server.data_dir, news_db=self.server.news_db)
                 return self.output(self.server.journal.publish(item),201)
             if path == "/api/demo":
                 return self.output({**archive_example(self.server.demo),"sampled":True})
             if path == "/api/collect":
-                return self.output(collect(self.server.journal,self.server.data_dir,payload.get("sources")))
+                return self.output(collect(self.server.journal, self.server.data_dir, payload.get("sources"),
+                                           news_db=self.server.news_db))
             if path == "/api/workbench":
                 view = payload.get("view","")
                 if view not in ("","memory","weekly"):
@@ -200,7 +209,7 @@ def main():
     parser.add_argument("--port",type=int,default=PORT)
     parser.add_argument("--open",action="store_true")
     args = parser.parse_args()
-    data = ROOT / "data"
+    data = storage_root() / "data"
     data.mkdir(exist_ok=True)
     logging.basicConfig(filename=data/"winter.log",level=logging.INFO,encoding="utf-8")
     url = f"http://127.0.0.1:{args.port}"

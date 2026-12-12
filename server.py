@@ -16,7 +16,8 @@ import webbrowser
 _BOOT_ROOT = Path(__file__).resolve().parent
 
 
-def configure_logging(root: Path = _BOOT_ROOT) -> Path:
+def configure_logging(root: Path | None = None) -> Path:
+    root = root if root is not None else _BOOT_ROOT
     log_dir = root / "data"
     log_dir.mkdir(parents=True, exist_ok=True)
     log_path = log_dir / "winter.log"
@@ -46,11 +47,16 @@ def _install_excepthook(log_path: Path):
     sys.excepthook = _hook
 
 
+# Enable logging before loading the rest of the application. Test logs belong
+# beside the temporary journals, never inside the developer's working copy.
+if os.environ.get("WINTER_ISOLATED_TEST") == "1":
+    from runtime import storage_root
+    _BOOT_ROOT = storage_root()
 _LOG_PATH = configure_logging(_BOOT_ROOT)
 _install_excepthook(_LOG_PATH)
 
 try:
-    from runtime import ROOT, configure, initialize_local_stores
+    from runtime import ROOT, SERVICE_LOCK, configure, initialize_local_stores, storage_root, try_file_lock
 
     configure()
     from news_api import Handler as NewsHandler, WinterServer
@@ -297,32 +303,49 @@ def main(argv=None):
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--background", action="store_true")
     parser.add_argument("--port", default=8766, type=int)
-    parser.add_argument("--state-dir", type=Path, default=ROOT / "data/commander")
+    parser.add_argument("--workers", type=int, choices=(1, 2, 3), default=1)
+    parser.add_argument("--state-dir", type=Path, default=storage_root() / "data/commander")
     args = parser.parse_args(argv)
+    if not 1 <= args.port <= 65535:
+        parser.error("port must be between 1 and 65535")
     open_browser = bool(args.open and not args.no_browser and not args.background)
     url = f"http://127.0.0.1:{args.port}"
-    configure_logging(ROOT)
-    try:
-        httpd = DesktopServer(args.port)
-    except OSError as exc:
-        health = _probe_existing_instance(url)
-        if health and (health.get("service"), health.get("installation")) == ("winter-commander", str(ROOT)):
-            logging.info("Existing Winter instance detected on %s; reusing single instance.", url)
-            if open_browser:
-                webbrowser.open(url)
-            return 0
-        msg = f"連接埠 {args.port} 已被另一個程式使用（{exc}）。請關閉占用程式或改用 --port 8876。"
-        logging.error(msg)
-        print(msg, file=sys.stderr)
-        return 1
+    configure_logging(storage_root())
+    # The constructor itself opens the journals. Hold the service lock from
+    # before that first write through Workbench shutdown, even on another port.
+    with try_file_lock(storage_root() / SERVICE_LOCK) as acquired:
+        if not acquired:
+            return _reuse_or_fail(url, open_browser, "此 Winter 安裝正在運行或備份中。")
+        try:
+            httpd = DesktopServer(args.port)
+        except OSError as exc:
+            return _reuse_or_fail(url, open_browser, f"Winter 啟動失敗（連接埠 {args.port}）{exc}")
+        return _serve(httpd, args, url, open_browser)
+
+
+def _reuse_or_fail(url, open_browser, message):
+    health = _probe_existing_instance(url)
+    if (isinstance(health, dict) and health.get("service") == "winter-commander"
+            and health.get("installation") == str(ROOT)):
+        logging.info("Reusing existing Winter instance on %s.", url)
+        if open_browser:
+            webbrowser.open(url)
+        return 0
+    logging.error(message)
+    print(message, file=sys.stderr)
+    return 1
+
+
+def _serve(httpd, args, url, open_browser):
     os.environ["WINTER_COMMANDER_URL"] = url
-    os.environ.setdefault("WINTER_BUDGET_DB", str(args.state_dir.resolve() / "winter_a5.sqlite3"))
+    os.environ["WINTER_BUDGET_DB"] = str(args.state_dir.resolve() / "winter_a5.sqlite3")
     with httpd:
         initialize_local_stores()
-        private = ROOT / "engine/memory_training/private"
-        sources = WorkbenchSources(ROOT / "engine/modules/news/data/news.sqlite3", private / "research.sqlite3",
+        private = storage_root() / "engine/memory_training/private"
+        sources = WorkbenchSources(httpd.news_db, private / "research.sqlite3",
                                    knowledge_db=private / "knowledge.db")
-        httpd.a5 = Coordinator(args.state_dir.resolve(), news_journal=httpd.journal, workbench_sources=sources)
+        httpd.a5 = Coordinator(args.state_dir.resolve(), news_journal=httpd.journal, workbench_sources=sources,
+                               worker_count=args.workers)
         httpd.paper = PaperExecution(httpd.a5.workflow)
         httpd.RequestHandlerClass = Handler
         from winter_agents.forward_monitor import start_monitor as start_forward_monitor
@@ -330,7 +353,7 @@ def main(argv=None):
         from winter_agents.daily_news_schedule import start_monitor as start_daily_news
         daily_monitor = start_monitor(coordinator=httpd.a5)
         httpd.forward_monitor = start_forward_monitor()
-        httpd.daily_news = start_daily_news(args.state_dir.resolve(), ROOT / "engine/modules/news/data/news.sqlite3")
+        httpd.daily_news = start_daily_news(args.state_dir.resolve(), httpd.news_db)
         try:
             if open_browser:
                 webbrowser.open(url)

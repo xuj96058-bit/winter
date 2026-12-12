@@ -17,7 +17,8 @@ from winter_agents import chat_ui
 class AssistantWorkspaceTests(unittest.TestCase):
     def setUp(self):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(patch.dict(os.environ, {"EARLY_WINTER_KNOWLEDGE_DB": str(folder/"knowledge.db"),
+        self.enterContext(patch.dict(os.environ, {"WINTER_TEST_ROOT": str(folder),
+                                                   "EARLY_WINTER_KNOWLEDGE_DB": str(folder/"knowledge.db"),
                                                    "EARLY_WINTER_WORKBENCH_DB": str(folder/"workbench.db")}))
         self.enterContext(patch("dotenv.load_dotenv", return_value=False))
         self.enterContext(patch("early_winter.workbench.settings.connection_values", return_value=("openai","gpt-6.2-sol","",True,False)))

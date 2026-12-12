@@ -8,13 +8,14 @@ from pathlib import Path
 import sqlite3
 
 from . import news_signal_events, news_signal_risk
+from runtime import storage_root
 
 DEFAULT_DAY = "2026-11-05"
 DEFAULT_CAPITAL = 100000
 VERSION = "news-intent-v1"
 MANAGED_VERSION = "news-intent-manager-v2"
 MODE = "historical_intents_only"
-DB_PATH = Path(__file__).resolve().parents[1] / "data" / "commander" / "news_signal_intents.sqlite3"
+DB_PATH = storage_root() / "data" / "commander" / "news_signal_intents.sqlite3"
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS replay_runs (

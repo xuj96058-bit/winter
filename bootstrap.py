@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from hashlib import sha256
 import os
 from pathlib import Path
+import platform
 import struct
 import subprocess
 import sys
@@ -62,6 +63,8 @@ def install(folder, stamp, command, *, receipt=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8766, help="local Winter gateway port")
+    parser.add_argument("--workers", type=int, choices=(1, 2, 3), default=1,
+                        help="number of concurrent Commander workers (default: 1)")
     parser.add_argument("--no-browser", action="store_true", help="start the service without opening a browser")
     parser.add_argument("--background", action="store_true", help="start in non-interactive background mode")
     parser.add_argument("--setup-only", action="store_true", help="prepare dependencies and exit")
@@ -71,11 +74,16 @@ def main():
     if sys.version_info < (3, 12) or struct.calcsize("P") != 8:
         raise RuntimeError("Install 64-bit Python 3.12 or later, then run Winter again.")
     manifest = ROOT / "requirements-winter.txt"
+    locked = (os.name == "nt" and platform.machine().lower() in {"amd64", "x86_64"}
+              and sys.implementation.name == "cpython" and sys.version_info[:2] == (3, 14))
+    lock = ROOT / "requirements-winter-win-py314.lock"
     with setup_lock():
         app_stamp = requirements_stamp([manifest, ENGINE / "requirements-ui-tested.txt",
-                                       ENGINE / "requirements-ui.txt", ENGINE / "requirements.txt"])
+                                       ENGINE / "requirements-ui.txt", ENGINE / "requirements.txt",
+                                       *([lock] if locked else [])])
         install(APP_ENV, app_stamp, [str(APP_ENV / PYTHON), "-m", "pip", "install",
-                                    "--disable-pip-version-check", "-r", str(manifest)])
+                                    "--disable-pip-version-check", "-r", str(manifest),
+                                    *(["-c", str(lock)] if locked else [])])
         yahoo_setup = ENGINE / "scripts/setup_yahoo_mcp.py"
         yahoo_stamp = requirements_stamp([ENGINE / "requirements-yahoo-mcp.txt", yahoo_setup])
         install(YAHOO_ENV, yahoo_stamp, [str(APP_ENV / PYTHON), str(yahoo_setup)],
@@ -84,7 +92,8 @@ def main():
         print("Winter dependencies are ready.")
         return 0
     print(f"Opening Winter at http://127.0.0.1:{args.port}/  (Ctrl+C to stop)", flush=True)
-    command = [str(APP_ENV / PYTHON), "-B", str(ROOT / "server.py"), "--port", str(args.port)]
+    command = [str(APP_ENV / PYTHON), "-B", str(ROOT / "server.py"), "--port", str(args.port),
+               "--workers", str(args.workers)]
     if args.background:
         command.append("--background")
     elif args.no_browser:

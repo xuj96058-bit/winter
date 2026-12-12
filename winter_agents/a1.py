@@ -11,11 +11,12 @@ import re
 import sqlite3
 import sys
 
+from runtime import storage_root
 from .output_language import source_quote, wording
 
 INSTALL = Path(__file__).resolve().parents[1]
 ENGINE = INSTALL / "engine"
-PRIVATE = ENGINE / "memory_training" / "private"
+PRIVATE = storage_root() / "engine" / "memory_training" / "private"
 WEEKLY_DB = PRIVATE / "weekly_market.sqlite3"
 
 SECTORS = {
@@ -283,7 +284,7 @@ def run_report(task, progress):
     elif may_collect:
         from early_winter.weekly_workflow import generate_week
         progress(t("正在整理所選週的行情與有日期的公開資料。", "Collecting the selected week's market data and dated public releases."))
-        report = generate_week(requested_week, db_path=WEEKLY_DB, news_db=ENGINE/"modules/news/data/news.sqlite3",
+        report = generate_week(requested_week, db_path=WEEKLY_DB, news_db=storage_root() / "engine/modules/news/data/news.sqlite3",
                                output_language=language)
     else:
         raise ValueError(t("此截止時間前沒有已保存且符合條件的週報版本。可使用較後的研究截止時間，再選擇所需的歷史週報。", "No matching archived weekly edition was available by this cutoff. Select a later research cutoff or a different report."))
