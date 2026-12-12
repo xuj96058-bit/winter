@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
+from unittest.mock import patch
 from pathlib import Path
 import sys
 import tempfile
@@ -71,7 +73,8 @@ class TestStep6BacktestAndForwardLedger(unittest.TestCase):
             self.assertEqual(set(scen["paired_bootstrap"]), {"block_5d", "block_10d", "block_20d"})
             self.assertIn("max_underwater_sessions", scen["v04_metrics"])
 
-    def test_freeze_immutability_and_append_only_corrections(self):
+    @patch.object(ledger, "_now", return_value=datetime(2026, 12, 11, 20, tzinfo=timezone.utc))
+    def test_freeze_immutability_and_append_only_corrections(self, clock):
         with tempfile.TemporaryDirectory() as tmp:
             t = Path(tmp)
             fp = ledger.freeze_strategy_version(
