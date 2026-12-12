@@ -16,9 +16,39 @@ import step6_compare_v04_bootstrap as compare
 import step6_forward_ledger as ledger
 import step6_rebuild_pit_inputs as pit
 import step6_replay_pit as runner
+import step6_audit_replay as audit
 
 
 class TestStep6Integrity(unittest.TestCase):
+    def test_prefix_audit_rejects_lookahead_and_wrong_trade_dates_or_fees(self):
+        dates = pd.bdate_range("2025-05-02", periods=3)
+        scores = pd.DataFrame(dict(date=dates, code="US.A", rank=[1, 2, 3]))
+        first = scores.iloc[:2].copy()
+        self.assertEqual(audit.compare_prefix(scores, first, dates[1]), 2)
+        with self.assertRaises(AssertionError):
+            audit.compare_prefix(scores.assign(rank=[2, 2, 3]), first, dates[1])
+        with self.assertRaises(ValueError):
+            audit.compare_prefix(scores, first.iloc[:1], dates[1])
+        curve = pd.DataFrame(dict(date=dates, cost=[0., 1., 0.]))
+        fills = pd.DataFrame(dict(signal_date=[dates[0]], date=[dates[1]], cost=[1.], signed_notional=[-1000.]))
+        self.assertEqual(audit.check_fills(fills, curve), 1)
+        for invalid in (fills.assign(date=dates[0]), fills.assign(date=dates[2]), fills.assign(cost=0)):
+            with self.assertRaises(ValueError):
+                audit.check_fills(invalid, curve)
+        with self.assertRaises(ValueError):
+            audit.check_fills(fills, curve.assign(cost=0))
+
+    def test_treasury_alignment_preserves_strict_lag_across_datetime_units(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "DGS3MO.csv"
+            source.write_text("date,DGS3MO\n2025-05-01,3.5\n2025-05-02,9.0\n2025-05-05,40.0\n")
+            for unit in ("ns", "us", "ms"):
+                with self.subTest(unit=unit):
+                    dates = pd.DatetimeIndex(["2025-05-05", "2025-05-06"]).as_unit(unit)
+                    _, alignment = runner.load_risk_free(source, dates)
+                    self.assertEqual(alignment.annual_percent.tolist(), [3.5, 9.0])
+                    self.assertTrue((alignment.available_date < alignment.date).all())
+
     def test_timestamp_cutoff_dst_early_close_and_invalid_release(self):
         raw = pd.DataFrame({"date": ["2026-07-01", "2026-07-01", "2026-01-02", "2026-01-02"],
                             "first_available_at": ["2026-07-01T20:01:00Z", "2026-07-01T20:00:00Z",

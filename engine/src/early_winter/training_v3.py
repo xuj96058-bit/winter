@@ -97,14 +97,16 @@ def load_risk_free(path, dates):
     if "DGS3MO" not in raw or raw.empty:
         raise ValueError("Expected FRED DGS3MO observations")
     raw = raw.rename(columns={raw.columns[0]: "observation_date"})
-    raw["observation_date"] = pd.to_datetime(raw.observation_date)
+    # CSV dates and Parquet calendars can use different datetime units.
+    # merge_asof requires identical units even for midnight timestamps.
+    raw["observation_date"] = pd.to_datetime(raw.observation_date).dt.as_unit("ns")
     raw["annual_percent"] = pd.to_numeric(raw.DGS3MO, errors="coerce")
     raw = raw.dropna(subset=["annual_percent"]).sort_values("observation_date")
     if raw.observation_date.duplicated().any() or (raw.annual_percent <= -100).any():
         raise ValueError("Invalid risk-free source")
     # H.15 can publish the following business day. Require a further strictly earlier date.
     raw["available_date"] = raw.observation_date + pd.offsets.BDay(1)
-    aligned = pd.merge_asof(pd.DataFrame({"date": pd.DatetimeIndex(dates)}),
+    aligned = pd.merge_asof(pd.DataFrame({"date": pd.DatetimeIndex(dates).as_unit("ns")}),
                             raw[["observation_date", "available_date", "annual_percent"]],
                             left_on="date", right_on="available_date", direction="backward", allow_exact_matches=False)
     if aligned.annual_percent.isna().any():

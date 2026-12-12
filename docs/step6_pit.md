@@ -22,6 +22,14 @@ python engine/scripts/step6_rebuild_pit_inputs.py --membership inputs/ndx.csv in
 
 ## 2. 重播原有 v0.4 與固定半倉
 
+若原封存缺少個別五分鐘交易日，而你有另一份同一標的、相同計價與調整方式的原生行情，可以先執行下方命令。先核對兩個供應來源的價格基準與交易日曆。這個工具不會用日線代替五分鐘成交，也不會用其他來源補齊同一日內的斷點。
+
+```powershell
+python engine/scripts/step6_supplement_intraday.py --source inputs/intraday --extra inputs/bars --additional inputs/raw --target outputs/combined-k5
+```
+
+原資料為 `kline/US_SYMBOL.parquet`，使用帶時區的 `bar_end`。第二份為 `US_SYMBOL_5m.parquet`，可選第三份為 `US_SYMBOL.parquet`，兩者使用帶時區的 `ts`。時間均為五分鐘結束時間，並需要 `code,open,high,low,close,volume,turnover`。工具逐日按上述順序取用資料，記錄檔案 SHA-256。只有 `sources.json` 出現後才可使用新目錄。下方兩個命令的 `--intraday-dir` 必須指向同一份資料。
+
 ```powershell
 python engine/scripts/step6_replay_pit.py --pit-dir outputs/pit-01 --frozen-dir inputs/frozen-v04 --intraday-dir inputs/intraday --risk-free inputs/DGS3MO.csv --out-dir outputs/replay-01
 ```
@@ -31,6 +39,14 @@ python engine/scripts/step6_replay_pit.py --pit-dir outputs/pit-01 --frozen-dir 
 - 預設使用價量策略。加上 `--require-signal` 才會限定當日已公布訊號的個股，這會改變候選池。訊號只用於准入，數值不會加入評分。
 - 系統從價量重建因子，先按歷史成分、停牌與價格篩選，再計算橫截面排名與持倉規則。原生模擬器重播基準、主方案與固定半倉，三者須在共同暖身期結束時有相同交易及帳戶紀錄。各方案調整後的指令在下一交易日模擬執行。
 - `pit_replay_report.json` 是成功完成的標誌。其餘檔案包含各方案的持倉、指令、模擬成交與稽核資料。每份 `curve.csv` 包括暖身期，`validation_curve.csv` 則只含比較期。
+
+### 驗證日期、費用及截斷前後的選股
+
+```powershell
+python engine/scripts/step6_audit_replay.py --pit-dir outputs/pit-01 --replay-dir outputs/replay-01 --intraday-dir inputs/intraday --out outputs/verified-01.json
+```
+
+工具核對快照和重播輸出的雜湊、逐筆與每日費用、交易日、成分資格及利率時點。它會在第一個驗證區間之前截斷行情，重新建立此前的排名，按日期與股票逐欄比對。若有差異則中止。結果會列出缺價的成分股交易日。排名一致仍可能受到資料供應商的事後價格修訂、缺少已退市股票、成分起訖日或停牌資料不完整等影響。評估新策略需要另行保留未曾看過的期間。
 
 ## 3. 解讀成本敏感度
 
