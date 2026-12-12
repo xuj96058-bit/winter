@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from early_winter_news.analysis_errors import ModelResponseError
-from early_winter_news.event_analysis import EventBrief, _context, _current_sources, analyze_event, brief_to_analysis, parse_event_brief
+from early_winter_news.event_analysis import EventBrief, WORKFLOW_VERSION, _context, _current_sources, analyze_event, brief_to_analysis, parse_event_brief
 from early_winter_news.event_store import EventStore, EventStoreError
 
 
@@ -100,7 +100,7 @@ class EventAnalysisTests(unittest.TestCase):
         self.seed_responses(brief("maintained"))
         updated = self.run_analysis(event_id=old["event_id"])
         self.assertNotEqual(updated["id"], old["id"])
-        self.assertEqual(updated["metadata"]["workflow_version"], 4)
+        self.assertEqual(updated["metadata"]["workflow_version"], WORKFLOW_VERSION)
         self.assertEqual(self.store.list_revisions(old["event_id"])[1]["brief"], old["brief"])
         cached = self.run_analysis(event_id=old["event_id"])
         self.assertEqual(cached["id"], updated["id"])
@@ -184,16 +184,15 @@ class EventAnalysisTests(unittest.TestCase):
         self.assertNotIn("impact_scores", legacy)
         self.assertEqual(brief_to_analysis(legacy).extraction.entities, ["TEST"])
 
-    def test_new_writer_omitting_scores_is_rejected_before_save_or_review(self):
+    def test_new_writer_omitting_scores_succeeds_without_fabricating_ratings(self):
         candidate = brief()
         candidate.pop("impact_scores")
-        self.responses = [plan(), candidate]
-        with self.assertRaises(ModelResponseError):
-            self.run_analysis()
-        self.assertEqual(self.store.list_events(), [])
-        self.assertEqual([row[0] for row in self.packets], ["planning", "writing"])
+        self.responses = [plan(), candidate, {"brief": candidate, "findings": [], "verdict": "pass"}]
+        saved = self.run_analysis()
+        self.assertEqual(saved["brief"]["impact_scores"], [])
+        self.assertEqual([row[0] for row in self.packets], ["planning", "writing", "reviewing"])
 
-    def test_reviewer_omitting_scores_preserves_scored_draft_as_failed_review(self):
+    def test_reviewer_omitting_scores_succeeds_in_v5(self):
         candidate = brief()
         candidate["impact_scores"] = [{"target": "Company", "bullish_score": 6, "bearish_score": 2,
             "reason": paragraph("Demand supports sales while input costs pressure profit.")}]
@@ -201,9 +200,8 @@ class EventAnalysisTests(unittest.TestCase):
         reviewed.pop("impact_scores")
         self.responses = [plan(), candidate, {"brief": reviewed, "findings": [], "verdict": "pass"}]
         saved = self.run_analysis()
-        self.assertEqual(saved["metadata"]["review_status"], "failed")
-        self.assertEqual(saved["brief"]["impact_scores"], candidate["impact_scores"])
-        self.assertEqual(saved["brief"], saved["original_brief"])
+        self.assertEqual(saved["metadata"]["review_status"], "needs_review")
+        self.assertEqual(saved["brief"]["impact_scores"], [])
         self.assertEqual(saved["metadata"]["api_call_count"], 3)
 
     def test_score_type_and_range_validation_rejects_non_integer_or_out_of_range_values(self):
@@ -311,8 +309,9 @@ class EventAnalysisTests(unittest.TestCase):
         writing = next(packet for stage, packet, _ in self.packets if stage == "writing")
         reviewing = next(packet for stage, packet, _ in self.packets if stage == "reviewing")
         expected_schema = EventBrief.model_json_schema()
+        expected_schema["properties"].pop("impact_scores", None)
+        expected_schema.get("$defs", {}).pop("ImpactScore", None)
         self.assertNotIn("impact_scores", expected_schema["required"])
-        expected_schema["required"].append("impact_scores")
         self.assertEqual(writing["writer_schema"], expected_schema)
         self.assertEqual(reviewing["writer_schema"], writing["writer_schema"])
         mechanism = writing["writer_schema"]["$defs"]["EventImpact"]["properties"]["mechanism"]

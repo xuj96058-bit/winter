@@ -6,7 +6,20 @@ from .chat_ui import tr
 
 
 def _budget():
-    from .research_budget import set_task_limit, task_limit
+    from .research_budget import daily_budget_summary, set_task_limit, task_limit
+    daily = daily_budget_summary()
+    summary_line = tr(
+        f"今日預算（香港時間 {daily['hk_date']}，上限 US${daily['daily_limit_usd']:.2f}）："
+        f"已結算 US${daily['settled_usd']:.2f} · 已預留 US${daily['reserved_usd']:.2f} · 可用餘額 US${daily['available_usd']:.2f}",
+        f"Daily budget (HK {daily['hk_date']}, limit US${daily['daily_limit_usd']:.2f}): "
+        f"Settled US${daily['settled_usd']:.2f} · Reserved US${daily['reserved_usd']:.2f} · Available US${daily['available_usd']:.2f}",
+    )
+    if daily["conservative_estimated_usd"] > 0:
+        summary_line += tr(
+            f"（含保守估算 US${daily['conservative_estimated_usd']:.2f}）",
+            f" (includes conservative estimate US${daily['conservative_estimated_usd']:.2f})",
+        )
+    st.caption(summary_line)
     with st.form("winter_research_budget"):
         limit = st.number_input(tr("每項研究的部門共用上限（美元）", "Shared spending limit per task (USD)"),
                                 min_value=0.0, max_value=15.0, step=0.05, value=float(task_limit()))
@@ -50,6 +63,10 @@ def _access(path):
         st.success(tr("文件讀取範圍已更新。", "Document access updated."))
 
 
+def _save_macro_consent():
+    st.session_state["macro_paid_allowed"] = st.session_state["winter_enable_macro_paid"]
+
+
 def show_settings(root, knowledge_path, provider_id, model, api_key, ready):
     choices = {
         "model":tr("模型與預算", "Models and budget"), "sources":tr("資料來源", "Data sources"),
@@ -62,6 +79,10 @@ def show_settings(root, knowledge_path, provider_id, model, api_key, ready):
         from early_winter.workbench.settings import render_research_settings
         from .macro_agent_ui import show_settings_connection
         _budget()
+        st.checkbox(tr("允許此分頁為已啟動的宏觀研究排程使用付費模型",
+                       "Allow paid model calls for active macro schedules in this tab"),
+                    value=st.session_state.get("macro_paid_allowed", False),
+                    key="winter_enable_macro_paid", on_change=_save_macro_consent)
         render_research_settings(connection_status=show_settings_connection)
     elif page == "access":
         _access(knowledge_path)

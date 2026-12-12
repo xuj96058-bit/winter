@@ -158,6 +158,8 @@ render_section_navigation(page, departments=True)
             self.assertFalse(app.main.text_input or app.main.number_input or app.main.button or app.main.markdown)
 
     def test_local_backtests_can_queue_a_candidate_without_an_execution_agent(self):
+        from tests.strategy_prices import strategy_prices
+        self.enterContext(strategy_prices())
         with tempfile.TemporaryDirectory() as tmp:
             self.enterContext(patch("winter_agents.strategy_library.a1", SimpleNamespace(PRIVATE=Path(tmp))))
             coordinator = Coordinator(Path(tmp), start_worker=False)

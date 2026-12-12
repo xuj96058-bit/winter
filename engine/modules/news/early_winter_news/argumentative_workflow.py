@@ -16,6 +16,7 @@ from openai import OpenAI
 
 from .analysis_errors import ModelResponseError, ProviderAPIError, ProviderConfigurationError
 from .llm_providers import claude_completion, configure_provider_request, get_provider, validate_provider_model
+from .llm_transport import report_claude, report_completion
 from .research import (MAX_PROMPT_CHARS, MAX_RESPONSE_CHARS, ResearchError,
     _date_label, _markdown_text, _number_values, _nonstream_content, _progress,
     _stream_content, _transport_timed_out, _validated_sources, prepare_evidence)
@@ -268,7 +269,9 @@ def generate_argumentative_report(topic, sources, *, api_key, provider="deepseek
         calls += 1
         stage_deadline = min(deadline, time.monotonic() + ESSAY_STAGE_SECONDS)
         if provider == "anthropic":
-            value = _nonstream_content(claude_completion(model=model, api_key=key, system=system, user=user))
+            value = _nonstream_content(
+                report_claude(claude_completion, model=model, api_key=key, system=system, user=user)
+            )
             if time.monotonic() > stage_deadline:
                 raise ResearchError("generation_timeout")
             return value
@@ -282,7 +285,10 @@ def generate_argumentative_report(topic, sources, *, api_key, provider="deepseek
                 extra_body={"thinking": {"type": "enabled"}, "reasoning_effort": "high"})
         else:
             params.update(max_tokens=8000, temperature=0.2)
-        captured = _CapturedStream(client.chat.completions.create(**configure_provider_request(provider, params)))
+        prepared = configure_provider_request(provider, params)
+        captured = _CapturedStream(
+            report_completion(client, prepared)
+        )
         try:
             return _stream_content(captured, deadline=stage_deadline, register_cancel=register_cancel,
                 max_chunks=50000,

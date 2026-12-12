@@ -11,9 +11,11 @@ from uuid import uuid4
 
 from . import macro_research_model as model_api, research_budget, vibe_paper_desk as desk
 from .news_signal_auto import _machine_lock
+from .paid_calls import job_scope
 
 SUPPORTED_MODELS = frozenset(model_api.RATES)
 _connections = {}
+_rejected = set()
 _lease_lock = Lock()
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS macro_runs(
@@ -55,8 +57,15 @@ def _prune():
 def _connection():
     with _lease_lock:
         _prune()
-        current = max((c for c in _connections.values() if c[2]), key=lambda c:c[0],default=None)
+        current = max((c for c in _connections.values() if c[2] and _identity(c[1], c[2]) not in _rejected),
+                      key=lambda c:c[0],default=None)
         return current[1:3] if current else None
+
+
+def _identity(model, credential):
+    # Process-local only. A session renewal must not restart a rejected key.
+    from hashlib import sha256
+    return model, sha256(credential.encode()).digest()
 
 
 def investat_connection():
@@ -206,8 +215,12 @@ def _call(db, record, run, stage, context):
     _save(db,run,"sending_"+stage)
     _set_status(db,key,"researching" if stage=="research" else "planning","cloud_request",model=model)
     try:
-        answer, receipt = model_api.send(payload,credential)
+        with job_scope(run["id"]):
+            answer, receipt = model_api.send(payload,credential)
     except Exception as exc:
+        if getattr(exc, "budget_blocked", False):
+            run["charged_upper_usd"] -= ceiling
+            return None, _delay(db,run,stage,"waiting_budget","winter_task_budget",5)
         code = getattr(exc,"http_status",None)
         if code in (401,403,429):
             run["charged_upper_usd"] -= ceiling
@@ -215,6 +228,11 @@ def _call(db, record, run, stage, context):
             # Store only a known authentication code. Provider error messages can echo keys.
             if code == 401 and getattr(exc, "provider_error_code", None) == "invalid_api_key":
                 run["authentication_error"] = "invalid_api_key"
+            if code in (401, 403):
+                with _lease_lock:
+                    _rejected.add(_identity(model, credential))
+            elif run["failures"] >= 3:
+                return None, _end(db,run,"review_failed","provider_http_429")
             return None, _delay(db,run,stage,"waiting_cloud","provider_http_"+str(code),min(60,5*run["failures"]))
         run["receipts"].append(dict(stage=stage,model=model,reservation_usd=ceiling,status="unconfirmed"))
         return None, _end(db,run,"review_failed","unconfirmed_or_invalid_response")

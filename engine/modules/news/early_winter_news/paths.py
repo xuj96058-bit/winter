@@ -1,8 +1,12 @@
-"""Private runtime storage for the integrated news application."""
+"""Private runtime storage and bundled config for the integrated news application."""
 import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def config_dir(root=None):
+    return Path(root or ROOT) / "config"
 
 
 def data_dir(root=None):

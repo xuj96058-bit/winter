@@ -176,7 +176,8 @@ def search_event_evidence(query, *, api_key, model="grok-4.7", include_x=False,
         if include_x:
             tools.append({"type": "x_search"})
         try:
-            response = client.responses.create(
+            from .llm_transport import CallPolicy, execute_with_retry, paid_attempt_hooks
+            request = dict(
                 model=model,
                 input=[{"role": "system", "content": SEARCH_SYSTEM},
                        {"role": "user", "content": query.strip()}],
@@ -184,6 +185,11 @@ def search_event_evidence(query, *, api_key, model="grok-4.7", include_x=False,
                 max_output_tokens=max_output_tokens,
                 extra_body={"max_turns": max_turns}, store=False, timeout=60,
             )
+            response = execute_with_retry(
+                lambda timeout: client.responses.create(**dict(request, timeout=timeout)),
+                policy=CallPolicy("event_search", 60, 60, max_attempts=1),
+                **paid_attempt_hooks("xai", model, SEARCH_SYSTEM, query, max_output_tokens,
+                                     stage="news_event_search"))
         except Exception as error:
             status = getattr(error, "status_code", None)
             raise ProviderAPIError(status if type(status) is int else None) from None

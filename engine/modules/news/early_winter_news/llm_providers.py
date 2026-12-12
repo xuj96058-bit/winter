@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 import requests
 
-from .analysis_errors import ModelResponseError, ProviderAPIError, ProviderConfigurationError
+from .analysis_errors import ModelResponseError, ProviderAPIError, ProviderConfigurationError, ProviderTimeoutError
 
 
 @dataclass(frozen=True)
@@ -123,16 +123,37 @@ def configure_provider_request(provider_id, request):
     return result
 
 
-def claude_completion(*, model: str, api_key: str, system: str, user: str):
+CLAUDE_LONG_REPORT_MODELS = {
+    "claude-sonnet-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2",
+}
+
+
+def resolve_claude_max_tokens(model: str, *, long_report: bool = False, budget_cap_tokens: int | None = None) -> int:
+    base = 16000 if (long_report and model in CLAUDE_LONG_REPORT_MODELS) else 4096
+    if budget_cap_tokens is not None:
+        if int(budget_cap_tokens) < 1:
+            raise ProviderConfigurationError("insufficient_budget")
+        base = min(base, int(budget_cap_tokens))
+    return base
+
+
+def claude_completion(*, model: str, api_key: str, system: str, user: str,
+                      max_tokens: int | None = None, long_report: bool = False,
+                      budget_cap_tokens: int | None = None, timeout: tuple[float, float] = (10, 90)):
     """Return the common response shape without exposing HTTP bodies in errors."""
+    resolved_max = max_tokens or resolve_claude_max_tokens(
+        model, long_report=long_report, budget_cap_tokens=budget_cap_tokens
+    )
     try:
         response = requests.post(
             PROVIDERS["anthropic"].base_url,
             headers={"x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-            json={"model": model, "max_tokens": 4096, "system": system,
+            json={"model": model, "max_tokens": resolved_max, "system": system,
                   "messages": [{"role": "user", "content": user}]},
-            timeout=(10, 90), allow_redirects=False,
+            timeout=timeout, allow_redirects=False,
         )
+    except requests.Timeout:
+        raise ProviderTimeoutError() from None
     except requests.RequestException:
         raise ProviderAPIError() from None
     try:
@@ -161,6 +182,6 @@ def claude_completion(*, model: str, api_key: str, system: str, user: str):
             if not isinstance(block.get("text"), str):
                 raise ModelResponseError("invalid_shape")
             parts.append(block["text"])
-    return SimpleNamespace(choices=[SimpleNamespace(
+    return SimpleNamespace(usage=data.get("usage"), choices=[SimpleNamespace(
         finish_reason="stop", message=SimpleNamespace(content="".join(parts)),
     )])

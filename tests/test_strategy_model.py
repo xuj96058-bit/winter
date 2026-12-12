@@ -56,10 +56,10 @@ class ModelDraftTests(unittest.TestCase):
                 return result["result"]
             ask = {"status": "clarify", "question": QUESTION, "entry": "", "exit": "", "coverage": []}
             with patch("early_winter.workbench.chat._post_json", side_effect=[response(ask), response(PROPOSE)]) as post:
-                draft = send(IDEA, strategy_api_key="test-session-credential")["strategy_draft"]
+                draft = send(IDEA, strategy_api_key="test-session-credential", options={"allow_paid": True})["strategy_draft"]
                 self.assertEqual((draft["status"], draft["message"]), ("clarify", QUESTION))
                 self.assertFalse(any(m.get("can_confirm") for m in c.list_messages(cid)))
-                reviewed = send(ANSWER, strategy_api_key="test-session-credential")["strategy_draft"]
+                reviewed = send(ANSWER, strategy_api_key="test-session-credential", options={"allow_paid": True})["strategy_draft"]
                 self.assertEqual((reviewed["status"], reviewed["draft_source"]), ("ready", "model"), reviewed["message"])
                 self.assertIn("high - low", reviewed["spec"]["entry"]["expr"])
                 self.assertEqual(reviewed["spec"]["exit"]["expr"], "all_true(close < lag(close, 1), 2)")
@@ -94,11 +94,12 @@ class ModelDraftTests(unittest.TestCase):
 
     def test_desktop_forwards_only_reader_entered_openai_key_for_strategy_drafting(self):
         for provider, entered, options, expected in (
-                ("openai", "reader-test", {}, "reader-test"),
-                ("openai", "", {}, None),
-                ("anthropic", "other-provider-test", {}, None),
+                ("openai", "reader-test", {"allow_paid": True}, "reader-test"),
+                ("openai", "reader-test", {}, None),
+                ("openai", "", {"allow_paid": True}, None),
+                ("anthropic", "other-provider-test", {"allow_paid": True}, None),
                 ("openai", "reader-test", {"allow_paid": False}, None),
-                ("openai", "reader-test", {"confirm_draft_id": "job-1"}, None)):
+                ("openai", "reader-test", {"allow_paid": True, "confirm_draft_id": "job-1"}, None)):
             state = {"ai_provider": provider, "ai_api_key": entered}
             with self.subTest(provider=provider, options=options), patch.object(chat_ui, "st", session_state=state), \
                     patch.object(chat_ui, "_api") as api:

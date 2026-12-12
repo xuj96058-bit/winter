@@ -13,7 +13,7 @@ from early_winter.training import (
     build_candidates, build_folds, rank_candidates, score_curve, validate_protocol,
 )
 from ndxbots.backtest.intraday import IntradaySimulator, run_intraday_backtest
-from test_intraday_engine import fixture
+from vendor.ndxbots.tests.test_intraday_engine import fixture
 
 
 def observations(dates, volatility=.22):

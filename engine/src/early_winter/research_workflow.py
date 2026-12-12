@@ -167,7 +167,7 @@ def _snapshot(db_path, target):
 
 def _digest(db_path):
     digest = hashlib.sha256()
-    with closing(sqlite3.connect(f"file:{Path(db_path).as_posix()}?mode=ro", uri=True)) as db:
+    with closing(sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True)) as db:
         for line in db.iterdump():
             digest.update(line.encode("utf-8"))
     return digest.hexdigest()
@@ -239,7 +239,7 @@ def read_saved_news(news_db, sector, limit=100):
     path = Path(news_db)
     if not path.exists():
         return []
-    with closing(sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)) as db:
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
         rows = db.execute("SELECT id, metadata_json, canonical_url, first_seen, updated_at FROM articles ORDER BY published_sort DESC LIMIT ?",
                           (min(max(int(limit), 1), 500),)).fetchall()

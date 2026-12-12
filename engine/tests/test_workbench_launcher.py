@@ -27,7 +27,8 @@ class WorkbenchLauncherTests(unittest.TestCase):
                 path.touch()
             result = launcher.interpreter_candidates(root, {"EARLY_WINTER_PYTHON": str(override)},
                         Path(directory) / "home", str(local), which=lambda name: None)
-            self.assertEqual(result, [[str(local)], [str(override)], [str(legacy)]])
+            self.assertEqual(result, [[str(local)], [str(override)]])
+            self.assertNotIn([str(legacy)], result)
 
     def test_broken_windows_alias_skips_to_working_interpreter(self):
         run = Mock(side_effect=[OSError("unusable alias"), SimpleNamespace(returncode=0)])
@@ -59,7 +60,7 @@ class WorkbenchLauncherTests(unittest.TestCase):
         root = Path("C:/project with spaces")
         command = launcher.server_command(["C:/Python folder/python.exe"], root, 8512)
         self.assertEqual(command[:4], ["C:/Python folder/python.exe", "-m", "streamlit", "run"])
-        self.assertIn(str(root / "workbench_app.py"), command)
+        self.assertIn(str(root / "winter_app.py"), command)
         self.assertIn("--server.address=127.0.0.1", command)
         self.assertIn("--server.port=8512", command)
         self.assertIn("--server.headless=true", command)

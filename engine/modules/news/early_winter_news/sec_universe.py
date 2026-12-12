@@ -11,7 +11,7 @@ from html.parser import HTMLParser
 import json
 import os
 from pathlib import Path
-from .paths import DATA_DIR
+from .paths import DATA_DIR, config_dir
 import re
 import time
 from urllib.parse import urlencode, urlsplit
@@ -23,7 +23,7 @@ from .feeds import Article, FeedFetchError, Source, USER_AGENT, parse_feed
 
 
 DEFAULT_UNIVERSE = DATA_DIR / "sec_universe.json"
-BUNDLED_UNIVERSE = Path(__file__).resolve().parents[1] / "config" / "sec_universe.json"
+BUNDLED_UNIVERSE = config_dir() / "sec_universe.json"
 MEMBERSHIP_URLS = {
     "sp500": "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies",
     "nasdaq100": "https://en.wikipedia.org/wiki/List_of_NASDAQ-100_companies",

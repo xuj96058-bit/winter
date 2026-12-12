@@ -37,8 +37,11 @@ def _change_provider():
 
 
 def connection_values():
-    provider_id = st.session_state["ai_provider"]
-    provider = PROVIDERS[provider_id]
+    provider_id = st.session_state.get("ai_provider")
+    provider = PROVIDERS.get(provider_id) if isinstance(provider_id, str) else None
+    if provider is None:
+        # A fragment can run before the settings widget has initialized.
+        return "", "", "", False, False
     choice = st.session_state.get("ai_model", provider.models[0])
     model = st.session_state.get("ai_custom_model", "").strip() if choice == "自訂模型 ID" else choice
     key = st.session_state.get("ai_api_key", "").strip() or provider_environment_key(provider_id)

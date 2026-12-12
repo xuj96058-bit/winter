@@ -20,6 +20,9 @@ from winter_agents import vibe_strategy_hub_store as store
 class HypothesisArchiveLinks(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        from tests.market_fixtures import qqq_archive, factor_archive
+        cls.enterClassContext(qqq_archive())
+        cls.enterClassContext(factor_archive())
         state = ExitStack()
         cls.addClassCleanup(state.close)
         cls.private = Path(state.enter_context(tempfile.TemporaryDirectory()))

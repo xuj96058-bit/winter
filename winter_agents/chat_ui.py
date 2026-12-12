@@ -638,7 +638,7 @@ def _messages(cid, cap=DEFAULT_NATIVE_CAP_USD, jobs=None):
 
 def _strategy_session_key(route, options):
     if (options.get("research_provider") != "local_qwen" and route in ("auto", "a3", "a1_a3") and not options.get("confirm_draft_id")
-            and options.get("allow_paid") is not False and st.session_state.get("ai_provider") == "openai"):
+            and options.get("allow_paid") is True and st.session_state.get("ai_provider") == "openai"):
         return st.session_state.get("ai_api_key", "").strip()
     return None
 
@@ -652,7 +652,7 @@ def _send(cid, draft, research_key=None):
     uses_connection = (
         draft.get("route", "auto") in RESEARCH_ROUTES
         and options.get("research_provider") != "local_qwen"
-        and options.get("allow_paid") is not False
+        and options.get("allow_paid") is True
         and (not options.get("report_id") or options.get("research_mode") == "weekly_research")
     )
     keys = {"research_key": research_key if uses_connection else None}
@@ -691,6 +691,7 @@ def show_commander(*, openai_key=None, research_model=None, autonomous=False, at
         st.selectbox(tr("研究對話", "Research conversations"), ["", *names],
                      format_func=conversation_options.get, key="winter_selected_chat",
                      on_change=_select_conversation)
+    consent_epoch = st.session_state.get("winter_consent_epoch", 0)
     with st.popover(tr("研報版本與派工", "Report version and agent assignment"), icon=":material/tune:"):
         editions = list_editions()
         labels = {r["id"]:f"{r['week_end']} · {r['title']} · {r['id'][-6:]}" for r in editions}
@@ -714,7 +715,8 @@ def show_commander(*, openai_key=None, research_model=None, autonomous=False, at
         if route in ("news", "risk", "execution"):
             report_id = ""
         paid = st.checkbox(tr("請投資分析經理使用已設定的 OpenAI 連線重寫所選研報", "Ask the research manager to redraft the selected report using the configured OpenAI connection"), value=False,
-                           disabled=local_research or not report_id or route not in RESEARCH_ROUTES, key="winter_redraft_report")
+                           disabled=local_research or not report_id or route not in RESEARCH_ROUTES,
+                           key=f"winter_redraft_report_{current}_{report_id}_{route}_{consent_epoch}")
         paid = bool(paid and not local_research and report_id and route in RESEARCH_ROUTES)
         if autonomous:
             from .research_budget import task_limit
@@ -729,6 +731,15 @@ def show_commander(*, openai_key=None, research_model=None, autonomous=False, at
         elif not local_research and not autonomous and not report_id and route in RESEARCH_ROUTES:
             cap = st.number_input(tr("本輪模型費用上限（美元）", "Model spending limit for this request (USD)"), min_value=0.10, max_value=15.0,
                                   value=DEFAULT_NATIVE_CAP_USD, step=0.10, key="winter_native_cap")
+    # Consent belongs to one submission. Rotate the widget key after sending,
+    # including when an explicit resend is needed after a transport error.
+    paid_turn = False
+    if (not local_research and not report_id and openai_key and cap > 0
+            and route in ("auto", "a1", "a3", "a1_a3")):
+        paid_turn = st.checkbox(
+            tr(f"允許本次問題使用付費模型（派工、研究及策略合計上限 US${cap:g}）",
+               f"Allow paid routing, research and drafting for this question (up to US${cap:g})"),
+            value=False, key=f"winter_paid_turn_{current or 'new'}_{route}_{consent_epoch}")
     if local_research and not report_id and route in RESEARCH_ROUTES:
         st.caption(tr("投資分析部使用本機 Qwen 查證資料及撰寫研判，本輪模型費用為零。",
                       "Investment analysis uses local Qwen to research evidence and write the report. Model cost for this turn is zero."))
@@ -793,11 +804,10 @@ def show_commander(*, openai_key=None, research_model=None, autonomous=False, at
             st.error(str(exc))
             return
     if prompt:
-        options = {"output_language": output_language()}
-        if autonomous:
-            options["allow_paid"] = bool(openai_key and cap > 0)
-            if route == "auto":
-                options["autonomous_research"] = True
+        options = {"output_language": output_language(), "allow_paid": paid_turn}
+        st.session_state["winter_consent_epoch"] = consent_epoch + 1
+        if autonomous and route == "auto":
+            options["autonomous_research"] = True
         if followup and followup[0] == current and followup[1] in jobs:
             options["continue_result_id"] = followup[1]
         elif archived:
@@ -819,5 +829,8 @@ def show_commander(*, openai_key=None, research_model=None, autonomous=False, at
         st.session_state["winter_pending"] = draft
         _send(current, draft, openai_key)
     elif draft := st.session_state.get("winter_pending"):
-        if st.button(tr("重送上一則問題", "Resend the previous question"), icon=":material/refresh:"):
+        resend = (tr("允許付費並重送上一則問題", "Allow paid calls and resend the previous question")
+                  if draft.get("options", {}).get("allow_paid") is True
+                  else tr("重送上一則問題", "Resend the previous question"))
+        if st.button(resend, icon=":material/refresh:"):
             _send(draft.get("conversation_id") or current, draft, openai_key)

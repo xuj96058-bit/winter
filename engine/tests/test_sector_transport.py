@@ -76,7 +76,7 @@ class SectorTransportTests(unittest.TestCase):
 
     def call(self, response, **kwargs):
         self.opener = FakeOpener(response)
-        return transport.post_responses_stream(transport.RESPONSES_URL, {"model": "offline"}, {"Authorization": "Bearer sk-test-sensitive-token"}, opener=self.opener, **kwargs)
+        return transport.post_responses_stream(transport.RESPONSES_URL, {"model": "offline", "max_output_tokens": 100}, {"Authorization": "Bearer sk-test-sensitive-token"}, opener=self.opener, **kwargs)
 
     def completed(self, status="completed"):
         return {"id": "resp_test", "status": status, "output": [{"type": "function_call", "name": "submit_sector_research", "arguments": '{"說明":"已完成"}'}], "usage": {"input_tokens": 25, "output_tokens": 8, "total_tokens": 33}}
@@ -193,7 +193,7 @@ class SectorTransportTests(unittest.TestCase):
     def test_default_opener_has_redirect_blocker(self):
         opener = FakeOpener(FakeResponse([event("response.completed", self.completed())]))
         with patch.object(transport, "build_opener", return_value=opener) as builder:
-            transport.post_responses_stream(transport.RESPONSES_URL, {}, {})
+            transport.post_responses_stream(transport.RESPONSES_URL, {"model": "offline", "max_output_tokens": 100}, {})
         handler = builder.call_args.args[0]
         self.assertIsInstance(handler, transport._NoRedirect)
         self.assertIsNone(handler.redirect_request(None, None, 302, "redirect", {}, "https://other.example"))

@@ -8,6 +8,8 @@ from winter_agents.coordinator import Coordinator
 
 class ComparisonChatTests(unittest.TestCase):
     def setUp(self):
+        from tests.strategy_prices import strategy_prices
+        self.enterContext(strategy_prices())
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.app = Coordinator(directory.name, start_worker=False)

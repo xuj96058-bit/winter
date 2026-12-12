@@ -9,6 +9,7 @@ from openai import OpenAI
 from .analysis_errors import ModelResponseError, ProviderAPIError, ProviderConfigurationError
 from .report_language import report_generation, tr
 from .llm_providers import claude_completion, configure_provider_request, get_provider, validate_provider_model
+from .llm_transport import report_claude, report_completion
 from .research import (
     MAX_PROMPT_CHARS, MAX_REPORT_TOKENS, ResearchError, _date_label,
     _nonstream_content, _progress, _stream_content, _text,
@@ -71,8 +72,9 @@ def extract_research_observations(topic, sources, *, api_key, provider="deepseek
     try:
         _progress(on_progress, "requesting")
         if provider == "anthropic":
-            raw = _nonstream_content(claude_completion(
-                model=selected_model, api_key=key, system=system, user=user))
+            raw = _nonstream_content(
+                report_claude(claude_completion, model=selected_model, api_key=key, system=system, user=user)
+            )
         else:
             if client is None:
                 client = OpenAI(api_key=key, base_url=selected.base_url, timeout=60.0, max_retries=0)
@@ -91,8 +93,9 @@ def extract_research_observations(topic, sources, *, api_key, provider="deepseek
                 request.update(temperature=0.1, max_tokens=MAX_REPORT_TOKENS)
             if provider == "deepseek":
                 request["extra_body"] = {"thinking": {"type": "disabled"}}
-            raw = _stream_content(client.chat.completions.create(**configure_provider_request(provider, request)), on_progress=on_progress,
-                                  register_cancel=register_cancel, deadline=deadline)
+            prepared = configure_provider_request(provider, request)
+            stream = report_completion(client, prepared)
+            raw = _stream_content(stream, on_progress=on_progress, register_cancel=register_cancel, deadline=deadline)
         if time.monotonic() > deadline:
             raise ResearchError("generation_timeout")
         _progress(on_progress, "validating", len(raw))

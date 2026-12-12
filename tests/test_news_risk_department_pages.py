@@ -1,3 +1,6 @@
+import runtime as _winter_runtime
+_winter_runtime.configure(preserve_test_env=True)
+
 from datetime import datetime, timezone
 from contextlib import ExitStack
 import json
@@ -31,7 +34,8 @@ class DepartmentPages(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(a1, "PRIVATE", self.root))
-        env = {"NEWS_DATA_DIR": str(self.root), "TELEGRAM_CHAT_ID": "", "TELEGRAM_NOTIFY_CHAT_ID": "",
+        env = {"WINTER_TEST_ROOT": str(self.root), "NEWS_DATA_DIR": str(self.root),
+               "TELEGRAM_CHAT_ID": "", "TELEGRAM_NOTIFY_CHAT_ID": "",
                "TELEGRAM_NOTIFY_ENABLED": "1", "TELEGRAM_BOT_TOKEN": "12345:" + "a"*22,
                "TELEGRAM_NOTIFY_BOT_TOKEN": "67890:" + "b"*22}
         self.enterContext(patch.dict(os.environ, env))

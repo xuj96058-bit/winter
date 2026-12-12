@@ -1,0 +1,35 @@
+name: Winter offline checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regressions:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+          architecture: x64
+      - name: Install Winter and the isolated Yahoo MCP environment
+        run: python -B bootstrap.py --setup-only --background
+      - name: Verify second launch, dependencies, local workbench and MCP handshake
+        run: |
+          .\winter.cmd --setup-only --background
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\engine\.venv\Scripts\python.exe -B scripts/step8_check_install.py
+      - name: Run isolated step regressions and production integration tests
+        run: .\engine\.venv\Scripts\python.exe -B scripts/step0_isolated_baseline_tests.py --suite focused
+      - name: Require both native Windows junction and symlink rejection tests
+        run: .\engine\.venv\Scripts\python.exe -B scripts/step0_isolated_baseline_tests.py --suite windows_paths

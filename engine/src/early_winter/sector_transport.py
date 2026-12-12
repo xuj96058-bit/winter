@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from http.client import HTTPException
 import math
+import os
 import re
 import socket
 import time
@@ -223,7 +224,8 @@ def post_responses_stream(
                 if result is not None:
                     return result
 
-    try:
+    def send():
+        nonlocal status
         client = opener if opener is not None else build_opener(_NoRedirect())
         with client.open(request, timeout=remaining()) as response:
             status = response.getcode()
@@ -232,6 +234,15 @@ def post_responses_stream(
             # Injected openers are trusted test seams; the production opener
             # blocks redirects before any credentials could reach another host.
             return consume(response)
+
+    try:
+        if os.environ.get("WINTER_BUDGET_DB"):
+            from winter_agents.paid_calls import PaidBudgetError, send_once
+            try:
+                return send_once(request_payload, send, stage="sector_stream")
+            except PaidBudgetError:
+                raise fail("budget_blocked") from None
+        return send()
     except TransportError:
         raise
     except HTTPError as error:

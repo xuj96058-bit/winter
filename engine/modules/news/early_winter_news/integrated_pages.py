@@ -57,7 +57,10 @@ def render_sources(*, provider_id, selected_model, effective_api_key,
                     st.caption(tr('Investat 抓取完成。', 'Investat collection complete.') if item["status"] == "ok" else tr('Investat 暫無可取得的文章。', 'No Investat articles available.'))
     if st.button(tr('AI 分析待處理新聞（最多 5 則）', 'Analyze pending news with AI (up to 5 items)'), disabled=not analysis_available):
         with st.spinner(tr('分析中，將使用你設定的 LLM API…', 'Analyzing with your configured model API…')), NewsStore() as inbox:
-            outcome = analyze_pending(inbox, limit=5, analyzer=analyze_for_session)
+            outcome = analyze_pending(
+                inbox, limit=5, analyzer=analyze_for_session,
+                config_version=f"v1:{provider_id}:{selected_model}:{language}",
+            )
             st.info(tr('完成 {0} 則；失敗 {1} 則。只有標題的項目暫不分析。', 'Completed {0}, failed {1}. Headline-only items were skipped.').format(outcome['analyzed'], outcome['failed']))
     st.caption(tr('SEC 公告追蹤標普 500＋納斯達克 100，需在本頁填寫 SEC 聯絡資訊。申報通知不等於財報全文。', 'SEC alerts cover the S&P 500 and Nasdaq-100. Enter your SEC contact details here to fetch filing notices.'))
     if st.button(tr('更新 SEC 追蹤名單', 'Update SEC watchlist')):

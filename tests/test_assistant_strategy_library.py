@@ -11,6 +11,8 @@ from winter_agents.coordinator import Coordinator
 
 class AssistantStrategyLibraryTests(unittest.TestCase):
     def setUp(self):
+        from tests.strategy_prices import strategy_prices
+        self.enterContext(strategy_prices())
         root = self.enterContext(tempfile.TemporaryDirectory())
         self.coordinator = Coordinator(root, start_worker=False)
         self.addCleanup(self.coordinator.close)

@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "winter-workbench"
+version = "0.5.0"
+description = "Winter local investment research workbench and multi-department agent system"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=1.26",
+    "pandas>=2.1",
+    "pyarrow>=14",
+    "PyYAML>=6.0",
+    "python-dotenv>=1.0",
+    "pypdf>=5.0,<7",
+    "streamlit>=1.66.1,<2",
+    "Pillow>=11,<14",
+    "plotly>=6,<7",
+    "openai>=1.66.0",
+    "requests>=2.32.0",
+    "feedparser>=6.0.11",
+    "tzdata>=2025.1",
+    "reportlab>=4.2.0",
+    "opencc-python-reimplemented==0.1.7",
+    "jsonschema>=4,<5",
+    "pydantic>=2,<3",
+    "openpyxl>=3.1,<4",
+]
+
+[project.optional-dependencies]
+rag = ["qdrant-client==1.20.0", "fastembed==0.9.1"]
+broker = ["futu-api>=9.0.0", "openpyxl>=3.1.0", "matplotlib>=3.8"]
+qlib = ["pyqlib==0.9.7", "numpy==1.26.4", "pandas==2.3.3"]
+gsquant = ["gs-quant==2.3.4", "pandas==3.1.2", "numpy==2.5.5", "scipy==1.18.1"]
+documents = ["raganything==1.4.4", "rapidocr==3.10.0", "onnxruntime==1.32.0", "pdfplumber==0.11.11"]
+vibe = ["vibe-trading-ai==0.1.20"]
+yahoo-mcp = ["benethos-yahoo-finance-mcp==0.13.1"]

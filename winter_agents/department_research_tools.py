@@ -62,8 +62,9 @@ def editorial_week_options(question, options, *, as_of):
     target = date.fromisoformat(dates.pop()) if dates else closed_friday(cutoff)
     if target.weekday()!=4 or target>closed_friday(cutoff):
         raise ValueError("請選已截稿的週五。 / Select a completed week-ending Friday.")
+    from . import research_budget
     return dict(options, week_end=target.isoformat(), research_mode="weekly_research",
-                allow_paid=options.get("allow_paid",True), collect_weekly_baseline=as_of is None)
+                allow_paid=research_budget.is_paid_allowed(options), collect_weekly_baseline=as_of is None)
 
 
 def dispatch(question, *, options):

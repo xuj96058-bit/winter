@@ -547,7 +547,7 @@ class ResearchPreparationUiTests(ResearchUiHarness, unittest.TestCase):
         self.assertTrue(app.checkbox(key='research_use_evidence').value)
         self.assertEqual(set(collector.call_args.args[0]), {'sector_pack', 'finra', 'sec_pf'})
         self.assertEqual(len(app.session_state['research_official_evidence']), 1)
-        self.assertTrue(any('待提取與核對｜FINRA' in item.value for item in app.markdown))
+        self.assertTrue(any('待提取與核對 · FINRA' in item.value for item in app.markdown))
         self.assertTrue(any('Synthetic fetch failure' in item.value for item in app.warning))
         app.button(key='research_fetch_recommended').click().run()
         self.assertEqual(len(app.exception), 0)

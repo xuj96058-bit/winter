@@ -12,7 +12,8 @@ from . import a1, gs_quant_risk, qlib_ranking, vibe_ranking_worker as core
 
 
 def worker_python():
-    return a1.ENGINE / ".venv-vibe" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    from .vibe_bridge import PY
+    return PY
 
 
 def _compute(request):

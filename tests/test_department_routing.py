@@ -1,3 +1,6 @@
+import runtime as _winter_runtime
+_winter_runtime.configure(preserve_test_env=True)
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -143,7 +146,7 @@ class DepartmentRoutingTests(unittest.TestCase):
         self.backtest.assert_not_called()
 
     def test_explicit_role_is_shown_only_when_dispatched(self):
-        job = self.send("Analyze ABC", route="a1", options={"output_language": "en"})
+        job = self.send("Analyze ABC", route="a1", options={"output_language": "en", "allow_paid": True})
         events = [e for e in self.c.list_events(job["id"]) if e["stage"] == "dispatched"]
         self.assertEqual([e["agent"] for e in events], ["News", "A1"])
         self.assertEqual(events[1]["message"], "Assistant → Investment Analysis → Investment Analysis Manager")
@@ -158,7 +161,7 @@ class DepartmentRoutingTests(unittest.TestCase):
             self.journal.publish({"title": f"{symbol} earnings {date}", "summary": "Company results",
                                   "publisher": symbol, "ticker": symbol, "body": "Quarterly data", "kind": "primary",
                                   "url": f"https://issuer.example/{symbol}/{date}", "published_at": date + "T09:00:00Z"})
-        job = self.send("分析 NVDA 與 AMD 的公告對投資的影響，然後回測其假設")
+        job = self.send("分析 NVDA 與 AMD 的公告對投資的影響，然後回測其假設", options={"allow_paid": True})
         self.assertEqual(job["departments"], ["news", "research", "strategy"])
         self.assertEqual(job["route"], "a1_a3")
         self.assertEqual([m["recipient"] for m in self.c.get_trace(job["trace_id"])["messages"]

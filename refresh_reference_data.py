@@ -84,6 +84,8 @@ def main():
     if args.market == "hk":
         refresh_hk()
     else:
+        import runtime
+        runtime.configure()
         from early_winter_news.sec_universe import refresh_universe
         universe = refresh_universe(ROOT / "engine/modules/news/data/sec_universe.json")
         print("US:", len(universe["members"]), "index members / SEC ticker mappings")

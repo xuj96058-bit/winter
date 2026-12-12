@@ -197,7 +197,7 @@ def _cache_list(store, article_id, signature, now, next_detail_at, state):
 
 def collect_investat(store, *, token=None, limit=20, max_body_pages=5,
                      timeout=15, client_factory=None, search="", ticker="", institution="",
-                     incremental=False):
+                     incremental=False, queue_notifications=True):
     """Read summaries and bounded detail chunks, saving partial successes.
 
     Only an explicit nextBodyOffset advances the body cursor. The normalized
@@ -380,7 +380,7 @@ def collect_investat(store, *, token=None, limit=20, max_body_pages=5,
             outcome["diagnostics"].append({"stage": "article", "error": "Investat article title is missing"})
             continue
         try:
-            saved = store.ingest([article])
+            saved = store.ingest([article], queue_notifications=queue_notifications)
             outcome["usable_text"] += usable_text_count([article])
             for key in counts:
                 counts[key] += saved[key]

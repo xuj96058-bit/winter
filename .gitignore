@@ -1,14 +1,22 @@
 # Environments, generated files and local credentials
 .venv*/
+engine/.venv*/
 .local/
 .env
 .env.*
 !.env.example
+!engine/modules/news/.env.example
 secrets.toml
 __pycache__/
 .pytest_cache/
 *.py[co]
 *.log
+*.log.*
+news-service.lock
+*.auto.lock
+data/**/*.lock
+.local/*.lock
+engine/.local/*.lock
 *.sqlite*
 *.db
 *.db-wal

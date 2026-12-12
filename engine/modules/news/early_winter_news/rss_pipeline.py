@@ -6,10 +6,13 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import json
+import os
 from pathlib import Path
+from uuid import uuid4
 
+from .analysis_errors import AnalyzerReloadRequired, ProviderConfigurationError
 from .feeds import DEFAULT_SOURCES, FeedFetchError, fetch_source, load_sources
-from .news_store import DEFAULT_DB_PATH, NewsStore
+from .news_store import DEFAULT_DB_PATH, NewsStore, active_news_claim
 from .source_health import record_collection, usable_text_count
 from .investat_pipeline import collect_investat
 from .sec_universe import (DEFAULT_UNIVERSE, SecConfigError, collect_sec_filings,
@@ -119,17 +122,50 @@ def collect_sec(store, *, universe_path=DEFAULT_UNIVERSE, max_pages=10, timeout=
                 "sources": [{"source_id": "sec", "status": "error", "error": str(exc)}]}
 
 
-def analyze_pending(store, *, limit=10, analyzer=None, universe_path=None):
-    """Analyze unchanged inbox items once, retaining safe errors for retries."""
+def analyze_pending(
+    store,
+    *,
+    limit=10,
+    analyzer=None,
+    universe_path=None,
+    config_version=None,
+    max_attempts=3,
+    lease_seconds=180,
+):
+    """Analyze unchanged inbox items once via atomic CAS claims and max-attempt enforcement."""
     if limit < 1:
         raise ValueError("Analysis limit must be positive")
+    from .llm_transport import classify_error
     if analyzer is None:
         from .analyzer import analyze_news
+        config_version = config_version or "v1:" + os.getenv("LLM_MODEL", "deepseek-v4-pro")
         analyzer = lambda text: analyze_news(text, universe_path=universe_path)
-    results = {"analyzed": 0, "failed": 0, "insufficient_content": 0}
-    for article in store.pending(limit=limit, require_text=True):
+    config_version = config_version or "v1"
+    results = {"analyzed": 0, "failed": 0, "insufficient_content": 0, "stale_skipped": 0}
+    seen = set()
+    job_id = f"news-{uuid4().hex}"
+    # Start each lease just in time, not while previous items use the network.
+    for _ in range(limit):
+        claimed = store.claim_pending(
+            limit=1, config_version=config_version, max_attempts=max_attempts,
+            lease_seconds=lease_seconds, require_text=True, exclude_ids=seen, job_id=job_id,
+        )
+        if not claimed:
+            break
+        article = claimed[0]
+        seen.add(article["id"])
+        claim_token = article["claim_token"]
+        expected_hash = article.get("claimed_content_hash") or article["content_hash"]
+        claimed_version = article.get("claimed_config_version") or config_version
         body = article.get("content") or article.get("summary") or ""
         if not body.strip() or body.strip() == article["title"].strip():
+            store.mark_error(
+                article["id"],
+                "insufficient_content",
+                claim_token=claim_token,
+                expected_content_hash=expected_hash,
+                config_version=claimed_version,
+            )
             results["insufficient_content"] += 1
             continue
         source_names = ", ".join(dict.fromkeys(
@@ -139,15 +175,46 @@ def analyze_pending(store, *, limit=10, analyzer=None, universe_path=None):
                 f"原文連結：{article.get('url') or '未提供'}\n"
                 f"資料範圍：{article['content_scope']}（僅來源實際提供的內容；摘要或片段不等於全文）\n"
                 f"標題：{article['title']}\n\n{body}")
+        context = active_news_claim.set((store, article))
         try:
             result = analyzer(text)
             analysis = result.model_dump() if hasattr(result, "model_dump") else result
-            store.mark_analyzed(article["id"], analysis,
-                                expected_content_hash=article["content_hash"])
-            results["analyzed"] += 1
+            saved = store.mark_analyzed(
+                article["id"],
+                analysis,
+                expected_content_hash=expected_hash,
+                claim_token=claim_token,
+                config_version=claimed_version,
+            )
+            if saved:
+                results["analyzed"] += 1
+            else:
+                results["stale_skipped"] += 1
         except Exception as exc:
-            store.mark_error(article["id"], type(exc).__name__)
-            results["failed"] += 1
+            category, status = classify_error(exc)
+            # Standalone news installations do not import the Commander package.
+            blocked = (type(exc).__name__ == "PaidBudgetError" or
+                       isinstance(exc, (ProviderConfigurationError, AnalyzerReloadRequired)))
+            # Legacy injected analyzers use plain RuntimeError for temporary
+            # failures. Provider failures retain their typed status instead.
+            terminal = category == "non_retryable" and type(exc) is not RuntimeError and not blocked
+            updated = store.mark_error(
+                article["id"],
+                type(exc).__name__,
+                claim_token=claim_token,
+                expected_content_hash=expected_hash,
+                config_version=claimed_version,
+                terminal=terminal,
+                unsubmitted=blocked,
+            )
+            if updated:
+                results["failed"] += 1
+            else:
+                results["stale_skipped"] += 1
+            if blocked or status in (401, 402, 403):
+                break
+        finally:
+            active_news_claim.reset(context)
     return results
 
 

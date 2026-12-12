@@ -349,13 +349,16 @@ class InvestmentAgentProgressTests(unittest.TestCase):
 
     def test_final_preparation_drops_unrelated_prior_procedures(self):
         runtime = self.runtime()
-        runtime.execute("load_skills", {"skill_ids": ["buffett-investment-framework", "stock-liquidity"]})
+        with self.assertRaises(ValueError):
+            runtime.execute("load_skills", {"skill_ids": ["buffett-investment-framework"]})
+        runtime.execute("load_skills", {"skill_ids": ["stock-correlation", "stock-liquidity"]})
         runtime.execute("query_yahoo", query("get_company_info", symbol="NVDA"))
         runtime.execute("update_candidates", {"candidates": [{"direction": "Semiconductors", "instrument": "NVDA",
             "thesis": "Earnings revisions", "counterargument": "High expectations", "missing": [], "evidence_ids": ["E1"]}]})
         runtime.execute("prepare_conclusion", {"memory_query": "earnings comparison", "skill_ids": []})
         self.assertTrue(runtime.conclusion_ready)
-        self.assertIn("buffett-investment-framework", runtime.skill_library)
+        self.assertIn("stock-correlation", runtime.skill_library)
+        self.assertNotIn("stock-correlation", runtime.skills)
         self.assertNotIn("buffett-investment-framework", runtime.skills)
         self.assertNotIn("stock-liquidity", runtime.skills)
         self.assertTrue({"compare", "scenario-analyzer", "company-valuation"}.issubset(runtime.skills))

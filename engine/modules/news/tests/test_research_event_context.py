@@ -4,7 +4,7 @@ import copy
 import json
 from types import SimpleNamespace
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from early_winter_news.analysis_errors import ModelResponseError, ProviderConfigurationError
 from early_winter_news.research import MAX_SOURCES, MAX_TOTAL_SOURCE_CHARS, prepare_sources
@@ -60,6 +60,10 @@ def changed_draft(status="strengthen", ids=None):
 
 
 class ResearchEventContextTests(unittest.TestCase):
+    def setUp(self):
+        # These fake streams cover search, replanning, writing and review.
+        self.enterContext(patch.dict("os.environ", WINTER_MODEL_RATES_JSON='{"*":[1,2]}'))
+
     def client(self, *responses):
         client = MagicMock()
         client.chat.completions.create.side_effect = [Stream(value) if isinstance(value, dict) else value for value in responses]

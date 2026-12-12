@@ -142,6 +142,8 @@ class TelegramStore:
                 next_update_id INTEGER NOT NULL DEFAULT 0, last_success_at TEXT,
                 last_error TEXT, last_poll_at TEXT, lease_owner TEXT, lease_until REAL);
             INSERT OR IGNORE INTO telegram_state(id) VALUES(1);
+            CREATE TABLE IF NOT EXISTS telegram_sync_gap (
+                id INTEGER PRIMARY KEY CHECK(id=1), gap_start TEXT NOT NULL, gap_end TEXT NOT NULL);
         """)
         columns = {row[1] for row in self.connection.execute("PRAGMA table_info(telegram_posts)")}
         if "links_json" not in columns:
@@ -216,6 +218,9 @@ class TelegramStore:
 
     def get_status(self):
         state = dict(self.connection.execute("SELECT * FROM telegram_state WHERE id=1").fetchone())
+        gap = self.connection.execute("SELECT gap_start, gap_end FROM telegram_sync_gap WHERE id=1").fetchone()
+        if gap:
+            state.update(gap)
         return {key: value for key, value in state.items() if key not in {"id", "lease_owner", "lease_until"}}
 
     def claim(self, config, owner, now=None):
@@ -230,6 +235,8 @@ class TelegramStore:
                 self.connection.execute("DELETE FROM telegram_posts")
             reset = row["bot_id"] != config.bot_id
             reset_status = reset or row["chat_id"] != config.chat_id
+            if reset_status:
+                self.connection.execute("DELETE FROM telegram_sync_gap")
             self.connection.execute("""UPDATE telegram_state SET bot_id=?,chat_id=?,lease_owner=?,lease_until=?,
                 next_update_id=CASE WHEN ? THEN 0 ELSE next_update_id END,
                 last_success_at=CASE WHEN ? THEN NULL ELSE last_success_at END,
@@ -247,8 +254,25 @@ class TelegramStore:
             raise TelegramError("Telegram 接收鎖已由另一個程式接管。")
 
     def finish(self, owner, error=None, now=None):
-        stamp = _now(now).isoformat()
+        from .news_service import compute_telegram_gap
+        current = _now(now)
+        stamp = current.isoformat()
         with self.connection:
+            self.connection.execute("BEGIN IMMEDIATE")
+            row = self.connection.execute(
+                "SELECT last_success_at FROM telegram_state WHERE id=1 AND lease_owner=?", (owner,)
+            ).fetchone()
+            if row is None:
+                return
+            if error is None:
+                gap = compute_telegram_gap(row["last_success_at"], now=current)
+                if gap["gap_warning"]:
+                    self.connection.execute(
+                        "INSERT OR REPLACE INTO telegram_sync_gap VALUES(1, ?, ?)",
+                        (gap["gap_start"], gap["gap_end"]),
+                    )
+                self.connection.execute("DELETE FROM telegram_sync_gap WHERE gap_end <= ?",
+                                        ((current - RETENTION).isoformat(),))
             self.connection.execute("""UPDATE telegram_state SET lease_owner=NULL,lease_until=NULL,
                 last_poll_at=?,last_error=?,last_success_at=CASE WHEN ? IS NULL THEN ? ELSE last_success_at END
                 WHERE id=1 AND lease_owner=?""", (stamp, error, error, stamp, owner))
@@ -369,6 +393,7 @@ def _text_links(text, entities):
 def sync_once(config, db_path=DEFAULT_DB_PATH, now=None, client=None, max_batches=10):
     if not isinstance(max_batches, int) or isinstance(max_batches, bool) or not 1 <= max_batches <= 100:
         raise ValueError("max_batches must be between 1 and 100")
+    from .news_service import telegram_gap_status
     result = {"status": "ok", "added": 0, "updated": 0, "ignored": 0, "pruned": 0, "error": None}
     client = client or TelegramClient(config)
     owner = uuid.uuid4().hex
@@ -378,6 +403,7 @@ def sync_once(config, db_path=DEFAULT_DB_PATH, now=None, client=None, max_batche
             result["status"] = "busy"
             return result
         try:
+            result.update(telegram_gap_status(store.get_status(), now=_now(now)))
             if client.has_webhook():
                 raise TelegramError("這個 Bot 已設定 Webhook；請使用專用 Bot，或先處理原有接收設定。")
             for index in range(max_batches):

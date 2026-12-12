@@ -3,7 +3,10 @@ from functools import lru_cache
 import re
 
 
-_LINK = re.compile(r"(?:https?://|tg://|www\.)[^\s<>]+", re.IGNORECASE)
+_PRESERVE_SPAN = re.compile(
+    r"(?:`[^`]+`|https?://[^\s<>]+|tg://[^\s<>]+|www\.[^\s<>]+|「[^」]+」|\"[^\"]+\"|\b(?:US|HK|SH|SZ)\.[A-Z0-9.-]+\b|\$[A-Z]{1,6}\b)",
+    re.IGNORECASE,
+)
 
 
 @lru_cache(maxsize=1)
@@ -12,16 +15,21 @@ def _converter():
     return OpenCC("s2t")
 
 
-def traditional_text(value):
-    """Preserve source URLs verbatim; names, figures and English stay intact."""
+def convert_display_text(value):
+    """Convert display prose to Traditional Chinese while preserving quotes, URLs, tickers and code."""
     text = str(value or "")
     converter = _converter()
     output, previous = [], 0
-    for match in _LINK.finditer(text):
+    for match in _PRESERVE_SPAN.finditer(text):
         output.extend((converter.convert(text[previous:match.start()]), match.group()))
         previous = match.end()
     output.append(converter.convert(text[previous:]))
     return "".join(output)
+
+
+def traditional_text(value):
+    """Compatibility entry point also used by launcher diagnostics."""
+    return convert_display_text(value)
 
 
 def prepare_payload(payload):

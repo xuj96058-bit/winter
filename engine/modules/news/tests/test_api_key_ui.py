@@ -83,11 +83,12 @@ class ApiKeyUiTests(unittest.TestCase):
         self.store.export_articles.return_value = []
         self.store.search_articles.side_effect = lambda **kwargs: {
             "items": self.store.export_articles.return_value, "total": len(self.store.export_articles.return_value)}
-        self.store.pending.return_value = [{
+        self.store.claim_pending.side_effect = lambda **kw: [] if 1 in kw["exclude_ids"] else [{
             "id": 1, "title": "Synthetic headline", "summary": "Synthetic RSS article body.",
             "content": "", "sources": [{"source_name": "Synthetic feed", "source_kind": "official"}],
             "source_kind": "official", "url": "https://example.org/article", "content_scope": "summary",
-            "published_at": None, "content_hash": "synthetic-hash",
+            "published_at": None, "content_hash": "synthetic-hash", "claim_token": "test-claim",
+            "claimed_config_version": kw["config_version"],
         }]
         store_factory = self.start_patch(patch("early_winter_news.news_store.NewsStore"))
         store_factory.return_value.__enter__.return_value = self.store
@@ -175,7 +176,8 @@ class ApiKeyUiTests(unittest.TestCase):
                 self.assertEqual(self.event_analyze.call_args.kwargs["provider"], provider)
                 self.assertEqual(self.event_analyze.call_args.kwargs["search_api_key"], "")
                 self.analyze.assert_not_called()
-                self.save.assert_called_once_with("Synthetic manual news", self.result.model_dump(), source="web")
+                self.save.assert_called_once_with("Synthetic manual news", self.result.model_dump(), source="web",
+                                                  output_language="zh-Hant", published_at=None, source_url="")
                 self.assertNotIn(SESSION_KEY, self.rendered_text(app))
                 self.assertNotIn(SERVER_KEY, self.rendered_text(app))
                 self.assertEqual(os.environ["DEEPSEEK_API_KEY"], SERVER_KEY)
@@ -203,6 +205,7 @@ class ApiKeyUiTests(unittest.TestCase):
                 })
                 self.store.mark_analyzed.assert_called_once_with(
                     1, self.result.model_dump(), expected_content_hash="synthetic-hash",
+                    claim_token="test-claim", config_version=f"v1:{provider}:{model}:zh-Hant",
                 )
 
     def test_clear_restores_hidden_server_fallback(self):
@@ -368,7 +371,10 @@ class ApiKeyUiTests(unittest.TestCase):
         app.sidebar.text_input(key="ai_api_key").input(SESSION_KEY).run()
         self.button(app, RSS_BUTTON).click().run()
         self.assertEqual(len(app.exception), 0)
-        self.store.mark_error.assert_called_once_with(1, "RuntimeError")
+        self.store.mark_error.assert_called_once_with(
+            1, "RuntimeError", claim_token="test-claim", expected_content_hash="synthetic-hash",
+            config_version=f"v1:deepseek:{app.sidebar.selectbox(key='ai_model').value}:zh-Hant",
+            terminal=False, unsubmitted=False)
         self.store.mark_analyzed.assert_not_called()
         self.assertIn("失敗 1 則", self.rendered_text(app))
         self.assertNotIn(SESSION_KEY, self.rendered_text(app))
@@ -381,7 +387,10 @@ class ApiKeyUiTests(unittest.TestCase):
             app.sidebar.text_input(key="ai_api_key").input(SESSION_KEY).run()
             self.button(app, RSS_BUTTON).click().run()
         self.assertEqual(len(app.exception), 0)
-        self.store.mark_error.assert_called_once_with(1, "AnalyzerReloadRequired")
+        self.store.mark_error.assert_called_once_with(
+            1, "AnalyzerReloadRequired", claim_token="test-claim", expected_content_hash="synthetic-hash",
+            config_version=f"v1:deepseek:{app.sidebar.selectbox(key='ai_model').value}:zh-Hant",
+            terminal=False, unsubmitted=True)
         self.assertNotIn(SESSION_KEY, self.rendered_text(app))
         self.analyze.assert_not_called()
         self.save.assert_not_called()
@@ -528,7 +537,7 @@ class ApiKeyUiTests(unittest.TestCase):
 
     def test_investat_without_article_url_links_only_to_provider_homepage(self):
         self.store.export_articles.return_value = [{
-            "title": "Institutional research", "source_id": "investat",
+            "id": "synthetic-item", "title": "Institutional research", "source_id": "investat",
             "external_id": "research_1", "url": None, "published_at": None,
             "summary": "A provider supplied excerpt.", "content": "",
             "content_scope": "fragment", "sources": [{"source_name": "Investat"}],

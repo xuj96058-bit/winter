@@ -10,9 +10,12 @@ import sys
 from datetime import datetime, time, timedelta, timezone
 
 ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "src"))
-sys.path.insert(0, str(ROOT / "modules" / "news"))
+WINTER_ROOT = ROOT.parent
+if str(WINTER_ROOT) not in sys.path:
+    sys.path.insert(0, str(WINTER_ROOT))
+import runtime as _winter_runtime
+
+_winter_runtime.configure(preserve_test_env=os.environ.get("WINTER_ISOLATED_TEST") == "1")
 
 import pandas as pd
 import streamlit as st
@@ -592,6 +595,10 @@ def show_chat(experiment, store, provider_id, model, api_key, ready):
                         if st.button(tr("存為研究筆記", "Save as a research note"), key=f"save-reply-{message['id']}", icon=":material/note_add:"):
                             save_reply(store, message)
     suggestion = None
+    consent_epoch = st.session_state.get("winter_chat_consent_epoch", 0)
+    if ready and not book_busy:
+        ready = st.checkbox(tr("允許本次對話請求使用付費模型", "Allow paid model calls for this message"),
+                            value=False, key=f"winter_chat_paid_{chat_id}_{consent_epoch}")
     if not messages:
         st.subheader(tr("從一個問題開始", "Start with a question"), anchor=False)
         with st.container(horizontal=True):
@@ -615,6 +622,7 @@ def show_chat(experiment, store, provider_id, model, api_key, ready):
         retry = st.button(tr("重新送出上一則問題", "Resend last question"), disabled=not ready or book_busy, key="retry_chat")
     if not (prompt or retry) or not ready or book_busy:
         return
+    st.session_state["winter_chat_consent_epoch"] = consent_epoch + 1
     question = prompt or messages[-1]["content"]
     if is_book_learning_request(question):
         if as_of is not None:

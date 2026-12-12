@@ -304,7 +304,8 @@ class InvestmentChatTrackingTests(unittest.TestCase):
         with patch.object(chat, "build_opener") as opener:
             opener.return_value.open.side_effect = error
             with self.assertRaises(chat.ChatError) as raised:
-                chat._post_json("https://api.openai.com/v1/responses", {}, {"Authorization": "Bearer fixture-secret-key"})
+                chat._post_json("https://api.openai.com/v1/responses", {"model": "gpt-test", "max_output_tokens": 100},
+                                {"Authorization": "Bearer fixture-secret-key"})
         self.assertEqual(raised.exception.http_status, 400)
         self.assertEqual(raised.exception.provider_error_code, "invalid_json_schema")
         self.assertNotIn("fixture-secret-key", str(raised.exception))

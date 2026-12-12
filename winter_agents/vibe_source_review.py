@@ -185,7 +185,7 @@ def assignment(key):
         return _assignment(c,key) if c else None
 
 
-def reserve(key, cap, language, create_chat, *, research_model=None, research_provider="openai"):
+def reserve(key, cap, language, create_chat, *, research_model=None, research_provider="openai", allow_paid=False):
     """Keep retries bound to the same confirmed chat, model and spending cap."""
     p = load(key)
     local = research_provider == "local_qwen"
@@ -194,7 +194,7 @@ def reserve(key, cap, language, create_chat, *, research_model=None, research_pr
         raise ValueError("Invalid A1 spending cap or output language.")
     with _db(True) as c:
         if prior := _assignment(c,key): return prior
-        options = dict(research_mode="investment_research",allow_paid=True,max_usd=cap,output_language=language)
+        options = dict(research_mode="investment_research",allow_paid=allow_paid is True and not local,max_usd=cap,output_language=language)
         if local:
             from .vibe_local_model import MODEL_NAME
             if research_model not in (None, MODEL_NAME):

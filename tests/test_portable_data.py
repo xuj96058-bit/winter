@@ -18,7 +18,7 @@ class PortableDataTests(unittest.TestCase):
             engine = Path(folder) / "Winter Copy" / "engine"
             private = engine / "memory_training" / "private"
             weekly = private / "weekly_market.sqlite3"
-            with patch.object(runtime, "ENGINE", engine), patch.object(a1, "WEEKLY_DB", weekly):
+            with patch.object(runtime, "storage_root", return_value=engine.parent), patch.object(a1, "WEEKLY_DB", weekly):
                 runtime.initialize_local_stores()
                 self.assertTrue((engine / ".local").is_dir())
                 self.assertEqual(KnowledgeStore(private / "knowledge.db").list_sources(), [])

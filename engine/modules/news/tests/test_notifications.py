@@ -276,7 +276,7 @@ class FormattingTests(unittest.TestCase):
         self.assertNotIn(":", content["filename"])
 
     def test_astral_characters_count_towards_threshold(self):
-        content = format_notification("investat", payload(text="😀" * 1600))
+        content = format_notification("investat", payload(text="😀" * 1800))
         self.assertEqual(content["kind"], "document")
 
     def test_investat_markdown_is_stripped(self):
@@ -288,8 +288,8 @@ class FormattingTests(unittest.TestCase):
         self.assertIn("重點\n加息 預期 升溫\n- 第一點\n- 第二點\n代碼 來源", body)
         self.assertIn("標題", body)
 
-    def test_over_250_chars_becomes_document(self):
-        content = format_notification("investat", payload(text="字" * 260))
+    def test_over_3500_chars_becomes_document(self):
+        content = format_notification("investat", payload(text="字" * 3550))
         self.assertEqual(content["kind"], "document")
         self.assertLessEqual(len(content["caption"]), 1024)
 
@@ -316,7 +316,7 @@ class FormattingTests(unittest.TestCase):
         self.assertNotIn("t.me", content["text"])
 
     def test_long_linked_post_is_plain_document_with_html_caption(self):
-        text = "來源" + "<字>" * 200
+        text = "來源" + "<字>" * 600
         content = format_notification("telegram", payload(title="頻道" * 400, text=text, links=[[0, 2, "https://example.test/a"]]))
         self.assertEqual(content["kind"], "document")
         self.assertNotIn("<a ", content["document"].decode("utf-8"))

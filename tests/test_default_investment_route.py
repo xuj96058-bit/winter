@@ -29,7 +29,8 @@ class DefaultInvestmentRouteTests(unittest.TestCase):
     def test_ordinary_consultation_sets_durable_mode_and_returns_to_same_chat(self):
         c = self.open()
         cid = c.create_conversation()["id"]
-        job = c.submit(cid, self.question, request_id="one", research_api_key="test-only")
+        approved = {"allow_paid": True}
+        job = c.submit(cid, self.question, request_id="one", research_api_key="test-only", options=approved)
         self.assertEqual(job["route"], "a1")
         expected = {"research_mode": "investment_research", "allow_paid": True, "max_usd": 3.0}
         self.assertEqual(job["options"], expected)
@@ -41,9 +42,11 @@ class DefaultInvestmentRouteTests(unittest.TestCase):
         self.assertEqual((req["recipient"], req["payload"]["research_mode"]), ("A1", "investment_research"))
         self.assertEqual((req["payload"]["conversation_id"], res["correlation_id"]), (cid, req["msg_id"]))
         self.assertEqual(c.list_messages(cid)[-1]["content"], "測試結果")
-        self.assertEqual(c.submit(cid, self.question, request_id="one")["id"], job["id"])
+        self.assertEqual(c.submit(cid, self.question, request_id="one", options=approved)["id"], job["id"])
         with self.assertRaisesRegex(ValueError, "內容不同"):
-            c.submit(cid, self.question, request_id="one", options={"max_usd": 4})
+            c.submit(cid, self.question, request_id="one", options={**approved, "max_usd": 4})
+        with self.assertRaisesRegex(ValueError, "內容不同"):
+            c.submit(cid, self.question, request_id="one")
         self.assertNotIn("test-only", json.dumps(c.get_trace(job["trace_id"])))
 
     def test_followup_reference_is_scoped_even_after_lookup(self):
@@ -68,13 +71,32 @@ class DefaultInvestmentRouteTests(unittest.TestCase):
     def test_free_only_never_invokes_model_or_substitutes_summary(self):
         c = self.open()
         cid = c.create_conversation()["id"]
-        job = c.submit(cid, self.question, options={"allow_paid": False})
+        job = c.submit(cid, self.question, options={"allow_paid": False, "research_mode": "investment_research"},
+                       research_api_key="test-only")
         c.run_once()
         outcome = c.get_job(job["id"])
         self.assertEqual(outcome["options"]["research_mode"], "investment_research")
         self.assertEqual(outcome["status"], "failed")
         self.assertIn("模型費用", outcome["error"])
         self.assertFalse(self.calls)
+
+    def test_default_offline_mode_with_key_and_cap_after_consented_turn(self):
+        c = self.open()
+        cid = c.create_conversation()["id"]
+        c.submit(cid, self.question, options={"allow_paid": True, "max_usd": 0.25}, research_api_key="test-only")
+        self.assertTrue(c.run_once())
+        self.assertEqual(self.calls[0]["research_api_key"], "test-only")
+        for options in (None, {"max_usd": 1.0}, {"allow_paid": False}):
+            with self.subTest(options=options):
+                job = c.submit(cid, self.question, options=options, research_api_key="test-only")
+                self.assertEqual(job["route"], "a1")
+                self.assertIs(job["options"]["allow_paid"], False)
+                self.assertEqual(job["options"]["research_mode"], "archive")
+                self.assertTrue(c.run_once())
+                self.assertEqual(c.get_job(job["id"])["status"], "completed")
+                self.assertEqual(self.calls[-1]["options"], job["options"])
+                self.assertNotIn("research_api_key", self.calls[-1])
+        self.assertEqual(len(self.calls), 4)
 
     def test_explicit_archive_and_nonresearch_routes(self):
         c = self.open()
@@ -101,9 +123,11 @@ class DefaultInvestmentRouteTests(unittest.TestCase):
         )
         for question in cases:
             with self.subTest(question=question):
-                job = c.submit(c.create_conversation()["id"], question)
-                self.assertEqual(job["route"], "a1")
-                self.assertEqual(job["options"]["research_mode"], "investment_research")
+                for options, mode in (({}, "archive"), ({"allow_paid": True}, "investment_research")):
+                    job = c.submit(c.create_conversation()["id"], question, options=options)
+                    self.assertEqual(job["route"], "a1")
+                    self.assertEqual(job["options"]["research_mode"], mode)
+                    self.assertIs(job["options"]["allow_paid"], mode == "investment_research")
 
     def test_recurring_investment_does_not_override_a3_or_order_routing(self):
         c = self.open()
@@ -123,10 +147,11 @@ class DefaultInvestmentRouteTests(unittest.TestCase):
         old_schema = _SCHEMA.replace("requested_options TEXT, ", "")
         with closing(sqlite3.connect(self.folder / "winter_a5.sqlite3")) as db, db:
             db.executescript(old_schema)
-            db.execute("INSERT INTO conversations VALUES ('c', 'title', 'now', 'now')")
+            stamp = "2026-11-11T00:00:00+00:00"
+            db.execute("INSERT INTO conversations VALUES ('c', 'title', ?, ?)", (stamp, stamp))
             db.execute("""INSERT INTO jobs
                 (id,trace_id,conversation_id,request_id,question,requested_route,route,options,as_of,status,created_at)
-                VALUES ('j','t','c','old',?,'auto','a1','{}','2026-11-11','queued','now')""", (self.question,))
+                VALUES ('j','t','c','old',?,'auto','a1','{}','2026-11-11','queued',?)""", (self.question, stamp))
         c = self.open()
         self.assertEqual(c.submit("c", self.question, request_id="old")["options"], {})
         self.assertTrue(c.run_once())

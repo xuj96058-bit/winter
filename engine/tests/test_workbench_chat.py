@@ -154,11 +154,11 @@ class TransportTests(unittest.TestCase):
         opener = Mock()
         opener.open.return_value = response
         with patch.object(chat, "build_opener", return_value=opener):
-            result = chat._post_json("https://api.openai.com/v1/chat/completions", {"model": "gpt-test"}, {"Authorization": "Bearer secret"})
+            result = chat._post_json("https://api.openai.com/v1/chat/completions", {"model": "gpt-test", "max_tokens": 500}, {"Authorization": "Bearer secret"})
         self.assertIn("choices", result)
         request = opener.open.call_args.args[0]
         self.assertEqual(request.method, "POST")
-        self.assertEqual(json.loads(request.data), {"model": "gpt-test"})
+        self.assertEqual(json.loads(request.data), {"model": "gpt-test", "max_tokens": 500})
         self.assertEqual(opener.open.call_count, 1)
         self.assertEqual(opener.open.call_args.kwargs["timeout"], chat.TIMEOUT_SECONDS)
         self.assertTrue(response.closed)
@@ -173,7 +173,7 @@ class TransportTests(unittest.TestCase):
             opener = Mock()
             opener.open.side_effect = error
             with self.subTest(status=status), patch.object(chat, "build_opener", return_value=opener), self.assertRaises(chat.ChatError) as raised:
-                chat._post_json("https://api.openai.com/v1/chat/completions", {}, {})
+                chat._post_json("https://api.openai.com/v1/chat/completions", {"model": "gpt-test", "max_tokens": 500}, {})
             self.assertNotIn("test-secret", str(raised.exception))
             self.assertNotIn("private-account", str(raised.exception))
             self.assertTrue(body.closed)
@@ -182,7 +182,7 @@ class TransportTests(unittest.TestCase):
             opener = Mock()
             opener.open.side_effect = error
             with patch.object(chat, "build_opener", return_value=opener), self.assertRaises(chat.ChatError) as raised:
-                chat._post_json("https://api.openai.com/v1/chat/completions", {}, {})
+                chat._post_json("https://api.openai.com/v1/chat/completions", {"model": "gpt-test", "max_tokens": 500}, {})
             self.assertNotIn("test-secret", str(raised.exception))
 
     def test_invalid_json_and_response_limit(self):
@@ -190,7 +190,7 @@ class TransportTests(unittest.TestCase):
             opener = Mock()
             opener.open.return_value = Response(raw)
             with patch.object(chat, "build_opener", return_value=opener), self.assertRaises(chat.ChatError):
-                chat._post_json("https://api.openai.com/v1/chat/completions", {}, {})
+                chat._post_json("https://api.openai.com/v1/chat/completions", {"model": "gpt-test", "max_tokens": 500}, {})
 
 
 if __name__ == "__main__":

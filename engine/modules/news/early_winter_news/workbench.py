@@ -8,6 +8,7 @@ from email.utils import parsedate_to_datetime
 
 from .analysis_errors import ModelResponseError, ProviderAPIError, ProviderConfigurationError
 from .llm_providers import claude_completion, configure_provider_request, get_provider, validate_provider_model
+from .llm_transport import report_claude, report_completion
 
 MAX_COMPARISON_ARTICLES = 12
 MAX_ARTICLE_CHARS = 9000
@@ -94,7 +95,9 @@ def _complete(system, user, *, provider, model, api_key):
     if not isinstance(api_key, str) or not api_key.strip() or any(c in api_key for c in "\r\n"):
         raise ProviderConfigurationError("missing_key")
     if provider == "anthropic":
-        return _nonstream_content(claude_completion(model=model, api_key=api_key.strip(), system=system, user=user))
+        return _nonstream_content(
+            report_claude(claude_completion, model=model, api_key=api_key.strip(), system=system, user=user)
+        )
     try:
         with OpenAI(api_key=api_key.strip(), base_url=selected.base_url, timeout=90, max_retries=0) as client:
             kwargs = {"model": model, "messages": [{"role": "system", "content": system},
@@ -103,7 +106,10 @@ def _complete(system, user, *, provider, model, api_key):
             kwargs["max_completion_tokens" if provider == "openai" else "max_tokens"] = 5000
             if provider == "deepseek":
                 kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
-            return _nonstream_content(client.chat.completions.create(**configure_provider_request(provider, kwargs)))
+            prepared = configure_provider_request(provider, kwargs)
+            return _nonstream_content(
+                report_completion(client, prepared)
+            )
     except (ModelResponseError, ProviderConfigurationError):
         raise
     except Exception as exc:

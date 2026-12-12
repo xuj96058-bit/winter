@@ -260,10 +260,19 @@ def render_telegram_feed(db_path=DEFAULT_DB_PATH, *, config=None, auto_start=Tru
     # Keep the list at a stable element path so notices don't reset its scroll.
     connection_notice = st.empty()
     latest_notice = st.empty()
+    from .news_service import telegram_gap_status
+    gap = telegram_gap_status(status, now=now)
     if receiver_notice or status.get("last_error"):
         # Credentials, technical diagnostics and receiver internals never become
         # part of the reading interface. Existing items remain readable.
         connection_notice.caption(tr('新聞更新暫時中斷，正在重試。', 'News updates are interrupted. Retrying.'))
+    if gap["gap_warning"]:
+        st.warning(
+            tr(
+                'Telegram 曾中斷同步 {0} 小時（{1} 至 {2}），該區間可能漏收訊息。',
+                'Telegram sync gap of {0} hours ({1} to {2}); messages during this interval may have been missed.',
+            ).format(gap["gap_hours"], _local_time(gap["gap_start"])[:16], _local_time(gap["gap_end"])[:16])
+        )
     pending = max(0, total - visible_total)
     if pending:
         latest_notice.button(tr('有 {0} 則新消息 · 點此更新', '{0} new items · Refresh').format(pending), key="telegram_feed_latest",

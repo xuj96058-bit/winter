@@ -14,12 +14,15 @@ class ResearchHub(unittest.TestCase):
         self.addCleanup(saved.stop);saved.start()
 
     def test_hypothesis_workflow(self):
+        from tests.market_fixtures import factor_archive
+        result = self.enterContext(factor_archive())
         h=hub.change_hypothesis("create",title="Weekly factor",thesis="A factor improves net return",rule="Reject if net return trails benchmark.")
         code=h["hypothesis_id"]
         with self.assertRaises(ValueError):hub.change_hypothesis("update",key=code,status="rejected",evidence="")
         h=hub.change_hypothesis("update",key=code,status="rejected",evidence="Comparison shows lower return than equal weight.")
         self.assertEqual(h["status"],"rejected")
-        rid=hub.backtests()[0]["id"]
+        rid=result["id"]
+        self.assertIn(rid, {row["id"] for row in hub.backtests()})
         h=hub.change_hypothesis("link",key=code,backtest=rid)
         hub.change_hypothesis("link",key=code,backtest=rid)
         self.assertEqual(len(hub.hypotheses()[0]["run_cards"]),1)

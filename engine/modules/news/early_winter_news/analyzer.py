@@ -5,13 +5,17 @@
 
 import os
 import json
+from dataclasses import replace
+from pathlib import Path
 import re
+from uuid import uuid4
 from typing import Any
 from openai import OpenAI
 from pydantic import BaseModel, Field, ValidationError
 from .analysis_errors import ModelResponseError, ProviderConfigurationError
 from .report_language import report_generation, report_prompt, tr
 from .llm_providers import claude_completion, configure_provider_request, get_provider, provider_environment_key, validate_provider_model
+from .llm_transport import NEWS_ANALYZE_POLICY, execute_with_retry, paid_attempt_hooks
 
 
 class EventExtraction(BaseModel):
@@ -68,10 +72,10 @@ def parse_analysis_response(response) -> AnalysisResult:
 ENTITY_TO_TICKER = {
     "NVIDIA": "NVDA", "英伟达": "NVDA", "英偉達": "NVDA", "英偉达": "NVDA",
     "Apple": "AAPL", "蘋果": "AAPL", "苹果": "AAPL",
-    "Microsoft": "MSFT", "微软": "MSFT",
+    "Microsoft": "MSFT", "微软": "MSFT", "微軟": "MSFT",
     "Amazon": "AMZN", "亞馬遜": "AMZN", "亚马逊": "AMZN",
     "Tesla": "TSLA", "特斯拉": "TSLA",
-    "Meta": "META", "徵象": "META", "Facebook": "META",
+    "Meta": "META", "Meta Platforms": "META", "Facebook": "META",
     "Google": "GOOGL", "Alphabet": "GOOGL", "谷歌": "GOOGL",
     "Cisco": "CSCO", "思科": "CSCO",
     "TSMC": "TSM", "台積電": "TSM", "台积电": "TSM",
@@ -80,7 +84,7 @@ ENTITY_TO_TICKER = {
     "Intel": "INTC", "英特爾": "INTC",
     "QQQ": "QQQ", "Nasdaq": "QQQ", "納指": "QQQ", "纳指": "QQQ",
     "SPY": "SPY", "S&P 500": "SPY", "標普": "SPY",
-    "Fed": "TLT", "聯邦儲備": "TLT", "美聯儲": "TLT", "美联储": "TLT",
+    "Fed": "TLT", "Federal Reserve": "TLT", "聯邦儲備": "TLT", "美聯儲": "TLT", "美联储": "TLT",
     "Treasury": "TLT", "美債": "TLT",
     "Berkshire": "BRK.B", "伯克希爾": "BRK.B",
     "JPMorgan": "JPM", "摩根大通": "JPM",
@@ -98,17 +102,32 @@ def normalize_entity(name: str) -> str:
     return re.sub(r"\s+", "", name).strip()
 
 
+def _is_ascii_key(text: str) -> bool:
+    return all(ord(c) < 128 for c in text)
+
+
 def map_entities_to_tickers(entities: list[str]) -> dict[str, str]:
     mapping = {}
     for ent in entities:
-        norm = normalize_entity(ent)
+        raw = str(ent or "").strip()
+        norm = normalize_entity(raw)
+        if not norm:
+            continue
+        if raw in ENTITY_TO_TICKER:
+            mapping[norm] = ENTITY_TO_TICKER[raw]
+            continue
         if norm in ENTITY_TO_TICKER:
             mapping[norm] = ENTITY_TO_TICKER[norm]
             continue
         for key, ticker in ENTITY_TO_TICKER.items():
-            if key.lower() == norm.lower() or key.lower() in norm.lower() or norm.lower() in key.lower():
-                mapping[norm] = ticker
-                break
+            if _is_ascii_key(key):
+                if re.search(rf"(?<![A-Za-z0-9]){re.escape(key)}(?![A-Za-z0-9])", raw, re.IGNORECASE):
+                    mapping[norm] = ticker
+                    break
+            else:
+                if key in norm:
+                    mapping[norm] = ticker
+                    break
     return mapping
 
 
@@ -155,20 +174,26 @@ def post_process_impacts(result: AnalysisResult, *, universe_path=None) -> Analy
     return result
 
 
-def get_client(*, api_key: str | None = None, base_url: str | None = None) -> OpenAI:
+class MissingProviderKey(ProviderConfigurationError, RuntimeError):
+    """A preflight error, retaining the legacy get_client RuntimeError contract."""
+
+
+def get_client(*, api_key: str | None = None, base_url: str | None = None, timeout: float = 45.0) -> OpenAI:
     # A web session passes its own credentials without changing process-wide
     # environment variables shared by other visitors and command-line jobs.
     api_key = (os.getenv("OPENAI_API_KEY", "") if api_key is None else api_key).strip()
     base_url = base_url if base_url is not None else os.getenv("OPENAI_BASE_URL", "https://api.deepseek.com")
     if not api_key:
-        raise RuntimeError("請設定環境變數 OPENAI_API_KEY")
-    return OpenAI(api_key=api_key, base_url=base_url)
+        raise MissingProviderKey("missing_key")
+    return OpenAI(api_key=api_key, base_url=base_url, timeout=timeout, max_retries=0)
 
 
 @report_generation
 def analyze_news(news_text: str, model: str = None, *, universe_path=None,
                  api_key: str | None = None, base_url: str | None = None,
-                 provider: str | None = None, output_language="zh-Hant") -> AnalysisResult:
+                 provider: str | None = None, output_language="zh-Hant",
+                 budget_db: Path | str | None = None, job_id: str | None = None,
+                 estimated_usd: float | None = None, job_limit_usd: float | None = None) -> AnalysisResult:
     """
     對一則新聞做分析師水平的結構化分析。
     """
@@ -228,8 +253,37 @@ JSON Schema:
     system = report_prompt(system) + tr("\n請使用繁體中文撰寫所有分析文字。", "")
     user = f"新聞內容：\n{news_text.strip()}"
 
+    # The inbox owns its durable three-attempt counter. Only standalone calls
+    # should retry inside the transport. Context also covers injected UI wrappers.
+    from .news_store import active_news_claim
+    claim = active_news_claim.get()
+    policy = NEWS_ANALYZE_POLICY
+    if claim is not None:
+        store, article = claim
+        if not store.claim_is_current(article):
+            raise RuntimeError("News analysis claim expired")
+        policy = replace(policy, max_attempts=1)
+        job_id = article["analysis_job_id"]
+    call_job_id = job_id or f"news-{uuid4().hex}"
+
+    def hooks(max_tokens):
+        return paid_attempt_hooks(
+            provider, model, system, user, max_tokens, stage="news_analyze",
+            job_id=call_job_id, budget_db=budget_db, job_limit_usd=job_limit_usd,
+            estimated_usd=estimated_usd,
+        )
+
     if provider == "anthropic":
-        resp = claude_completion(model=model, api_key=api_key, system=system, user=user)
+        resp = execute_with_retry(
+            lambda attempt_timeout: claude_completion(
+                model=model,
+                api_key=api_key,
+                system=system,
+                user=user,
+                timeout=(min(10.0, attempt_timeout), attempt_timeout),
+            ),
+            policy=policy, **hooks(4096),
+        )
     else:
         request = {
             "model": model,
@@ -246,7 +300,11 @@ JSON Schema:
             request["extra_body"] = {"thinking": {"type": "disabled"}}
         elif provider is None:
             request["extra_body"] = None
-        resp = client.chat.completions.create(**configure_provider_request(provider, request))
+        prepared = configure_provider_request(provider, request)
+        resp = execute_with_retry(
+            lambda attempt_timeout: client.chat.completions.create(**prepared, timeout=attempt_timeout),
+            policy=policy, **hooks(prepared.get("max_completion_tokens") or prepared["max_tokens"]),
+        )
 
     result = parse_analysis_response(resp)
     return post_process_impacts(result, universe_path=universe_path)

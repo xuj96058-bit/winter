@@ -43,7 +43,8 @@ class FilingReportTests(unittest.TestCase):
         run.mkdir(exist_ok=True)
         body = json.dumps(raw).encode()
         (run / "result.json").write_bytes(body)
-        artifact = native._reference(run, raw["as_of"], raw["status"], {}, sha256(body).hexdigest(), language)
+        artifact = native._reference(run, raw["as_of"], raw["status"], {"model": native.MODEL},
+                                     sha256(body).hexdigest(), language)
         return native.project_native_artifact(artifact)
 
     def test_filing_and_persona_chain_with_operands_in_both_languages(self):

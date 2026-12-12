@@ -30,11 +30,14 @@ class SkillFilterTests(unittest.TestCase):
 
     def test_final_uses_candidate_tools_not_entire_analysis_history(self):
         selected = select_active_skills(["stock-correlation"], stage="compare",
-            current=["buffett-investment-framework", "company-valuation"],
+            current=["stock-liquidity", "company-valuation"],
             evidence_tools=["get_financials", "get_estimates"], candidate_tools=["get_fund_data"])
         self.assertEqual(selected, [*CONCLUSION_CORE, "etf-analysis", "stock-correlation"])
         self.assertNotIn("company-valuation", selected)
         self.assertNotIn("estimate-analysis", selected)
+        self.assertNotIn("stock-liquidity", selected)
+        with self.assertRaisesRegex(ValueError, "investment_filter_unknown_skill"):
+            select_active_skills([], stage="compare", current=["buffett-investment-framework"])
 
     def test_final_has_no_twelve_skill_cap(self):
         requested = list(CORE_SKILLS + OPTIONAL_SKILLS)

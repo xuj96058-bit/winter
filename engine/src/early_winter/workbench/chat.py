@@ -7,6 +7,7 @@ Credentials stay in headers and are never included in returned metadata/errors.
 from __future__ import annotations
 
 import json
+import os
 import re
 import socket
 from urllib.error import HTTPError, URLError
@@ -217,6 +218,18 @@ def _status_error(status: int) -> ChatError:
 
 
 def _post_json(endpoint: str, payload: dict, headers: dict) -> dict:
+    if not os.environ.get("WINTER_BUDGET_DB"):
+        return _send_json(endpoint, payload, headers)
+    from winter_agents.paid_calls import PaidBudgetError, send_once
+    try:
+        return send_once(payload, lambda: _send_json(endpoint, payload, headers))
+    except PaidBudgetError as exc:
+        error = ChatError(str(exc))
+        error.budget_blocked = True
+        raise error from None
+
+
+def _send_json(endpoint: str, payload: dict, headers: dict) -> dict:
     body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
     request = Request(endpoint, data=body, headers={"Content-Type": "application/json", **headers}, method="POST")
     try:

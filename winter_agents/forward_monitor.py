@@ -3,10 +3,24 @@ from contextlib import contextmanager, nullcontext
 from datetime import datetime
 from functools import partial
 import logging
+import re
 from threading import Event, Lock, Thread
 from time import monotonic
 
 from . import vibe_paper_desk as desk, vibe_paper_quotes as quotes
+
+_LAST_WARN: dict[tuple[str, str], float] = {}
+_WARN_COOLDOWN_SEC = 900.0
+
+
+def _summarize_forward_error(exc: Exception) -> str:
+    text = str(exc) or type(exc).__name__
+    tickers = re.findall(r"\b(?:US\.)?[A-Z]{1,5}(?:\.[A-Z])?\b", text)
+    if len(tickers) > 6 and any(k in text.lower() for k in ("missing", "incomplete", "quote", "price", "缺價")):
+        head = text.split(":", 1)[0][:120]
+        sample = ", ".join(list(dict.fromkeys(tickers))[:3])
+        return f"{head}: missing_symbols_count={len(set(tickers))} (sample={sample})"
+    return text[:240]
 
 
 _SCHEMA = """CREATE TABLE IF NOT EXISTS forward_monitor_status (
@@ -104,8 +118,13 @@ def run_once(*, strategy_kind=None, updating=nullcontext):
                 else:
                     desk.forward_update(account_id, record["revision"])
             except Exception as exc:
-                _finish(account_id, session, now, error=str(exc) or type(exc).__name__)
-                logging.getLogger(__name__).warning("Forward test %s could not update: %s", account_id, exc)
+                summary = _summarize_forward_error(exc)
+                _finish(account_id, session, now, error=summary)
+                key = (account_id, summary)
+                now_mono = monotonic()
+                if now_mono - _LAST_WARN.get(key, -1e9) >= _WARN_COOLDOWN_SEC:
+                    _LAST_WARN[key] = now_mono
+                    logging.getLogger(__name__).warning("Forward test %s could not update: %s", account_id, summary)
             else:
                 _finish(account_id, session, now)
 

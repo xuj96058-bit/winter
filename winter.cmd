@@ -23,6 +23,14 @@ python -B bootstrap.py %*
 :capture_exit
 set "WINTER_EXIT=%ERRORLEVEL%"
 :finished
-if not "%WINTER_EXIT%"=="0" pause
+if "%WINTER_EXIT%"=="0" goto exit_winter
+:check_background
+if /I "%~1"=="--background" goto exit_winter
+if "%~1"=="" goto wait_for_user
+shift
+goto check_background
+:wait_for_user
+pause
+:exit_winter
 popd
 exit /b %WINTER_EXIT%

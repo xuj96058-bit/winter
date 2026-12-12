@@ -37,7 +37,10 @@ def is_investment_question(question):
 
 
 def _issuer_rows():
-    for path in (ROOT / "engine/modules/news/data/sec_universe.json", ROOT / "config/sec_universe.json"):
+    for path in (
+        ROOT / "engine/modules/news/data/sec_universe.json",
+        ROOT / "engine/modules/news/config/sec_universe.json",
+    ):
         if path.is_file():
             return json.loads(path.read_text(encoding="utf-8"))["members"]
     from .investment_research import _ISSUERS

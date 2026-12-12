@@ -29,13 +29,17 @@ class AnalyzerCredentialsTests(unittest.TestCase):
     def test_explicit_credentials_override_environment_without_changing_it(self):
         result = get_client(api_key="  " + SESSION_KEY + "  ", base_url="https://api.deepseek.com")
         self.assertIs(result, self.client.return_value)
-        self.client.assert_called_once_with(api_key=SESSION_KEY, base_url="https://api.deepseek.com")
+        self.client.assert_called_once_with(
+            api_key=SESSION_KEY, base_url="https://api.deepseek.com", timeout=45.0, max_retries=0
+        )
         self.assertEqual(os.environ["OPENAI_API_KEY"], SERVER_KEY)
         self.assertEqual(os.environ["OPENAI_BASE_URL"], SERVER_URL)
 
     def test_omitted_credentials_preserve_environment_fallback(self):
         get_client()
-        self.client.assert_called_once_with(api_key=SERVER_KEY, base_url=SERVER_URL)
+        self.client.assert_called_once_with(
+            api_key=SERVER_KEY, base_url=SERVER_URL, timeout=45.0, max_retries=0
+        )
 
     def test_missing_key_fails_before_client_creation(self):
         os.environ.pop("OPENAI_API_KEY", None)

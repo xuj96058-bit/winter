@@ -225,7 +225,8 @@ class ResearchReportTests(unittest.TestCase):
         self.assertIn("尚未獨立核實", result["body"])
         self.assertIn("summary", result["body"])
         self.assertIn("https://example.org/story", result["body"])
-        self.assertEqual(result["metadata"], {"provider": "deepseek", "model": "deepseek-v4-pro", "report_scope": "rss_investat_only"})
+        self.assertEqual(result["metadata"], {"provider": "deepseek", "model": "deepseek-v4-pro",
+                                               "report_scope": "rss_investat_only", "output_language": "zh-Hant"})
         self.assertNotIn(KEY, json.dumps(result))
         self.assertNotIn(OTHER_KEY, json.dumps(result))
         request = client.chat.completions.create.call_args.kwargs
@@ -363,7 +364,8 @@ class ResearchReportTests(unittest.TestCase):
                 elif provider != "deepseek":
                     self.assertNotIn("extra_body", request)
                 client.close.assert_called_once()
-                self.assertEqual(set(result["metadata"]), {"provider", "model", "report_scope"})
+                self.assertEqual(set(result["metadata"]), {"provider", "model", "report_scope", "output_language"})
+                self.assertEqual(result["metadata"]["output_language"], "zh-Hant")
         self.assertEqual(os.environ["OPENAI_API_KEY"], OTHER_KEY)
         self.assertEqual(os.environ["OPENAI_BASE_URL"], "https://untrusted.example")
 

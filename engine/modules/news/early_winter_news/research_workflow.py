@@ -20,6 +20,7 @@ from .report_language import report_generation, report_label, report_prompt, tr
 
 from .analysis_errors import ModelResponseError, ProviderAPIError, ProviderConfigurationError
 from .llm_providers import claude_completion, configure_provider_request, get_provider, validate_provider_model
+from .llm_transport import report_claude, report_completion
 from .research_quality import build_research_brief
 from .research import (
     MAX_PROMPT_CHARS, MAX_REPORT_TOKENS, MAX_RESPONSE_CHARS, ResearchError,
@@ -426,7 +427,10 @@ def _body(title, draft, sources, as_of, *, stage, warnings, findings=(), summary
                 references = "".join(f"[{identifier}]" for identifier in paragraph["source_ids"])
                 lines.extend([paragraph["text"] + (" " + references if references else ""), ""])
     lines.extend(_brief_section(research_brief, sources, report_mode))
-    lines.extend([tr("來源篇數與來源歸屬數不代表獨立事件數、交易擁擠度、槓桿或投資者持倉。", "Source and publisher counts do not measure independent events, market crowding, leverage, or investor holdings."), "", format_sources_appendix(sources)])
+    from .research_quality import is_crowding_or_leverage_topic
+    if is_crowding_or_leverage_topic(title, research_brief=research_brief):
+        lines.extend([tr("來源篇數與來源歸屬數不代表獨立事件數、交易擁擠度、槓桿或投資者持倉。", "Source and publisher counts do not measure independent events, market crowding, leverage, or investor holdings."), ""])
+    lines.append(format_sources_appendix(sources))
     return "\n".join(lines)
 
 
@@ -570,7 +574,9 @@ def generate_research_workflow(topic, sources, *, api_key: str, provider: str = 
         progress = (lambda _stage, size: _progress(on_progress, "reviewing", size)) if reviewing else on_progress
         _progress(progress, "requesting")
         if provider == "anthropic":
-            raw = _nonstream_content(claude_completion(model=selected_model, api_key=key, system=system, user=request_user))
+            raw = _nonstream_content(
+                report_claude(claude_completion, model=selected_model, api_key=key, system=system, user=request_user)
+            )
             if time.monotonic() > deadline:
                 raise ResearchError("generation_timeout")
             _progress(progress, "receiving", len(raw))
@@ -584,7 +590,10 @@ def generate_research_workflow(topic, sources, *, api_key: str, provider: str = 
             request.update(temperature=0.2, max_tokens=MAX_REPORT_TOKENS)
         if provider == "deepseek":
             request["extra_body"] = {"thinking": {"type": "disabled"}}
-        captured = _CapturedStream(client.chat.completions.create(**configure_provider_request(provider, request)))
+        prepared = configure_provider_request(provider, request)
+        captured = _CapturedStream(
+            report_completion(client, prepared)
+        )
         try:
             return _stream_content(captured, on_progress=progress,
                                    register_cancel=register_cancel, deadline=deadline)

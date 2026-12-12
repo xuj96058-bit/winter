@@ -93,14 +93,57 @@ def service_running(root=ROOT):
     return True
 
 
-def read_status(root=ROOT):
+def read_status(root=ROOT, *, now: datetime | None = None):
     try:
         data = json.loads((data_dir(root) / "news-service-status.json").read_text(encoding="utf-8"))
         if not isinstance(data, dict):
-            return {}
-        return data
+            data = {}
     except (OSError, ValueError):
-        return {}
+        data = {}
+    tg_path = data_dir(root) / "telegram.sqlite3"
+    if tg_path.is_file():
+        try:
+            with TelegramStore(tg_path) as store:
+                tg_status = store.get_status()
+            data["telegram_gap"] = telegram_gap_status(tg_status, now=now)
+        except Exception:
+            pass
+    return data
+
+
+def compute_telegram_gap(last_success_iso: str | None, *, now: datetime | None = None, max_gap_hours: float = 12.0) -> dict:
+    """Flag potential missed Telegram messages when background sync was stopped too long."""
+    if not last_success_iso:
+        return {"gap_warning": False, "gap_start": None, "gap_end": None, "gap_hours": 0.0}
+    now_dt = now or datetime.now(timezone.utc)
+    if now_dt.tzinfo is None:
+        now_dt = now_dt.replace(tzinfo=timezone.utc)
+    prev_dt = datetime.fromisoformat(str(last_success_iso).replace("Z", "+00:00"))
+    if prev_dt.tzinfo is None:
+        prev_dt = prev_dt.replace(tzinfo=timezone.utc)
+    hours = max(0.0, (now_dt - prev_dt).total_seconds() / 3600.0)
+    if hours > max_gap_hours:
+        return {
+            "gap_warning": True,
+            "gap_start": prev_dt.isoformat(),
+            "gap_end": now_dt.isoformat(),
+            "gap_hours": round(hours, 1),
+        }
+    return {"gap_warning": False, "gap_start": None, "gap_end": None, "gap_hours": round(hours, 1)}
+
+
+def telegram_gap_status(status, *, now=None):
+    """Show the current outage, or the last recovered gap for the inbox retention window."""
+    from .telegram_source import RETENTION
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    gap = compute_telegram_gap(status.get("last_success_at"), now=current)
+    if not gap["gap_warning"] and status.get("gap_end"):
+        end = datetime.fromisoformat(status["gap_end"])
+        if current - RETENTION < end <= current:
+            gap = compute_telegram_gap(status["gap_start"], now=end)
+    return gap
 
 
 def request_stop(root=ROOT):
@@ -178,19 +221,27 @@ def configure_investat_schedule(store, notify_config):
             )
 
 
-def telegram_cycle(root, telegram_config, notify_config):
+def telegram_cycle(root, telegram_config, notify_config, *, now: datetime | None = None):
     path = data_dir(root) / "telegram.sqlite3"
     with TelegramStore(path) as store:
         active = has_route(store.connection, "telegram", notify_config)
+        status = store.get_status()
+    gap = telegram_gap_status(status, now=now)
     # Receiver leases are shared with the existing Streamlit receiver; no
     # second receiver is ever created for the outbound bot.
-    result = sync_once(telegram_config, path, max_batches=100 if not active else 10)
+    result = sync_once(telegram_config, path, max_batches=100 if not active else 10, now=now)
     if not active and result["status"] == "ok":
         with TelegramStore(path) as store:
             configure_route(store.connection, "telegram", notify_config)
         active = True
-    return {"status": result["status"], "route_active": active,
-            "added": result.get("added", 0), "updated": result.get("updated", 0)}
+    return {
+        "status": result["status"],
+        "route_active": active,
+        "added": result.get("added", 0),
+        "updated": result.get("updated", 0),
+        "last_success_at": status.get("last_success_at"),
+        **{key: result.get(key, value) for key, value in gap.items()},
+    }
 
 
 def collection_cycle(store, notify_config, *, investat_token="", managed_schedule=False):
@@ -282,7 +333,8 @@ class NewsService:
                 if self.notify_config:
                     result = telegram_cycle(self.root, self.telegram_config, self.notify_config)
                 else:
-                    result = sync_once(self.telegram_config, data_dir(self.root) / "telegram.sqlite3")
+                    tg_path = data_dir(self.root) / "telegram.sqlite3"
+                    result = sync_once(self.telegram_config, tg_path)
             except Exception:
                 result = {"status": "error"}
             self.status("telegram", result)
