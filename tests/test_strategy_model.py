@@ -94,11 +94,12 @@ class ModelDraftTests(unittest.TestCase):
 
     def test_desktop_forwards_only_reader_entered_openai_key_for_strategy_drafting(self):
         for provider, entered, options, expected in (
-                ("openai", "reader-test", {}, "reader-test"),
-                ("openai", "", {}, None),
-                ("anthropic", "other-provider-test", {}, None),
+                ("openai", "reader-test", {"allow_paid": True}, "reader-test"),
+                ("openai", "reader-test", {}, None),
+                ("openai", "", {"allow_paid": True}, None),
+                ("anthropic", "other-provider-test", {"allow_paid": True}, None),
                 ("openai", "reader-test", {"allow_paid": False}, None),
-                ("openai", "reader-test", {"confirm_draft_id": "job-1"}, None)):
+                ("openai", "reader-test", {"allow_paid": True, "confirm_draft_id": "job-1"}, None)):
             state = {"ai_provider": provider, "ai_api_key": entered}
             with self.subTest(provider=provider, options=options), patch.object(chat_ui, "st", session_state=state), \
                     patch.object(chat_ui, "_api") as api:

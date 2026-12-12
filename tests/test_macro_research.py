@@ -19,6 +19,7 @@ class MacroResearchTests(unittest.TestCase):
         self.patch(research.desk,"_now",side_effect=lambda:self.now)
         self.patch(research.research_budget,"task_limit",return_value=3.)
         self.patch(research,"_connections",new={})
+        self.patch(research,"_rejected",new=set())
         self.news = [self.event("source-1")]
         self.read = self.patch(macro_news,"evidence",side_effect=lambda *a,**k:self.news)
         self.quote = dict(symbol="TLT",price=100.,previous_close=99.,atr14=2.,currency="USD",
@@ -106,6 +107,9 @@ class MacroResearchTests(unittest.TestCase):
         self.assertEqual(failed["charged_upper_usd"], 0)
         self.assertEqual(failed["receipts"], [])
         self.now += timedelta(minutes=6)
+        self.connect()
+        self.tick()
+        self.assertEqual(self.send.call_count, 1)
         self.credential = "replacement-synthetic-key"
         self.connect()
         self.send.side_effect = self.reply

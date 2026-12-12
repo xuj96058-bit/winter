@@ -1210,10 +1210,11 @@ class Coordinator:
         return envelope
 
     def _claim(self):
-        now = time.time()
-        now_iso = _now()
         token = _identifier("worker")
         with self._db(write=True) as db:
+            # Waiting for the SQLite writer must not consume the new lease.
+            now = time.time()
+            now_iso = _now()
             row = coordinator_store.claim_next_job(
                 db, now_epoch=now, now_iso=now_iso, lease_seconds=self._lease_seconds, token=token
             )
@@ -2043,7 +2044,10 @@ class Coordinator:
                         if (step == "a1" and job["routing"].get("intent") != "costco_acceptance")
                         else min(ceiling, 1e-6)
                     )
-                    job_cap = float(job["options"].get("task_budget_usd", job["options"].get("max_usd", ceiling)))
+                    # On legacy routes max_usd already excludes classification.
+                    # The ledger deducts that cost from the original cap itself.
+                    original_cap = job["routing"].get("cap_usd", job["options"].get("max_usd", ceiling))
+                    job_cap = float(job["options"].get("task_budget_usd", original_cap))
                     daily_res = research_budget.reserve_paid_call(
                         self.db_path,
                         job_id=job["id"],
@@ -2081,7 +2085,9 @@ class Coordinator:
                 if daily_res is not None:
                     research_budget.mark_call_in_flight(self.db_path, daily_res["reservation_id"])
                 try:
-                    artifact = self._run_stage(stage_job, step, result, token, request, references)
+                    from .paid_calls import covered_stage
+                    with covered_stage(daily_res["reservation_id"] if daily_res else None):
+                        artifact = self._run_stage(stage_job, step, result, token, request, references)
                 except ValueError as exc:
                     if not offline or step != "a1":
                         if daily_res is not None:
@@ -2202,7 +2208,9 @@ class Coordinator:
             status = "failed" if error or incomplete else "completed"
             now = _now()
             if exec_started is not None:
-                exec_ms = round((time.monotonic() - exec_started) * 1000.0, 2)
+                timing = coordinator_store.get_timings(db, job["id"])
+                exec_ms = max(0.0, round((time.monotonic() - exec_started) * 1000.0
+                                         - (timing.get("classify_ms") or 0.0), 2))
                 coordinator_store.record_timings(db, job["id"], execution_ms=exec_ms)
             db.execute(
                 """UPDATE jobs SET status = ?, error = ?, finished_at = ?, lease_owner = NULL,

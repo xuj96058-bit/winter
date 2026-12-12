@@ -71,8 +71,14 @@ class CommanderChatUiTests(unittest.TestCase):
                     self.assertTrue(any("gpt-6.2-sol" in caption.value for caption in app.caption))
                     self.assertFalse(any(widget.key == "winter_a1_research_depth"
                                          for widget in [*app.selectbox, *app.radio, *app.segmented_control]))
+                    consent = next(x for x in app.checkbox if str(x.key).startswith("winter_paid_turn_"))
+                    self.assertFalse(consent.value)
+                    consent.check().run()
                     app.chat_input(key="winter_a5_prompt").set_value(question).run()
                     self.assertFalse(app.exception)
+                    consent = next(x for x in app.checkbox if str(x.key).startswith("winter_paid_turn_"))
+                    self.assertFalse(consent.value)
+                    consent.check().run()
                     app.chat_input(key="winter_a5_prompt").set_value(ambiguous).run()
                     self.assertFalse(app.exception)
 

@@ -65,13 +65,16 @@ def show_staged(route,report_id,cap,language,connection,active,*,research_model=
                     st.info(tr("重送會沿用原來的研究模型，請選回該模型。", "Select the model from the original assignment to retry it."))
                 elif not local and not connection:
                     st.info(tr("如要送出，請先在本分頁設定研究連線。","Configure the research connection in this tab to submit."))
+                elif not local and limit < 0.1:
+                    st.info(tr("付費複核需要至少 US$0.10 的任務額度。", "A paid review needs a task limit of at least US$0.10."))
                 if st.button(tr(f"確認送交經理 · 本輪上限 US${limit:g}",f"Submit to manager · limit US${limit:g}"),
                         key="xr_confirm_"+key,disabled=bool(active or provider != research_provider
-                                                           or (not local and not connection) or route!="a1" or report_id)):
+                                                           or (not local and (not connection or limit < 0.1)) or route!="a1" or report_id)):
                     api = _local_api()
                     draft = service.reserve(key,limit,language,
                               lambda title:api("/api/v1/conversations",{"title":title})["id"],
-                              research_model=model, research_provider=provider)
+                              research_model=model, research_provider=provider,
+                              allow_paid=not local and bool(connection) and limit > 0)
                     st.query_params["conversation"] = draft["conversation_id"]
                     chat_ui._send(draft["conversation_id"],draft,connection)
             if st.button(tr("收起待送問題","Dismiss staged question"),key="xr_clear"):

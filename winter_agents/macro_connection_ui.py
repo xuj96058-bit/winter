@@ -82,6 +82,8 @@ def sync_connection():
         issue = "key"
     elif is_investat_credential(key) or key == investat_token:
         issue = "news_key"
+    elif st.session_state.get("macro_paid_allowed") is not True:
+        issue = "consent"
     else:
         issue = None
     # A custom model field may contain accidentally pasted credentials.
@@ -116,6 +118,8 @@ def sync_connection():
 
 
 _CONFIG_ACTIONS = {
+    "consent": ("未授權背景付費研究。可在此分頁的「設定 → 模型與預算」啟用。",
+                "Paid background research is off. Enable it in this tab under Settings → Models and budget."),
     "key": ("在此分頁開啟「設定 → 模型與預算」，輸入 OpenAI API Key。",
             "Enter an OpenAI API key in this tab under Settings → Models and budget."),
     "news_key": ("模型金鑰欄位收到 Investat 新聞憑證。請在「設定 → 模型與預算」輸入 OpenAI API Key，Investat 憑證請填在新聞連線設定。",

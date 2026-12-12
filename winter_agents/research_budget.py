@@ -2,9 +2,11 @@
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import math
+import os
 from pathlib import Path
 import re
 import sqlite3
+import time
 import uuid
 from zoneinfo import ZoneInfo
 
@@ -140,6 +142,19 @@ def daily_budget_status(
     }
 
 
+def _enable_wal(db):
+    # Simultaneous first opens may both hold a read lock when switching to
+    # WAL. SQLite can return BUSY here without invoking the busy handler.
+    for attempt in range(7):
+        try:
+            db.execute("PRAGMA journal_mode=WAL").fetchone()
+            return
+        except sqlite3.OperationalError as exc:
+            if attempt == 6 or getattr(exc, "sqlite_errorcode", None) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise
+            time.sleep(0.01 * 2**attempt)
+
+
 def reserve_paid_call(
     db_path: Path,
     *,
@@ -153,21 +168,23 @@ def reserve_paid_call(
     now: datetime | None = None,
 ) -> dict | None:
     amount = round(float(requested_usd), 6)
-    if amount <= 0:
-        raise ValueError("requested_usd must be positive")
-    ts = _utc_now(now)
-    day = hk_today(ts)
-    lease_until = (ts + timedelta(seconds=lease_seconds)).isoformat()
+    if (not math.isfinite(amount) or amount <= 0
+            or any(not math.isfinite(x) or x < 0 for x in (job_limit_usd, daily_limit_usd))
+            or (min_usd is not None and (not math.isfinite(min_usd) or min_usd < 0))):
+        raise ValueError("Invalid spending limits")
     res_id = f"res_{uuid.uuid4().hex}"
 
     db_path = Path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(db_path, timeout=30, isolation_level=None)) as db:
-        db.execute("PRAGMA journal_mode=WAL")
         db.execute("PRAGMA busy_timeout=30000")
+        _enable_wal(db)
         ensure_daily_schema(db)
         db.execute("BEGIN IMMEDIATE")
         try:
+            ts = _utc_now(now)
+            day = hk_today(ts)
+            lease_until = (ts + timedelta(seconds=lease_seconds)).isoformat()
             sweep_expired_leases(db, now=ts)
             job_used = db.execute(
                 """SELECT COALESCE(SUM(
@@ -207,16 +224,20 @@ def reserve_paid_call(
 
 
 def mark_call_in_flight(db_path: Path, reservation_id: str, *, now: datetime | None = None) -> None:
-    ts = _utc_now(now).isoformat()
     with closing(sqlite3.connect(db_path, timeout=30, isolation_level=None)) as db:
         db.execute("PRAGMA busy_timeout=30000")
         db.execute("BEGIN IMMEDIATE")
         try:
-            db.execute(
+            instant = _utc_now(now)
+            ts = instant.isoformat()
+            claimed = db.execute(
                 """UPDATE daily_budget_ledger SET state='in_flight', updated_at=?
-                   WHERE reservation_id=? AND state='reserved_unsubmitted'""",
-                (ts, reservation_id),
+                   WHERE reservation_id=? AND state='reserved_unsubmitted'
+                     AND lease_until > ? AND hk_date=?""",
+                (ts, reservation_id, ts, hk_today(instant)),
             )
+            if claimed.rowcount != 1:
+                raise ValueError("Paid reservation expired or already used")
             db.execute("COMMIT")
         except Exception:
             db.execute("ROLLBACK")
@@ -241,7 +262,6 @@ def settle_paid_call(
                 "SELECT reserved_usd FROM daily_budget_ledger WHERE reservation_id=?", (reservation_id,)
             ).fetchone()
             if row is None:
-                db.execute("ROLLBACK")
                 raise KeyError(reservation_id)
             if released:
                 db.execute(
@@ -287,11 +307,16 @@ def requested_limit(question):
 
 
 def _file(root):
+    if root is None and os.environ.get("WINTER_BUDGET_DB"):
+        return Path(os.environ["WINTER_BUDGET_DB"])
     return Path(root or DEFAULT_ROOT) / "winter_a5.sqlite3"
 
 
 def task_limit(data_root=None):
-    path = _file(data_root)
+    return task_limit_for_path(_file(data_root))
+
+
+def task_limit_for_path(path):
     if not path.is_file():
         return DEFAULT_LIMIT
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:

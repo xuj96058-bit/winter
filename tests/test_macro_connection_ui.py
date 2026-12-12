@@ -32,6 +32,7 @@ class MacroConnectionDiagnostics(unittest.TestCase):
         self.page.session_state["lang"] = "English"
         self.page.session_state["ai_provider"] = "openai"
         self.page.session_state["ai_model"] = "gpt-6.2-sol"
+        self.page.session_state["macro_paid_allowed"] = True
         self.fixture = "example-credential-unusable"
 
     def render(self):
@@ -58,6 +59,12 @@ class MacroConnectionDiagnostics(unittest.TestCase):
         self.page.session_state["ai_custom_model"] = self.fixture
         self.assertIn("Custom model (unsupported)", self.render())
         self.assertNotIn(self.fixture, str(self.page.session_state["macro_cloud_settings"]))
+        self.http.assert_not_called()
+
+    def test_active_schedule_and_key_do_not_grant_permission(self):
+        del self.page.session_state["macro_paid_allowed"]
+        self.page.session_state["ai_api_key"] = self.fixture
+        self.assertIn("Paid background research is off", self.render())
         self.http.assert_not_called()
 
     def test_health_and_registration_acknowledgements_and_revoke(self):
@@ -141,6 +148,7 @@ class MacroConnectionDiagnostics(unittest.TestCase):
         self.page.session_state["ai_provider"] = "openai"
         self.page.session_state["ai_model"] = "gpt-6.2-sol"
         self.page.session_state["ai_api_key"] = self.fixture
+        self.page.session_state["macro_paid_allowed"] = True
         self.client.getresponse.side_effect = [reply(self.identity), reply({"ok": True})]
         messages = self.render()
         self.assertIn("OpenAI · gpt-6.2-sol · Key present", messages)

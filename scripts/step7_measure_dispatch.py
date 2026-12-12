@@ -32,26 +32,45 @@ def wait_job(coord: Coordinator, job_id: str, timeout: float = 30.0) -> dict:
 
 
 def run_benchmark(worker_count: int = 1, slow_seconds: float = 0.25) -> dict:
+    if worker_count not in (1, 2, 3):
+        raise ValueError("Expected one, two or three workers")
+
+    def local_classifier(question, history, key, **kwargs):
+        return {"intent": "research", "reason": "offline benchmark", "question": "",
+                "reference_job_id": "", "followup": False, "cost_usd": 0.0}
+
     def slow_a1(task, progress):
+        if task["options"].get("research_mode") != "archive":
+            return {"type": "research", "title": "Synthetic query", "summary": "Offline result.",
+                    "costs": {"estimated_upper_usd": 0.0}}
         time.sleep(slow_seconds)
         return {"type": "research", "title": "Long report", "summary": "Completed report."}
 
     with tempfile.TemporaryDirectory(prefix="winter-step7-bench-") as tmp:
-        coord = Coordinator(Path(tmp), a1_runner=slow_a1, start_worker=True, worker_count=worker_count)
+        coord = Coordinator(Path(tmp), a1_runner=slow_a1, start_worker=True, worker_count=worker_count,
+                            intent_classifier=local_classifier)
         try:
             c1 = coord.create_conversation("長研報對話")["id"]
             c2 = coord.create_conversation("並行查詢對話")["id"]
             t0 = time.monotonic()
             j1 = coord.submit(c1, "查看已保存的每週研報", route="a1", options={"allow_paid": False, "research_mode": "archive"})
-            j2 = coord.submit(c2, "你可以聯絡新聞 Agent 嗎？", options={"allow_paid": False})
+            # Exercise actual routing and timing code with only an injected classifier and runner.
+            j2 = coord.submit(c2, "每次出糧抽兩成一路儲全球大盤，十年後先用，宜家起步夾唔夾？",
+                              options={"allow_paid": True, "max_usd": .5}, research_api_key="offline-benchmark")
             j3 = coord.submit(c1, "上一題的資料來源是哪裡？", options={"allow_paid": False})
             done = [wait_job(coord, j["id"]) for j in (j1, j2, j3)]
+            if any(job["status"] != "completed" for job in done):
+                raise RuntimeError("Benchmark job failed")
+            if done[1]["routing"].get("source") != "model" or done[1]["timings"].get("classify_ms") is None:
+                raise RuntimeError("Synthetic classifier timing missing")
             return {
                 "worker_count": worker_count,
+                "synthetic_offline": True,
                 "wall_ms": round((time.monotonic() - t0) * 1000.0, 1),
                 "jobs": [
-                    {"id": d["id"], "conv": d["conversation_id"], "status": d["status"], "timings": d.get("timings", {})}
-                    for d in done
+                    {"kind": kind, "id": d["id"], "conv": d["conversation_id"], "status": d["status"],
+                     "timings": d.get("timings", {})}
+                    for kind, d in zip(("slow_archive", "parallel_classified", "same_chat_followup"), done)
                 ],
             }
         finally:
@@ -60,7 +79,7 @@ def run_benchmark(worker_count: int = 1, slow_seconds: float = 0.25) -> dict:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--workers", type=int, choices=(1, 2, 3), default=1)
     args = parser.parse_args(argv)
     print(json.dumps(run_benchmark(worker_count=args.workers), ensure_ascii=False, indent=2))
     return 0

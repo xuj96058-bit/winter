@@ -80,14 +80,15 @@ class SourceReviewTests(unittest.TestCase):
     def test_app_explicit_handoff(self):
         from streamlit.testing.v1 import AppTest
         from winter_agents import chat_ui
-        c=Coordinator(self.root/"manager",start_worker=False)
+        runner=Mock(return_value=dict(type="report", summary="offline result"))
+        c=Coordinator(self.root/"manager",a1_runner=runner,start_worker=False)
         self.addCleanup(c.close)
         posts=[]
         def transport(path,payload=None,**unused):
             if payload is not None:
                 posts.append(path)
                 if path.endswith("/conversations"): return c.create_conversation(payload["title"])
-                if path.endswith("/jobs"): return c.submit(**payload)
+                if path.endswith("/jobs"): return c.submit(**payload,research_api_key=unused.get("research_key"))
             if path=="/api/v1/conversations": return c.list_conversations()
             if path.endswith("/messages"): return c.list_messages(path.split("/")[-2])
             if path.endswith("/jobs"): return c.list_jobs(path.split("/")[-2])
@@ -113,8 +114,12 @@ class SourceReviewTests(unittest.TestCase):
             app.run()
             job=c.list_jobs()[0]
             self.assertEqual(job["options"]["max_usd"],0.8)
+            self.assertIs(job["options"]["allow_paid"], True)
             self.assertEqual(job["options"]["research_model"],"gpt-6.2-sol")
             self.assertEqual(review.assignment(self.key)["options"]["research_model"],"gpt-6.2-sol")
             self.assertEqual(review.receipt(self.key),job["id"])
+            c.run_once()
+            runner.assert_called_once()
+            self.assertEqual(runner.call_args.args[0]["research_api_key"],"inert-local-test")
             self.assertEqual(posts,["/api/v1/conversations","/api/v1/jobs"])
 
