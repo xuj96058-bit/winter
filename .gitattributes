@@ -5,3 +5,6 @@
 engine/skills/** -text
 engine/vendor/investment_skill_sources/** -text
 engine/vendor/trading_skills/** -text
+
+# The stage-3 research protocol pins the exact SHA-256 of this file.
+engine/src/early_winter/scoring_v3.py text eol=lf

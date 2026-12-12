@@ -61,6 +61,17 @@ class MacroConnectionDiagnostics(unittest.TestCase):
         self.assertNotIn(self.fixture, str(self.page.session_state["macro_cloud_settings"]))
         self.http.assert_not_called()
 
+    def test_uninitialized_or_removed_provider_never_reuses_a_key(self):
+        self.page.session_state["ai_api_key"] = self.fixture
+        del self.page.session_state["ai_provider"]
+        for provider in (None, "", "retired-provider"):
+            with self.subTest(provider=provider):
+                if provider is not None:
+                    self.page.session_state["ai_provider"] = provider
+                self.assertIn("No provider selected", self.render())
+                self.assertEqual(self.page.session_state["macro_cloud_settings"][1:], (None, False, "provider"))
+                self.http.assert_not_called()
+
     def test_active_schedule_and_key_do_not_grant_permission(self):
         del self.page.session_state["macro_paid_allowed"]
         self.page.session_state["ai_api_key"] = self.fixture

@@ -58,7 +58,8 @@ def draft(**changes):
 
 class ResearchWorkflowTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(dir=ROOT / "tests")
+        # Exercise URI escaping in both saved-news and book-sync read-only SQLite opens.
+        self.temp = tempfile.TemporaryDirectory(prefix="research #資料 ", dir=ROOT / "tests")
         self.addCleanup(self.temp.cleanup)
         self.directory = Path(self.temp.name)
         self.store = ResearchStore(self.directory / "research.db")

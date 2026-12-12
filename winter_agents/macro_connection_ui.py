@@ -87,9 +87,11 @@ def sync_connection():
     else:
         issue = None
     # A custom model field may contain accidentally pasted credentials.
-    selection = PROVIDERS[provider]
+    selection = PROVIDERS.get(provider)
+    selected_label = selection.label if selection else tr("未選擇服務商", "No provider selected")
+    selected_model = model if selection and (model in selection.models or model in SUPPORTED_MODELS) else None
     st.session_state["macro_cloud_settings"] = (
-        selection.label, model if model in selection.models or model in SUPPORTED_MODELS else None, bool(key), issue)
+        selected_label, selected_model, bool(key), issue)
     cloud_key = key if issue is None else ""
     connected = bool(cloud_key or investat_token) and any(
         row["strategy_kind"] == "macro" and row["state"] == "active" for row in desk.realtime_records())
