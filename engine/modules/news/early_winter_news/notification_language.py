@@ -3,7 +3,6 @@ from functools import lru_cache
 import re
 
 
-_LINK = re.compile(r"(?:https?://|tg://|www\.)[^\s<>]+", re.IGNORECASE)
 _PRESERVE_SPAN = re.compile(
     r"(?:`[^`]+`|https?://[^\s<>]+|tg://[^\s<>]+|www\.[^\s<>]+|「[^」]+」|\"[^\"]+\"|\b(?:US|HK|SH|SZ)\.[A-Z0-9.-]+\b|\$[A-Z]{1,6}\b)",
     re.IGNORECASE,
@@ -29,15 +28,8 @@ def convert_display_text(value):
 
 
 def traditional_text(value):
-    """Preserve source URLs verbatim; names, figures and English stay intact."""
-    text = str(value or "")
-    converter = _converter()
-    output, previous = [], 0
-    for match in _LINK.finditer(text):
-        output.extend((converter.convert(text[previous:match.start()]), match.group()))
-        previous = match.end()
-    output.append(converter.convert(text[previous:]))
-    return "".join(output)
+    """Compatibility entry point also used by launcher diagnostics."""
+    return convert_display_text(value)
 
 
 def prepare_payload(payload):

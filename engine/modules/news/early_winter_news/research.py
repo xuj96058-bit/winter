@@ -24,7 +24,7 @@ from requests.exceptions import Timeout as RequestsTimeout
 
 from .analysis_errors import ModelResponseError, ProviderAPIError, ProviderConfigurationError
 from .llm_providers import claude_completion, configure_provider_request, get_provider, validate_provider_model
-from .llm_transport import LONG_REPORT_POLICY, execute_with_retry
+from .llm_transport import report_claude, report_completion
 
 
 MAX_ARTICLES = 30
@@ -792,17 +792,7 @@ def generate_research_report(topic, sources, *, api_key: str, provider: str = "d
         progress = (lambda _stage, size: _progress(on_progress, "repairing", size)) if repairing else on_progress
         if provider == "anthropic":
             response = _nonstream_content(
-                execute_with_retry(
-                    lambda attempt_timeout: claude_completion(
-                        model=selected_model,
-                        api_key=key,
-                        system=system,
-                        user=request_user,
-                        long_report=True,
-                        timeout=(min(10.0, attempt_timeout), attempt_timeout),
-                    ),
-                    policy=LONG_REPORT_POLICY,
-                )
+                report_claude(claude_completion, model=selected_model, api_key=key, system=system, user=request_user)
             )
             if time.monotonic() > deadline:
                 raise ResearchError("generation_timeout")
@@ -823,10 +813,7 @@ def generate_research_report(topic, sources, *, api_key: str, provider: str = "d
                 raise ResearchError("generation_timeout")
             request["timeout"] = min(60.0, remaining)
         prepared = configure_provider_request(provider, request)
-        stream = execute_with_retry(
-            lambda _attempt_timeout: client.chat.completions.create(**prepared),
-            policy=LONG_REPORT_POLICY,
-        )
+        stream = report_completion(client, prepared)
         return _stream_content(stream, on_progress=progress, register_cancel=register_cancel, deadline=deadline)
 
     try:

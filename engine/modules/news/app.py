@@ -5,7 +5,18 @@
 
 import os
 import inspect
+from pathlib import Path
+import sys
 import streamlit as st
+
+# Running the retained app directly from a Winter checkout must use the
+# same ledger as the desktop launcher. A separate news install has no runtime.
+_winter_root = Path(__file__).resolve().parents[3]
+if (_winter_root / "winter_agents" / "paid_calls.py").is_file() and not os.getenv("WINTER_BUDGET_DB"):
+    sys.path.insert(0, str(_winter_root))
+    import runtime as _winter_runtime
+    _winter_runtime.configure()
+
 from early_winter_news import env  # 自動載入本機 .env
 from early_winter_news.analyzer import analyze_news, format_result
 from early_winter_news.analysis_errors import AnalyzerReloadRequired, analysis_error_message
@@ -166,7 +177,8 @@ with tab3:
                     st.caption("Investat 抓取完成。" if item["status"] == "ok" else "Investat 暫無可取得的文章。")
     if st.button("AI 分析待處理新聞（最多 5 則）", disabled=not analysis_available):
         with st.spinner("分析中，將使用你設定的 LLM API…"), NewsStore() as inbox:
-            outcome = analyze_pending(inbox, limit=5, analyzer=analyze_for_session)
+            outcome = analyze_pending(inbox, limit=5, analyzer=analyze_for_session,
+                                      config_version=f"v1:{provider_id}:{selected_model}:zh-Hant")
             st.info(f"完成 {outcome['analyzed']} 則；失敗 {outcome['failed']} 則。只有標題的項目暫不分析。")
     st.caption("SEC 公告追蹤標普 500＋納斯達克 100，需在本機 .env 設定 SEC_USER_AGENT。申報通知不等於財報全文。")
     if st.button("更新 SEC 追蹤名單"):

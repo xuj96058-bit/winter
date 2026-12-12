@@ -129,6 +129,8 @@ class NewsSearchTests(unittest.TestCase):
                 store.ingest([article(tickers=["0700.HK"])])
                 previous = store.export_articles()[0]
                 store.mark_analyzed(previous["id"], {"kept": True})
+                # Analysis itself updates the timestamp. Snapshot after that write.
+                previous = store.get_article(previous["id"])
                 # Recreate the prior normalization representation and version.
                 for table in ("articles", "article_sources"):
                     for row in store.connection.execute(f"SELECT rowid,metadata_json FROM {table}").fetchall():

@@ -1,6 +1,7 @@
 """Keep report copy in the language captured at submission, including in worker threads."""
 from contextvars import ContextVar
 from functools import wraps
+import os
 
 from .report_labels import CATALOG_ENGLISH
 
@@ -16,6 +17,10 @@ def report_generation(generate):
             raise ValueError("Invalid report language")
         token = _language.set(language)
         try:
+            if os.environ.get("WINTER_BUDGET_DB"):
+                from winter_agents.paid_calls import job_scope
+                with job_scope():
+                    return generate(*args, **kwargs)
             return generate(*args, **kwargs)
         finally:
             _language.reset(token)

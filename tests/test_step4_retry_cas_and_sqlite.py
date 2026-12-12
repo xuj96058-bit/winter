@@ -5,21 +5,121 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import os
 import sqlite3
 import tempfile
+from threading import Barrier
+from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
 import runtime
 runtime.configure(preserve_test_env=True)
 
 from early_winter_news.analysis_errors import ProviderAPIError
 from early_winter_news.llm_transport import CallPolicy, execute_with_retry
-from early_winter_news.news_service import compute_telegram_gap
+from early_winter_news.news_service import compute_telegram_gap, read_status
 from early_winter_news.news_store import NewsStore
+from early_winter_news.rss_pipeline import analyze_pending
+from early_winter_news.telegram_source import TelegramConfig, sync_once
 from winter_agents import research_budget
 
 
 class TestStep4RetryCasAndSqlite(unittest.TestCase):
+    @staticmethod
+    def _article(index=1):
+        return {
+            "source_id": "rthk_finance", "source_name": "RTHK", "source_kind": "media",
+            "region": "hong_kong", "title": f"News {index}", "url": f"https://example.invalid/item{index}",
+            "published_at": "2026-12-11T08:00:00+08:00", "content": f"Article body {index}.",
+            "content_scope": "full_text",
+        }
+
+    def test_queue_counts_actual_sends_across_restarts_and_respects_config(self):
+        from early_winter_news.analyzer import analyze_news
+        for status, expected in [(401, 1), (403, 1), (429, 3), (503, 3)]:
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as tmp:
+                db, ledger = Path(tmp) / "news.sqlite3", Path(tmp) / "ledger.sqlite3"
+                with NewsStore(db) as store:
+                    store.ingest([self._article()], queue_notifications=False)
+                def analyze(text):
+                    return analyze_news(text, provider="anthropic", model="claude-sonnet-5",
+                                        api_key="test-only", budget_db=ledger)
+
+                with patch("early_winter_news.llm_providers.requests.post",
+                           return_value=Mock(status_code=status)) as post:
+                    for _ in range(4):
+                        with NewsStore(db) as store:
+                            analyze_pending(store, limit=5, analyzer=analyze, config_version="model-1")
+                    self.assertEqual(post.call_count, expected)
+                with closing(sqlite3.connect(ledger)) as con:
+                    self.assertEqual(con.execute(
+                        "SELECT COUNT(*), COUNT(DISTINCT job_id) FROM daily_budget_ledger"
+                    ).fetchone(), (expected, 1))
+                with NewsStore(db) as store:
+                    self.assertEqual(store.pending(), [])
+                    out = analyze_pending(store, analyzer=lambda _: {}, config_version="model-2")
+                    self.assertEqual(out["analyzed"], 1)
+
+    def test_only_current_item_claimed_and_rejected_budget_consumes_no_attempt(self):
+        from winter_agents.paid_calls import PaidBudgetError
+        with NewsStore(":memory:") as store:
+            store.ingest([self._article(1), self._article(2)], queue_notifications=False)
+            counts = []
+            def denied(_):
+                counts.append(store.connection.execute(
+                    "SELECT count(*) FROM articles WHERE analysis_claim_token IS NOT NULL"
+                ).fetchone()[0])
+                raise PaidBudgetError("denied")
+            analyze_pending(store, limit=2, analyzer=denied)
+            self.assertEqual(counts, [1])
+            self.assertEqual(store.connection.execute("SELECT sum(analysis_attempts) FROM articles").fetchone()[0], 0)
+            self.assertEqual(analyze_pending(store, limit=2, analyzer=lambda _: {})["analyzed"], 2)
+
+    def test_missing_key_does_not_consume_attempts_or_poison_the_queue(self):
+        from early_winter_news.analyzer import analyze_news
+        with NewsStore(":memory:") as store, patch("early_winter_news.analyzer.OpenAI") as client:
+            store.ingest([self._article()], queue_notifications=False)
+            for provider in (None, "openai"):
+                def no_key(text):
+                    return analyze_news(text, provider=provider, api_key="")
+                self.assertEqual(analyze_pending(store, analyzer=no_key)["failed"], 1)
+            client.assert_not_called()
+            counts = store.connection.execute("SELECT analysis_attempts, analysis_terminal FROM articles").fetchone()
+            self.assertEqual(tuple(counts), (0, 0))
+            self.assertEqual(analyze_pending(store, analyzer=lambda _: {})["analyzed"], 1)
+
+    def test_expired_unreclaimed_token_cannot_write_or_trigger_paid_request(self):
+        from early_winter_news.analyzer import analyze_news
+        with NewsStore(":memory:") as store:
+            store.ingest([self._article()], queue_notifications=False)
+            old = store.claim_pending(limit=1, lease_seconds=0)[0]
+            self.assertFalse(store.mark_analyzed(old["id"], {}, claim_token=old["claim_token"]))
+            self.assertFalse(store.mark_error(old["id"], "late", claim_token=old["claim_token"]))
+            with patch("early_winter_news.llm_providers.requests.post") as post:
+                outcome = analyze_pending(store, lease_seconds=0, analyzer=lambda body: analyze_news(
+                    body, provider="anthropic", model="claude-sonnet-5", api_key="test-only"))
+                self.assertEqual(outcome["stale_skipped"], 1)
+                post.assert_not_called()
+
+    def test_recovered_telegram_gap_survives_poll_and_reopen(self):
+        config = TelegramConfig("123456:" + "a" * 30, -1001234567890)
+        start = datetime(2026, 12, 1, 2, tzinfo=timezone.utc)
+        client = SimpleNamespace(has_webhook=lambda: False, get_updates=lambda _offset: [])
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"NEWS_DATA_DIR": tmp}):
+            root = Path(tmp)
+            path = root / "telegram.sqlite3"
+            for hour in (0, 18, 19):
+                result = sync_once(config, path, now=start + timedelta(hours=hour), client=client)
+                self.assertEqual(result["status"], "ok")
+            gap = read_status(root, now=start + timedelta(hours=20))["telegram_gap"]
+            self.assertTrue(gap["gap_warning"])
+            self.assertEqual(gap["gap_hours"], 18)
+            self.assertEqual(gap["gap_start"], start.isoformat())
+            other = TelegramConfig(config.token, config.chat_id - 1)
+            sync_once(other, path, now=start + timedelta(hours=21), client=client)
+            self.assertFalse(read_status(root, now=start + timedelta(hours=21))["telegram_gap"]["gap_warning"])
+
     def test_429_retries_then_succeeds_and_401_stops_immediately(self):
         policy = CallPolicy("test", per_attempt_timeout=5.0, overall_deadline_seconds=30.0, max_attempts=3, base_backoff_seconds=0.01)
         calls = []
@@ -111,6 +211,20 @@ class TestStep4RetryCasAndSqlite(unittest.TestCase):
                 rec = store.get_article(claim_b["id"])
                 self.assertEqual(rec["status"], "analyzed")
                 self.assertEqual(rec["analysis"]["summary"], "good")
+
+    def test_simultaneous_first_opens_enable_wal_and_complete_migration(self):
+        with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(max_workers=5) as pool:
+            db = Path(tmp) / "cold-start.sqlite3"
+            gate = Barrier(5, timeout=10)
+
+            def open_store():
+                gate.wait()
+                with NewsStore(db) as store:
+                    self.assertEqual(store.connection.execute("PRAGMA journal_mode").fetchone()[0], "wal")
+                    return store.claim_pending(limit=1)
+
+            futures = [pool.submit(open_store) for _ in range(5)]
+            self.assertEqual([future.result() for future in futures], [[]] * 5)
 
     def test_max_three_attempts_enforced_and_wal_concurrent_rw(self):
         with tempfile.TemporaryDirectory() as tmp:

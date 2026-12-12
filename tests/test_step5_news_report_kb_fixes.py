@@ -2,15 +2,17 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 import runtime
 runtime.configure(preserve_test_env=True)
 
 from early_winter_news.analyzer import map_entities_to_tickers
 from early_winter_news.llm_providers import resolve_claude_max_tokens
-from early_winter_news.notification_language import convert_display_text
+from early_winter_news.notification_language import convert_display_text, prepare_payload
 from early_winter_news.notifications import SHORT_LIMIT, format_notification
 from early_winter_news.research_quality import is_crowding_or_leverage_topic
 from early_winter_news.research_workflow import _body
@@ -56,6 +58,11 @@ class TestStep5Fixes(unittest.TestCase):
         self.assertIn("市場看好 US.NVDA", out)
         self.assertIn("「复苏迹象明显」", out)
         self.assertIn("https://example.com/a?x=1", out)
+        raw = {"text": src, "segments": [[src, "https://example.com/复苏"]]}
+        prepared = prepare_payload(raw)
+        self.assertEqual(prepared["text"], out)
+        self.assertEqual(prepared["segments"], [[out, "https://example.com/复苏"]])
+        self.assertEqual(raw["text"], src)
 
     def test_claude_long_report_tokens(self):
         self.assertEqual(resolve_claude_max_tokens("claude-sonnet-5", long_report=True), 16000)
@@ -77,6 +84,9 @@ class TestStep5Fixes(unittest.TestCase):
         long_out = format_notification("feed:rthk_finance", {**base, "text": "中A😀" * 1200})
         self.assertEqual(long_out["kind"], "document")
         self.assertTrue(long_out["filename"].endswith(".txt"))
+        with patch.dict(os.environ, {"WINTER_TELEGRAM_TEXT_LIMIT": "1024"}):
+            custom = format_notification("feed:rthk_finance", {**base, "text": "中A😀" * 500})
+            self.assertEqual(custom["kind"], "document")
 
     def test_kb_qa_eval_separates_retrieval_and_abstention(self):
         cases = [

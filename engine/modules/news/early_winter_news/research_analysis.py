@@ -9,7 +9,7 @@ from openai import OpenAI
 from .analysis_errors import ModelResponseError, ProviderAPIError, ProviderConfigurationError
 from .report_language import report_generation, tr
 from .llm_providers import claude_completion, configure_provider_request, get_provider, validate_provider_model
-from .llm_transport import LONG_REPORT_POLICY, execute_with_retry
+from .llm_transport import report_claude, report_completion
 from .research import (
     MAX_PROMPT_CHARS, MAX_REPORT_TOKENS, ResearchError, _date_label,
     _nonstream_content, _progress, _stream_content, _text,
@@ -73,17 +73,7 @@ def extract_research_observations(topic, sources, *, api_key, provider="deepseek
         _progress(on_progress, "requesting")
         if provider == "anthropic":
             raw = _nonstream_content(
-                execute_with_retry(
-                    lambda attempt_timeout: claude_completion(
-                        model=selected_model,
-                        api_key=key,
-                        system=system,
-                        user=user,
-                        long_report=True,
-                        timeout=(min(10.0, attempt_timeout), attempt_timeout),
-                    ),
-                    policy=LONG_REPORT_POLICY,
-                )
+                report_claude(claude_completion, model=selected_model, api_key=key, system=system, user=user)
             )
         else:
             if client is None:
@@ -104,10 +94,7 @@ def extract_research_observations(topic, sources, *, api_key, provider="deepseek
             if provider == "deepseek":
                 request["extra_body"] = {"thinking": {"type": "disabled"}}
             prepared = configure_provider_request(provider, request)
-            stream = execute_with_retry(
-                lambda _attempt_timeout: client.chat.completions.create(**prepared),
-                policy=LONG_REPORT_POLICY,
-            )
+            stream = report_completion(client, prepared)
             raw = _stream_content(stream, on_progress=on_progress, register_cancel=register_cancel, deadline=deadline)
         if time.monotonic() > deadline:
             raise ResearchError("generation_timeout")

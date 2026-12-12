@@ -27,6 +27,17 @@ import requests
 
 SOURCES = frozenset({"telegram", "investat"})
 SHORT_LIMIT = 3500
+
+
+def _short_limit():
+    """Allow a more conservative text threshold without exceeding Telegram's limit."""
+    try:
+        value = int(os.getenv("WINTER_TELEGRAM_TEXT_LIMIT", str(SHORT_LIMIT)))
+    except ValueError:
+        return SHORT_LIMIT
+    return value if 1 <= value <= 4096 else SHORT_LIMIT
+
+
 LEASE_SECONDS = 120
 SAFE_ERRORS = {
     "transport": "無法連接 Telegram，稍後重試。",
@@ -447,11 +458,11 @@ def format_notification(source, payload, *, updated=False):
         html_body = "\n\n".join(part for part in (html.escape(heading, quote=False),
             html.escape("\n".join(metadata), quote=False), rendered,
             html.escape(url, quote=False)) if part)
-        if _units(html_body) <= SHORT_LIMIT:
+        if _units(html_body) <= _short_limit():
             return {"kind": "text", "text": html_body, "parse_mode": "HTML"}
         html_caption = True
     else:
-        if _units(body) <= SHORT_LIMIT:
+        if _units(body) <= _short_limit():
             return {"kind": "text", "text": body}
         html_caption = False
     caption_heading = _clip(heading, 300)

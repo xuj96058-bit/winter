@@ -131,7 +131,9 @@ CLAUDE_LONG_REPORT_MODELS = {
 def resolve_claude_max_tokens(model: str, *, long_report: bool = False, budget_cap_tokens: int | None = None) -> int:
     base = 16000 if (long_report and model in CLAUDE_LONG_REPORT_MODELS) else 4096
     if budget_cap_tokens is not None:
-        base = min(base, max(1024, int(budget_cap_tokens)))
+        if int(budget_cap_tokens) < 1:
+            raise ProviderConfigurationError("insufficient_budget")
+        base = min(base, int(budget_cap_tokens))
     return base
 
 
@@ -180,6 +182,6 @@ def claude_completion(*, model: str, api_key: str, system: str, user: str,
             if not isinstance(block.get("text"), str):
                 raise ModelResponseError("invalid_shape")
             parts.append(block["text"])
-    return SimpleNamespace(choices=[SimpleNamespace(
+    return SimpleNamespace(usage=data.get("usage"), choices=[SimpleNamespace(
         finish_reason="stop", message=SimpleNamespace(content="".join(parts)),
     )])

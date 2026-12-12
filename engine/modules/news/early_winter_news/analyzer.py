@@ -5,15 +5,17 @@
 
 import os
 import json
+from dataclasses import replace
 from pathlib import Path
 import re
+from uuid import uuid4
 from typing import Any
 from openai import OpenAI
 from pydantic import BaseModel, Field, ValidationError
 from .analysis_errors import ModelResponseError, ProviderConfigurationError
 from .report_language import report_generation, report_prompt, tr
 from .llm_providers import claude_completion, configure_provider_request, get_provider, provider_environment_key, validate_provider_model
-from .llm_transport import NEWS_ANALYZE_POLICY, execute_with_retry
+from .llm_transport import NEWS_ANALYZE_POLICY, execute_with_retry, paid_attempt_hooks
 
 
 class EventExtraction(BaseModel):
@@ -172,13 +174,17 @@ def post_process_impacts(result: AnalysisResult, *, universe_path=None) -> Analy
     return result
 
 
+class MissingProviderKey(ProviderConfigurationError, RuntimeError):
+    """A preflight error, retaining the legacy get_client RuntimeError contract."""
+
+
 def get_client(*, api_key: str | None = None, base_url: str | None = None, timeout: float = 45.0) -> OpenAI:
     # A web session passes its own credentials without changing process-wide
     # environment variables shared by other visitors and command-line jobs.
     api_key = (os.getenv("OPENAI_API_KEY", "") if api_key is None else api_key).strip()
     base_url = base_url if base_url is not None else os.getenv("OPENAI_BASE_URL", "https://api.deepseek.com")
     if not api_key:
-        raise RuntimeError("請設定環境變數 OPENAI_API_KEY")
+        raise MissingProviderKey("missing_key")
     return OpenAI(api_key=api_key, base_url=base_url, timeout=timeout, max_retries=0)
 
 
@@ -187,7 +193,7 @@ def analyze_news(news_text: str, model: str = None, *, universe_path=None,
                  api_key: str | None = None, base_url: str | None = None,
                  provider: str | None = None, output_language="zh-Hant",
                  budget_db: Path | str | None = None, job_id: str | None = None,
-                 estimated_usd: float = 0.05, job_limit_usd: float = 3.0) -> AnalysisResult:
+                 estimated_usd: float | None = None, job_limit_usd: float | None = None) -> AnalysisResult:
     """
     對一則新聞做分析師水平的結構化分析。
     """
@@ -247,49 +253,25 @@ JSON Schema:
     system = report_prompt(system) + tr("\n請使用繁體中文撰寫所有分析文字。", "")
     user = f"新聞內容：\n{news_text.strip()}"
 
-    active_budget_db: Path | None = None
-    if budget_db is not None:
-        active_budget_db = Path(budget_db)
-    elif os.getenv("WINTER_BUDGET_DB") and os.getenv("WINTER_ISOLATED_TEST") != "1":
-        active_budget_db = Path(os.environ["WINTER_BUDGET_DB"])
+    # The inbox owns its durable three-attempt counter. Only standalone calls
+    # should retry inside the transport. Context also covers injected UI wrappers.
+    from .news_store import active_news_claim
+    claim = active_news_claim.get()
+    policy = NEWS_ANALYZE_POLICY
+    if claim is not None:
+        store, article = claim
+        if not store.claim_is_current(article):
+            raise RuntimeError("News analysis claim expired")
+        policy = replace(policy, max_attempts=1)
+        job_id = article["analysis_job_id"]
+    call_job_id = job_id or f"news-{uuid4().hex}"
 
-    on_before = on_in_flight = on_outcome = None
-    if active_budget_db is not None:
-        from winter_agents import research_budget
-
-        call_job_id = str(job_id or "news-analyze")
-
-        def on_before(_attempt):
-            res = research_budget.reserve_paid_call(
-                active_budget_db,
-                job_id=call_job_id,
-                stage="news_analyze",
-                requested_usd=estimated_usd,
-                job_limit_usd=job_limit_usd,
-            )
-            if res is None:
-                raise RuntimeError("daily_budget_exhausted")
-            return res["reservation_id"]
-
-        def on_in_flight(rid):
-            if rid is not None:
-                research_budget.mark_call_in_flight(active_budget_db, rid)
-
-        def on_outcome(rid, status, _payload):
-            if rid is None:
-                return
-            if status == "ok":
-                research_budget.settle_paid_call(
-                    active_budget_db, rid, actual_usd=estimated_usd, conservative_estimate=True
-                )
-            elif status == "uncertain_timeout":
-                research_budget.settle_paid_call(
-                    active_budget_db, rid, actual_usd=None, conservative_estimate=True
-                )
-            else:
-                research_budget.settle_paid_call(
-                    active_budget_db, rid, actual_usd=0.0, released=True
-                )
+    def hooks(max_tokens):
+        return paid_attempt_hooks(
+            provider, model, system, user, max_tokens, stage="news_analyze",
+            job_id=call_job_id, budget_db=budget_db, job_limit_usd=job_limit_usd,
+            estimated_usd=estimated_usd,
+        )
 
     if provider == "anthropic":
         resp = execute_with_retry(
@@ -300,10 +282,7 @@ JSON Schema:
                 user=user,
                 timeout=(min(10.0, attempt_timeout), attempt_timeout),
             ),
-            policy=NEWS_ANALYZE_POLICY,
-            on_before_attempt=on_before,
-            on_in_flight=on_in_flight,
-            on_attempt_outcome=on_outcome,
+            policy=policy, **hooks(4096),
         )
     else:
         request = {
@@ -324,10 +303,7 @@ JSON Schema:
         prepared = configure_provider_request(provider, request)
         resp = execute_with_retry(
             lambda attempt_timeout: client.chat.completions.create(**prepared, timeout=attempt_timeout),
-            policy=NEWS_ANALYZE_POLICY,
-            on_before_attempt=on_before,
-            on_in_flight=on_in_flight,
-            on_attempt_outcome=on_outcome,
+            policy=policy, **hooks(prepared.get("max_completion_tokens") or prepared["max_tokens"]),
         )
 
     result = parse_analysis_response(resp)

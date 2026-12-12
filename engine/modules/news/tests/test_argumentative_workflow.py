@@ -3,7 +3,7 @@ import copy
 import json
 from types import SimpleNamespace
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from early_winter_news.research import prepare_sources
 from early_winter_news.research_workflow import generate_research_workflow
@@ -32,6 +32,11 @@ def review(draft=None, verdict="pass"):
 
 
 class ArgumentativeWorkflowTests(unittest.TestCase):
+    def setUp(self):
+        # Simulated streams omit usage, so allow the entire multi-pass fixture
+        # under an explicit synthetic tariff while exercising the real ledger.
+        self.enterContext(patch.dict("os.environ", WINTER_MODEL_RATES_JSON='{"*":[1,2]}'))
+
     def client(self, *values):
         c=MagicMock()
         c.chat.completions.create.side_effect=[Stream(value) if isinstance(value,dict) else value for value in values]

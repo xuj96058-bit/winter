@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 import random
 import socket
 import time
@@ -9,6 +10,47 @@ from typing import Callable
 from urllib.error import HTTPError, URLError
 
 from .analysis_errors import ProviderAPIError
+
+
+def paid_attempt_hooks(provider, model, system, user, max_tokens, *, stage,
+                       budget_db=None, job_id=None, job_limit_usd=None,
+                       estimated_usd=None, adjustable_output=None):
+    """Use the same commander ledger for all Winter SDK calls and retries."""
+    if budget_db is None and not os.environ.get("WINTER_BUDGET_DB"):
+        # The stand-alone news library can be used outside a Winter installation.
+        return {}
+    from winter_agents.paid_calls import attempt_hooks
+    return attempt_hooks(
+        {"model": model, "system": system, "input": user, "max_tokens": max_tokens},
+        stage=stage, budget_db=budget_db, job_id=job_id, job_limit_usd=job_limit_usd,
+        estimated_usd=estimated_usd, adjustable_output=adjustable_output,
+    )
+
+
+def report_claude(claude_completion, *, model, api_key, system, user):
+    from .llm_providers import resolve_claude_max_tokens
+    limits = {}
+    hooks = paid_attempt_hooks("anthropic", model, system, user,
+                               resolve_claude_max_tokens(model, long_report=True),
+                               stage="news_report", adjustable_output=limits)
+    return execute_with_retry(
+        lambda timeout: claude_completion(
+            model=model, api_key=api_key, system=system, user=user, long_report=True,
+            timeout=(min(10.0, timeout), timeout), **limits),
+        policy=LONG_REPORT_POLICY, **hooks)
+
+
+def report_completion(client, prepared):
+    limits = {}
+    key = "max_completion_tokens" if "max_completion_tokens" in prepared else "max_tokens"
+    hooks = paid_attempt_hooks(None, prepared["model"], "", prepared["messages"],
+                               prepared[key], stage="news_report", adjustable_output=limits)
+    def send(timeout):
+        opts = dict(prepared, timeout=min(timeout, prepared.get("timeout", timeout)))
+        if limits:
+            opts[key] = min(opts[key], limits["budget_cap_tokens"])
+        return client.chat.completions.create(**opts)
+    return execute_with_retry(send, policy=LONG_REPORT_POLICY, **hooks)
 
 RETRYABLE_HTTP_STATUSES = {429, 500, 502, 503, 504}
 NON_RETRYABLE_HTTP_STATUSES = {400, 401, 402, 403, 404, 422}
@@ -83,7 +125,7 @@ def execute_with_retry(
     on_before_attempt: Callable[[int], str | None] | None = None,
     on_in_flight: Callable[[str | None], None] | None = None,
     on_attempt_outcome: Callable[[str | None, str, object | None], None] | None = None,
-    sleep_fn: Callable[[float], None] = time.sleep,
+    sleep_fn: Callable[[float], None] | None = None,
     clock_fn: Callable[[], float] = time.monotonic,
 ):
     """Outer retry loop with SDK max_retries=0, budget reservation hooks, and overall deadline."""
@@ -96,18 +138,18 @@ def execute_with_retry(
             raise TimeoutError(f"{policy.name}: overall deadline exceeded")
         timeout = min(policy.per_attempt_timeout, remaining)
         reservation_id = on_before_attempt(attempt) if on_before_attempt else None
+        # A failed transition cannot be retried as a provider error or counted
+        # as an uncertain send. Unsubmitted reservations expire in the ledger.
+        if on_in_flight:
+            on_in_flight(reservation_id)
         try:
-            if on_in_flight:
-                on_in_flight(reservation_id)
             result = call_fn(timeout)
-            if on_attempt_outcome:
-                on_attempt_outcome(reservation_id, "ok", result)
-            return result
         except Exception as exc:
             last_exc = exc
-            category, _ = classify_error(exc)
+            category, status = classify_error(exc)
             if on_attempt_outcome:
-                outcome = "uncertain_timeout" if category == "timeout_uncertain" else "released"
+                # A malformed/truncated 2xx response or interrupted read can still cost money.
+                outcome = "released" if status in NON_RETRYABLE_HTTP_STATUSES | {429} else "uncertain_timeout"
                 on_attempt_outcome(reservation_id, outcome, exc)
             if (
                 category == "non_retryable"
@@ -119,7 +161,12 @@ def execute_with_retry(
             wait_sec = backoff + random.uniform(0.0, 0.25 * backoff)
             if clock_fn() + wait_sec >= deadline:
                 raise
-            sleep_fn(wait_sec)
+            (sleep_fn or time.sleep)(wait_sec)
+        else:
+            # Never retry a successful send on a failed local accounting write.
+            if on_attempt_outcome:
+                on_attempt_outcome(reservation_id, "ok", result)
+            return result
 
     assert last_exc is not None
     raise last_exc

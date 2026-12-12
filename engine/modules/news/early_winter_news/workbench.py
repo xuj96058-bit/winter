@@ -8,7 +8,7 @@ from email.utils import parsedate_to_datetime
 
 from .analysis_errors import ModelResponseError, ProviderAPIError, ProviderConfigurationError
 from .llm_providers import claude_completion, configure_provider_request, get_provider, validate_provider_model
-from .llm_transport import LONG_REPORT_POLICY, execute_with_retry
+from .llm_transport import report_claude, report_completion
 
 MAX_COMPARISON_ARTICLES = 12
 MAX_ARTICLE_CHARS = 9000
@@ -96,17 +96,7 @@ def _complete(system, user, *, provider, model, api_key):
         raise ProviderConfigurationError("missing_key")
     if provider == "anthropic":
         return _nonstream_content(
-            execute_with_retry(
-                lambda attempt_timeout: claude_completion(
-                    model=model,
-                    api_key=api_key.strip(),
-                    system=system,
-                    user=user,
-                    long_report=True,
-                    timeout=(min(10.0, attempt_timeout), attempt_timeout),
-                ),
-                policy=LONG_REPORT_POLICY,
-            )
+            report_claude(claude_completion, model=model, api_key=api_key.strip(), system=system, user=user)
         )
     try:
         with OpenAI(api_key=api_key.strip(), base_url=selected.base_url, timeout=90, max_retries=0) as client:
@@ -118,10 +108,7 @@ def _complete(system, user, *, provider, model, api_key):
                 kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
             prepared = configure_provider_request(provider, kwargs)
             return _nonstream_content(
-                execute_with_retry(
-                    lambda _attempt_timeout: client.chat.completions.create(**prepared),
-                    policy=LONG_REPORT_POLICY,
-                )
+                report_completion(client, prepared)
             )
     except (ModelResponseError, ProviderConfigurationError):
         raise

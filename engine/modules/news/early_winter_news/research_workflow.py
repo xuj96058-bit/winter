@@ -20,7 +20,7 @@ from .report_language import report_generation, report_label, report_prompt, tr
 
 from .analysis_errors import ModelResponseError, ProviderAPIError, ProviderConfigurationError
 from .llm_providers import claude_completion, configure_provider_request, get_provider, validate_provider_model
-from .llm_transport import LONG_REPORT_POLICY, execute_with_retry
+from .llm_transport import report_claude, report_completion
 from .research_quality import build_research_brief
 from .research import (
     MAX_PROMPT_CHARS, MAX_REPORT_TOKENS, MAX_RESPONSE_CHARS, ResearchError,
@@ -575,17 +575,7 @@ def generate_research_workflow(topic, sources, *, api_key: str, provider: str = 
         _progress(progress, "requesting")
         if provider == "anthropic":
             raw = _nonstream_content(
-                execute_with_retry(
-                    lambda attempt_timeout: claude_completion(
-                        model=selected_model,
-                        api_key=key,
-                        system=system,
-                        user=request_user,
-                        long_report=True,
-                        timeout=(min(10.0, attempt_timeout), attempt_timeout),
-                    ),
-                    policy=LONG_REPORT_POLICY,
-                )
+                report_claude(claude_completion, model=selected_model, api_key=key, system=system, user=request_user)
             )
             if time.monotonic() > deadline:
                 raise ResearchError("generation_timeout")
@@ -602,10 +592,7 @@ def generate_research_workflow(topic, sources, *, api_key: str, provider: str = 
             request["extra_body"] = {"thinking": {"type": "disabled"}}
         prepared = configure_provider_request(provider, request)
         captured = _CapturedStream(
-            execute_with_retry(
-                lambda _attempt_timeout: client.chat.completions.create(**prepared),
-                policy=LONG_REPORT_POLICY,
-            )
+            report_completion(client, prepared)
         )
         try:
             return _stream_content(captured, on_progress=progress,
