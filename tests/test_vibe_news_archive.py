@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from early_winter_news.news_store import NewsStore
-from winter_agents import vibe_news as n, vibe_news_versions as versions
+from winter_agents import vibe_bridge, vibe_news as n, vibe_news_versions as versions
 
 
 class DailyArchiveNews(unittest.TestCase):
@@ -122,7 +122,7 @@ class DailyArchiveNews(unittest.TestCase):
 
 
 class InstalledVibeNewsPlaybook(unittest.TestCase):
-    @unittest.skipUnless((n.a1.ENGINE/".venv-vibe").is_dir(), "optional Vibe environment unavailable")
+    @unittest.skipUnless(vibe_bridge.PY.is_file(), "optional Vibe environment unavailable")
     def test_real_pinned_upstream_parser(self):
         b=n.playbook()
         self.assertTrue(b["verified"])

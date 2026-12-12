@@ -24,6 +24,12 @@ def journal():
 
 
 class HubTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from tests.market_fixtures import qqq_archive, factor_archive
+        cls.enterClassContext(qqq_archive())
+        cls.enterClassContext(factor_archive())
+
     def test_native_decay_real_qqq_and_etf_and_direction(self):
         a=hub.decay(qqq_study.RESULT)
         b=hub.decay(next(k for k in hub.candidates(True) if k.startswith("FL-")))

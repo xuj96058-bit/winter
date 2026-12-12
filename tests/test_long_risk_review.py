@@ -42,6 +42,16 @@ class LongHistoryReviewTests(unittest.TestCase):
             risk._peak([{"date":"2020-01-06","nav":89.,"drawdown_pct":0.}],100.)
 
     def _installed(self):
+        # Reuse the six independent comparisons from the verified sector
+        # replay when this suite runs in the isolated market-data profile.
+        import os
+        if (os.environ.get("WINTER_ISOLATED_TEST") == "1" and os.environ.get("WINTER_TEST_MARKET_DATA") == "1"
+                and os.environ.get("WINTER_QLIB_PYTHON") and os.environ.get("WINTER_VIBE_PYTHON")):
+            from tests.market_fixtures import factor_archive
+            self.enterContext(factor_archive())
+            data = risk.sc.history()
+            self.assertEqual(len(data), 6)
+            return data
         data=risk.sc.history()
         if not data:
             self.skipTest("Requires the installed six historical comparisons")

@@ -2,14 +2,16 @@ import json
 import math
 import unittest
 from unittest.mock import patch
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, gettempdir
 from pathlib import Path
-from winter_agents import qqq_proxy as P,qqq_study as S,blend_backtest as B
+from winter_agents import qqq_proxy as P,qqq_study as S,blend_backtest as B, factor_idea_drafts as drafts
+from tests.market_fixtures import qqq_archive
 
 
 class TestProxy(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.enterClassContext(qqq_archive())
         cls.original=B.load(S.RESULT)
         cls.r=P.load_for(cls.original)
 
@@ -24,6 +26,26 @@ class TestProxy(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             (Path(tmp)/(P.SHA+".json.gz")).write_bytes(b"changed")
             with patch.object(P,"ROOT",Path(tmp)),self.assertRaises(ValueError): P.load_for(self.original)
+
+    def test_replay_fixtures_keep_independent_databases_and_restore_parent(self):
+        outer = B._db()
+        original_reader = drafts.load
+        with qqq_archive() as nested:
+            local = B._db()
+            self.assertNotEqual(local, outer)
+            self.assertTrue(local.resolve().is_relative_to(Path(gettempdir()).resolve()))
+            self.assertEqual(local.name, "blend.sqlite3")
+            self.assertEqual(nested["id"], S.RESULT)
+            local.write_bytes(b"damaged test copy")
+            draft = drafts.load(S.DRAFT)
+            draft["spec"]["top_k"] = 99
+            self.assertEqual(drafts.load(S.DRAFT)["spec"]["top_k"], 3)
+        self.assertFalse(local.exists())
+        self.assertIs(drafts.load, original_reader)
+        self.assertEqual(B._db(), outer)
+        self.assertEqual(B.load(S.RESULT), self.original)
+        with qqq_archive() as fresh:
+            self.assertEqual(fresh, self.original)
 
     def test_reconstruct_baskets_and_performance(self):
         r=self.r; v=100000.; peak=v; maxdd=0

@@ -44,6 +44,8 @@ class AssistantResearchTests(unittest.TestCase):
         return job
 
     def test_historical_research_runs_signed_backtest_and_independent_review(self):
+        from tests.strategy_prices import strategy_prices
+        self.enterContext(strategy_prices())
         with patch("winter_agents.coordinator._environment_connection", side_effect=AssertionError("no external model")):
             job = self.run_job("XLE 雙均線(5,20)，金叉買入，死叉賣出", as_of="2026-10-16")
         result = job["result"]
@@ -158,7 +160,8 @@ class AssistantResearchTests(unittest.TestCase):
         research_budget.set_task_limit(.45, self.root)
         self.c._runners["a1"] = Mock(return_value=dict(type="report", summary="Fixture", evidence=[],
                                                         costs=dict(estimated_upper_usd=.08)))
-        week = self.run_job("請幫我撰寫 AI 週報，研究預算 US$0.10", research_api_key="ephemeral-test-only")
+        week = self.run_job("請幫我撰寫 AI 週報，研究預算 US$0.10", research_api_key="ephemeral-test-only",
+                            options={"allow_paid": True})
         self.assertEqual(self.c._runners["a1"].call_args.args[0]["options"]["research_mode"], "weekly_research")
         self.assertEqual(week["research_budget"]["charged_upper_usd"], .08)
         self.assertAlmostEqual(week["research_budget"]["remaining_usd"], .02)
@@ -171,25 +174,30 @@ class AssistantResearchTests(unittest.TestCase):
         self.assertIn("department_calculation", {s["origin"] for s in job["result"]["risk"]["department_references"]})
 
     def test_costco_acceptance_runs_dated_offline_evidence_and_obeys_cap(self):
-        zero = self.run_job("執行 Costco 公告融合驗收")
+        tool = {"explicit_tool": "costco_acceptance"}
+        zero = self.run_job("執行 Costco 公告融合驗收", options=tool)
         stage = zero["result"]["a1"]
         self.assertEqual((stage["type"], stage["status"], len(stage["rounds"])), ("costco_acceptance", "partial", 2))
         self.assertEqual([len(r["evidence_ids"]) for r in stage["rounds"]], [1,2])
-        first = self.run_job("查看 Costco 公告驗收", as_of="2024-09-20")
+        first = self.run_job("查看 Costco 公告驗收", as_of="2024-09-20", options=tool)
         self.assertEqual(len(first["result"]["a1"]["rounds"]), 1)
         research_budget.set_task_limit(.000001, self.root)
         with patch("early_winter.workbench.chat._post_json", side_effect=AssertionError("budget must stop transport")) as transport:
-            limited = self.run_job("執行 Costco 公告融合驗收", research_api_key="test-costco-key")
+            limited = self.run_job("執行 Costco 公告融合驗收", research_api_key="test-costco-key",
+                                   options={**tool, "allow_paid": True})
         transport.assert_not_called()
         self.assertEqual(limited["research_budget"]["charged_upper_usd"], 0)
         self.assertEqual(limited["result"]["a1"]["status"], "partial")
 
     def test_qqq_example_compares_verified_costs_and_rechecks_drawdown(self):
-        first = self.run_job("我想研究 QQQ 弱訊號時留現金是否較好")
+        from tests.market_fixtures import qqq_archive
+        self.enterContext(qqq_archive())
+        first = self.run_job("我想研究 QQQ 弱訊號時留現金是否較好", options={"explicit_tool": "qqq_cash"})
         self.assertEqual(first["departments"], ["strategy", "risk"])
         self.assertEqual(first["result"]["risk"]["status"], "consistent")
         self.assertEqual(first["result"]["a3"]["status"], "completed")
-        again = self.run_job("如果滑價加倍，想看兩年的結果", options=dict(continue_result_id=first["id"]))
+        again = self.run_job("如果滑價加倍，想看兩年的結果",
+                             options=dict(explicit_tool="qqq_cash", continue_result_id=first["id"]))
         self.assertEqual(again["result"]["a3"]["status"], "partial")
         self.assertIn("double_slippage_filtered", again["result"]["a3"]["strategies"])
         self.assertIn("不足兩年", again["result"]["a3"]["markdown"])

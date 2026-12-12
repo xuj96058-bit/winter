@@ -94,6 +94,26 @@ Set-Location winter-steps
 .\engine\.venv\Scripts\python.exe -B .\scripts\step0_isolated_baseline_tests.py
 ```
 
+### 重跑需要歷史封存的測試
+
+Git 不包含原始行情、策略結果或使用者資料庫。在只有原始碼的電腦上，可先跑上面的 `--suite focused`。完整回歸需要一份具有對應封存版本的本機安裝。將下方的 `$reference` 改為該安裝的根目錄，並從目前分支的根目錄執行。請只指定可信任的 Python 執行檔。
+
+```powershell
+$reference = 'D:\Winter'
+.\engine\.venv\Scripts\python.exe -B .\scripts\step0_isolated_baseline_tests.py `
+  --market-data "$reference\data" `
+  --price-panel "$reference\engine\data\panel\daily.parquet" `
+  --research-runs "$reference\engine\runs" `
+  --development-data "$reference\engine\research_history" `
+  --qlib-python "$reference\engine\.venv-qlib\Scripts\python.exe" `
+  --vibe-python "$reference\engine\.venv-vibe\Scripts\python.exe" `
+  --case-results --report ..\winter-case-results.json
+```
+
+- 每套測試各用一份臨時副本。根目錄測試按 [行情清單](scripts/test_market_inputs.json) 及固定指紋的行情索引載入資料。引擎和舊介面只會載入 [指定研究檔案](scripts/stage_research_inputs.py)。缺少指定檔案或 SHA-256 不符時，請核對來源版本。不要修改指紋來接受另一份資料。
+- QQQ 測試從行情重播後比對完整結果指紋。草稿與確認只在測試中模擬。策略對話用合成行情檢查草稿及派發。舊介面直接讀取四版原始研究結果，未重新訓練策略。
+- `--case-results` 會在本機 JSON 分開記錄通過、子案例、略過和未通過的識別碼。部分選配套件的測試必須在自己的 Python 環境執行。預設不載入私人研究資料庫、本機模型或實際帳戶。報告含電腦路徑，請保留在本機。
+
 ## 依賴分離與舊入口
 
 - **基礎工作台與選配工具**在 `pyproject.toml` 分開列出：基礎工作台使用 `requirements-winter.txt`（對應 `engine\.venv`）；`qlib`、`gsquant`、`documents`、`vibe`、`yahoo-mcp` 各自維護獨立虛擬環境，互不污染。

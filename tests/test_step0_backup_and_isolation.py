@@ -110,6 +110,61 @@ class TestBackupAndIsolation(unittest.TestCase):
             self.assertEqual({env[key] for key in ("USERNAME", "USER", "LOGNAME")}, {"winter-test"})
             self.assertEqual(Path(env["WINTER_BUDGET_DB"]), target / "data/commander/winter_a5.sqlite3")
 
+    def test_market_staging_only_accepts_pinned_inputs(self):
+        pins = self.home / "test_market_inputs.json"
+        (self.source / "bars.csv").write_bytes(b"synthetic prices")
+        (self.source / "account.db").write_bytes(b"private")
+        digest = hashlib.sha256(b"synthetic prices").hexdigest()
+        pins.write_text(json.dumps({"bars.csv": digest}), encoding="utf-8")
+        with patch.object(runner, "__file__", str(self.home / "runner.py")):
+            self.assertEqual(runner.stage_market_inputs(self.source, self.restore), 1)
+            self.assertEqual((self.restore / "data/bars.csv").read_bytes(), b"synthetic prices")
+            self.assertFalse((self.restore / "data/account.db").exists())
+            (self.source / "bars.csv").write_bytes(b"modified")
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                runner.stage_market_inputs(self.source, self.archive)
+            with self.assertRaisesRegex(ValueError, "panel"):
+                runner.stage_price_panel(self.source / "bars.csv", self.archive)
+
+    def test_archive_checks_entire_list_before_staging_and_refuses_overwrites(self):
+        from scripts import stage_research_inputs as archives
+        entries = ("summary.json", "stage/curve.csv")
+        pins = tuple((name, 5, hashlib.sha256(b"input").hexdigest()) for name in entries)
+        (self.source / "stage").mkdir()
+        (self.source / entries[0]).write_bytes(b"input")
+        (self.source / entries[1]).write_bytes(b"other")
+        (self.source / "private.json").write_bytes(b"not part of the archive")
+        with patch.object(archives, "_RUNS", pins):
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                runner.stage_research_inputs(self.source, self.restore)
+            self.assertFalse(self.restore.exists())
+            (self.source / entries[1]).write_bytes(b"input")
+            self.assertEqual(runner.stage_research_inputs(self.source, self.restore), 2)
+            self.assertFalse((self.restore / "private.json").exists())
+            with self.assertRaises(FileExistsError):
+                runner.stage_research_inputs(self.source, self.restore)
+            with self.assertRaises(ValueError):
+                runner.stage_research_inputs(self.source, self.source / "nested")
+
+    def test_case_report_distinguishes_skips_subtests_and_failures(self):
+        target = self.source / "tests"
+        target.mkdir()
+        (target / "test_matrix.py").write_text(
+            "import unittest\nclass Matrix(unittest.TestCase):\n"
+            "    def test_ok(self):\n        with self.subTest(i=1): self.assertTrue(True)\n"
+            "    def test_skip(self): self.skipTest('fixture')\n"
+            "    def test_fail(self): self.fail('synthetic failure')\n", encoding="utf-8")
+        report = self.home / "matrix.json"
+        with patch.object(runner, "ROOT", self.source):
+            rc = runner.main(["--suite", "root_tests", "--case-results", "--report", str(report)])
+        self.assertEqual(rc, 1)
+        cases = json.loads(report.read_text(encoding="utf-8"))["suites"][0]["cases"]
+        self.assertEqual(cases["run"], 3)
+        self.assertEqual(cases["passed"], ["test_matrix.Matrix.test_ok"])
+        self.assertEqual(cases["subtests_passed"], ["test_matrix.Matrix.test_ok (i=1)"])
+        self.assertEqual(cases["skipped"], ["test_matrix.Matrix.test_skip"])
+        self.assertEqual(cases["failed"], ["test_matrix.Matrix.test_fail"])
+
     def test_child_failure_propagates_to_process_status_and_report(self):
         target = self.source / "tests"
         target.mkdir()

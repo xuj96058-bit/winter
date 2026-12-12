@@ -13,7 +13,13 @@ from early_winter.research_engine import calculate_model, discover_candidates, e
 class DevelopmentReplayTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.fixture = json.loads((ROOT / "research_history/cross-news-v1/development_cases.json").read_text(encoding="utf-8"))
+        archive = ROOT / "research_history/cross-news-v1/development_cases.json"
+        if not archive.is_file():
+            raise FileNotFoundError(
+                "The three original development cases are required. "
+                "Run the isolated test launcher with --development-data <engine/research_history>."
+            )
+        cls.fixture = json.loads(archive.read_text(encoding="utf-8"))
         cls.sources = cls.fixture["sources"]
         cls.by_id = {source["id"]: source for source in cls.sources}
 

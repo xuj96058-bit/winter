@@ -13,6 +13,8 @@ CUTOFF = "2025-11-16"
 
 class StrategyDispatchTests(unittest.TestCase):
     def setUp(self):
+        from tests.strategy_prices import strategy_prices
+        self.enterContext(strategy_prices())
         tmp = tempfile.TemporaryDirectory(prefix="winter-strategy-")
         self.addCleanup(tmp.cleanup)
         self.root = tmp.name
@@ -187,7 +189,7 @@ class StrategyDispatchTests(unittest.TestCase):
             return dict(local, status="clarify", spec=None, draft_source="model", message="請補充賣出條件。")
         self.c = self.worker(strategy_assistant=assist)
         with patch("winter_agents.coordinator._environment_connection", side_effect=AssertionError("No ambient key")):
-            initial = self.draft(first_text, strategy_api_key=key, options={"max_usd":0.2}, as_of=CUTOFF)
+            initial = self.draft(first_text, strategy_api_key=key, options={"allow_paid":True,"max_usd":0.2}, as_of=CUTOFF)
             # Resumed on another process: no transient key remains on that worker.
             self.c = self.worker(strategy_assistant=assist)
             revised = self.draft(answer, research_api_key="other-session", options={"allow_paid":False})
@@ -221,13 +223,13 @@ class StrategyDispatchTests(unittest.TestCase):
         model = Mock(side_effect=lambda q, previous, local, **kwargs: dict(local, draft_source="model",
                     open_questions=[{"slot": "model", "prompt": "如何定義放量？" if not previous else "何時沽出？"}]))
         self.c = self.worker(strategy_assistant=model)
-        first = self.draft(text, strategy_api_key="synthetic")
+        first = self.draft(text, strategy_api_key="synthetic", options={"allow_paid": True})
         self.assertEqual(first["status"], "clarify")
-        updated = self.draft("用最近二十天的均量作準", strategy_api_key="synthetic")
+        updated = self.draft("用最近二十天的均量作準", strategy_api_key="synthetic", options={"allow_paid": True})
         self.assertEqual(updated["previous_draft_id"], first["draft_job_id"])
         self.assertEqual(model.call_count, 2)
         self.assertEqual(model.call_args.args[1]["open_questions"], [{"slot": "model", "prompt": "如何定義放量？"}])
-        self.draft("連升三日", strategy_api_key="synthetic")
+        self.draft("連升三日", strategy_api_key="synthetic", options={"allow_paid": True})
         self.assertEqual(model.call_args.args[1]["manager_questions"], [
             {"turn": 1, "question": "如何定義放量？"}, {"turn": 2, "question": "何時沽出？"}])
         self.run_engine.assert_not_called()

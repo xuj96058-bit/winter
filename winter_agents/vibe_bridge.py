@@ -14,6 +14,9 @@ from urllib.request import build_opener, ProxyHandler
 ROOT = Path(__file__).resolve().parents[1]
 VENV = ROOT / "engine" / ".venv-vibe"
 PY = VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+if os.environ.get("WINTER_ISOLATED_TEST") == "1" and os.environ.get("WINTER_VIBE_PYTHON"):
+    PY = Path(os.environ["WINTER_VIBE_PYTHON"])
+    VENV = PY.parent.parent
 STATE = ROOT / "engine" / ".local" / "winter-vibe"
 WORKER = Path(__file__).with_name("vibe_worker.py")
 FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)

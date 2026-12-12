@@ -33,8 +33,10 @@ class NativeForwardScan(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         data = Path(__file__).resolve().parents[1] / "engine/data/panel/daily.parquet"
-        panel = pd.read_parquet(data)
         symbols = ["QQQ", "NVDA", "AAPL", "AMD", "MSFT", "AVGO"]
+        if not data.is_file():
+            raise FileNotFoundError("Supply the archived NDXBots daily.parquet via --price-panel")
+        panel = pd.read_parquet(data)
         cls.panel = panel.loc[panel.code.isin(["US." + code for code in symbols]) &
                               panel.date.between("2025-01-01", "2026-09-18")].copy()
         # Provide an independent raw basis to test ATR and budget conversion.

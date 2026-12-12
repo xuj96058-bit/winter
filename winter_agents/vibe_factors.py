@@ -10,10 +10,10 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from . import strategy_library
+from .vibe_bridge import PY as PYTHON
 from .vibe_factor_worker import FIELDS, MAX_CELLS, MAX_ROWS, MAX_SIGNALS, MAX_SYMBOLS, missing_inputs, required_fields
 
 ROOT = Path(__file__).resolve().parents[1]
-PYTHON = ROOT / "engine" / ".venv-vibe" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 SCRIPT = Path(__file__).resolve().with_name("vibe_factor_worker.py")
 
 

@@ -5,9 +5,14 @@ from unittest.mock import patch
 from streamlit.testing.v1 import AppTest
 from winter_agents import blend_backtest as blend, blend_risk_review as risk
 from winter_agents import qqq_lab_store as store
+from tests.market_fixtures import qqq_archive
 
 
 class QqqResearchViews(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.enterClassContext(qqq_archive())
+
     def test_actual_fixed_scope_and_mutation_rejection(self):
         r=blend.load(store.RESULT)
         self.assertIsNone(store.load_for({"id":"different"}))

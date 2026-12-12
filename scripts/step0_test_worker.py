@@ -1,6 +1,7 @@
 """Run one copied suite offline. Keep the production budget rules intact."""
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import sys
@@ -10,6 +11,32 @@ import unittest
 
 class IsolatedResult(unittest.TextTestResult):
     """Each test sees a new ledger. Retries and workers within it share one."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.successes = []
+        self.successful_subtests = []
+
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        self.successes.append(test.id())
+
+    def addSubTest(self, test, subtest, err):
+        super().addSubTest(test, subtest, err)
+        if err is None:
+            self.successful_subtests.append(subtest.id())
+
+    def report(self):
+        return {
+            "run": self.testsRun,
+            "passed": self.successes,
+            "subtests_passed": self.successful_subtests,
+            "failed": [case.id() for case, _ in self.failures],
+            "errors": [case.id() for case, _ in self.errors],
+            "skipped": [case.id() for case, _ in self.skipped],
+            "expected_failures": [case.id() for case, _ in self.expectedFailures],
+            "unexpected_successes": [case.id() for case in self.unexpectedSuccesses],
+        }
 
     def startTest(self, test):
         super().startTest(test)
@@ -47,6 +74,9 @@ if __name__ == "__main__":
 
     threading.excepthook = worker_error
     program = unittest.main(module=None, testRunner=runner, exit=False)
+    if os.environ.get("WINTER_TEST_CASE_RESULTS") == "1":
+        path = Path(os.environ["WINTER_TEST_ROOT"]) / "test-results.json"
+        path.write_text(json.dumps(program.result.report(), ensure_ascii=False), encoding="utf-8")
     if failed_worker.is_set():
         raise SystemExit("FAILED: unhandled exception in a test worker")
     if not program.result.testsRun:

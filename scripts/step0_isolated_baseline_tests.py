@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 from datetime import datetime
 import json
 import os
@@ -10,6 +11,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+if __package__:
+    from .stage_research_inputs import stage_development_inputs, stage_research_inputs
+else:
+    from stage_research_inputs import stage_development_inputs, stage_research_inputs
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -83,10 +89,55 @@ def suite_environment(copy_root: Path) -> dict[str, str]:
     return env
 
 
-def run_suite(python_exe: Path, copy_root: Path, name: str) -> dict:
+def stage_market_inputs(data_dir: Path, copy_root: Path) -> int:
+    """Stage pinned non-account inputs, without importing the installation or its databases."""
+    source = data_dir.resolve(strict=True)
+    approved = json.loads(Path(__file__).with_name("test_market_inputs.json").read_text(encoding="utf-8"))
+    for rel, digest in list(approved.items()):
+        if not rel.startswith("custom_pool/manifests/"):
+            continue
+        source_manifest = source / rel
+        if not source_manifest.resolve().is_relative_to(source):
+            raise ValueError("Manifest outside snapshot")
+        raw = source_manifest.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != digest:
+            raise ValueError(f"Market input checksum mismatch: {rel}")
+        for entry in json.loads(raw)["files"].values():
+            for sha in entry["raw"].values():
+                if sha:
+                    approved[f"custom_pool/objects/{sha}.json"] = sha
+    for rel, digest in approved.items():
+        path = source / rel
+        target = copy_root / "data" / rel
+        if (not path.resolve().is_relative_to(source) or
+                not target.resolve().is_relative_to((copy_root / "data").resolve())):
+            raise ValueError(f"Invalid snapshot path: {rel}")
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != digest:
+            raise ValueError(f"Market input checksum mismatch: {rel}")
+        target.parent.mkdir(exist_ok=True, parents=True)
+        with target.open("xb") as f:
+            f.write(raw)
+    return len(approved)
+
+
+def stage_price_panel(panel: Path, copy_root: Path) -> None:
+    raw = panel.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != "d3b7b646e229ab7060883accd834da065b6c2163cd8a6da16f174619159da6ae":
+        raise ValueError("Unrecognized daily market panel")
+    target = copy_root / "engine/data/panel/daily.parquet"
+    target.parent.mkdir(exist_ok=True, parents=True)
+    with target.open("xb") as f:
+        f.write(raw)
+
+
+def run_suite(python_exe: Path, copy_root: Path, name: str, *, workers=None, case_results=False) -> dict:
     rel_cwd, folder = SUITES.get(name, (".", "tests"))
     cwd = copy_root / rel_cwd
     env = suite_environment(copy_root)
+    env.update(workers or {})
+    if case_results:
+        env["WINTER_TEST_CASE_RESULTS"] = "1"
     if name == "focused":
         targets = [f"tests.{p.stem}" for p in sorted((cwd / folder).glob("test_step*.py"))]
         targets += [
@@ -98,7 +149,8 @@ def run_suite(python_exe: Path, copy_root: Path, name: str) -> dict:
             "tests.test_macro_research",
             "tests.test_vibe_source_review",
             "tests.test_portable_data",
-            "tests.test_strategy_model.ModelDraftTests.test_desktop_forwards_only_reader_entered_openai_key_for_strategy_drafting",
+            "tests.test_announcement_continuation",
+            "tests.test_strategy_model",
         ]
     else:
         targets = ["discover", "-s", folder, "-p", "test_*.py"]
@@ -111,16 +163,41 @@ def run_suite(python_exe: Path, copy_root: Path, name: str) -> dict:
     cmd = [str(python_exe), "-B", str(worker), *targets]
     proc = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
     tail = (proc.stdout + "\n" + proc.stderr).strip().splitlines()[-30:]
-    return {"suite": name, "cwd": rel_cwd, "exit_code": proc.returncode, "tail": tail}
+    result = {"suite": name, "cwd": rel_cwd, "exit_code": proc.returncode, "tail": tail}
+    if case_results:
+        path = copy_root / "test-results.json"
+        if path.is_file():
+            result["cases"] = json.loads(path.read_text(encoding="utf-8"))
+        else:
+            result["exit_code"] = proc.returncode or 1
+            result["tail"].append("Missing test case results")
+    return result
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--case-results", action="store_true", help="Include test and subtest identifiers in the local JSON report")
+    parser.add_argument("--market-data", type=Path, help="Root of pinned public Winter market snapshots for root tests")
+    parser.add_argument("--price-panel", type=Path, help="Pinned daily.parquet input for NDXBots parity tests")
+    parser.add_argument("--research-runs", type=Path, help="Original engine/runs with the pinned stage 1–4 backtests")
+    parser.add_argument("--development-data", type=Path, help="Original engine/research_history with the issuer cases and factor archive")
+    parser.add_argument("--qlib-python", type=Path, help="Python from the isolated Qlib environment")
+    parser.add_argument("--vibe-python", type=Path, help="Python from the isolated Vibe environment")
     parser.add_argument("--python", type=Path, default=Path(sys.executable))
     parser.add_argument("--suite", action="append", choices=[*SUITES, "focused"],
                         help="Select suites (repeatable). Default: all five suites.")
     parser.add_argument("--report", type=Path, default=ROOT.parent / f"step0-baseline-tests-{datetime.now():%Y%m%d-%H%M%S}.json")
     args = parser.parse_args(argv)
+    workers = {}
+    for tool in ("qlib", "vibe"):
+        interpreter = getattr(args, tool + "_python")
+        if interpreter is None:
+            interpreter = ROOT / "engine" / (".venv-" + tool) / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+            if not interpreter.is_file():
+                continue
+        if not interpreter.is_file():
+            parser.error(f"Missing {tool} interpreter: {interpreter}")
+        workers[f"WINTER_{tool.upper()}_PYTHON"] = str(interpreter.absolute())
 
     results = []
     for name in args.suite or SUITES:
@@ -132,7 +209,22 @@ def main(argv=None) -> int:
             for folder in ("data/commander", "engine/.local", "engine/modules/news/data", "engine/memory_training/private"):
                 (copy_root / folder).mkdir(parents=True, exist_ok=True)
             print(f"=== Running {name} ===", flush=True)
-            res = run_suite(args.python.resolve(), copy_root, name)
+            staged = stage_market_inputs(args.market_data, copy_root) if args.market_data and name == "root_tests" else 0
+            if staged:
+                workers["WINTER_TEST_MARKET_DATA"] = "1"
+            if args.price_panel and name == "root_tests":
+                stage_price_panel(args.price_panel, copy_root)
+                staged += 1
+            research_files = 0
+            if args.research_runs and name in ("engine_tests", "engine_ui_tests"):
+                research_files += stage_research_inputs(args.research_runs, copy_root / "engine/runs")
+            if args.development_data and name == "engine_tests":
+                research_files += stage_development_inputs(args.development_data, copy_root / "engine/research_history")
+            res = run_suite(python_exe=args.python.absolute(), copy_root=copy_root, name=name,
+                            workers=workers if name == "root_tests" else None, case_results=args.case_results)
+            res["staged_market_files"] = staged
+            res["staged_research_files"] = research_files
+            res["optional_workers"] = sorted(k for k in workers if k.endswith("_PYTHON")) if name == "root_tests" else []
             print(f"  exit_code={res['exit_code']}", *res["tail"], sep="\n", flush=True)
             results.append(res)
 

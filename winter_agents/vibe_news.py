@@ -376,8 +376,9 @@ def scan(as_of, *, days=7, limit=30, mode="point_in_time", articles_db=None, res
 
 def playbook():
     """Use upstream's own loader on the pinned bundled file, never its scheduler."""
+    from .vibe_bridge import PY
     try:
-        return json.loads(_playbook_json(a1.ENGINE.resolve()))
+        return json.loads(_playbook_json(PY))
     except (OSError, subprocess.SubprocessError, ValueError, KeyError):
         return dict(name="Pre-market Brief", version=None, sha256=None, verified=False, capabilities=[],
                     used_capabilities=[], omitted_capabilities=[], execution="winter_archive_only",
@@ -385,8 +386,7 @@ def playbook():
 
 
 @lru_cache(maxsize=1)
-def _playbook_json(engine):
-    python = engine / ".venv-vibe" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+def _playbook_json(python):
     worker = Path(__file__).resolve().with_name("vibe_news_playbook_worker.py")
     safe_env = {k:v for k,v in os.environ.items() if k.upper() in ("SYSTEMROOT","WINDIR","TEMP","TMP")}
     with tempfile.TemporaryDirectory(prefix="winter-brief-") as temp:

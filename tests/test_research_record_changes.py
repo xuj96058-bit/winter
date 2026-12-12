@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from winter_agents import a1, department_tools, qqq_study, research_archives, vibe_research_hub as hub
 from winter_agents.coordinator import Coordinator
+from tests.market_fixtures import qqq_archive
 
 
 class ResearchRecordChanges(unittest.TestCase):
@@ -16,6 +17,7 @@ class ResearchRecordChanges(unittest.TestCase):
         self.private=self.root/"engine/memory_training/private"
         self.private.mkdir(parents=True)
         self.enterContext(patch.object(a1,"INSTALL",self.root))
+        self.enterContext(patch.object(a1,"PRIVATE",self.private))
         self.enterContext(patch.object(hub,"DB",self.private/"vibe_research_hub.sqlite3"))
         self.options={"autonomous_research":True,"allow_paid":False,"max_usd":0}
 
@@ -26,6 +28,7 @@ class ResearchRecordChanges(unittest.TestCase):
         return department_tools.run(action,job,lambda *_:None)
 
     def test_links_an_exact_registry_card_to_verified_archived_qqq_backtest_once(self):
+        self.enterContext(qqq_archive())
         original=hub.change_hypothesis("create",title="Weekly dispersion",thesis="Net returns improve",rule="Reject if holdout loses.")
         question="將回測 "+qqq_study.RESULT+" 連結到研究卡「Weekly dispersion」"
         for _ in range(2):
@@ -39,6 +42,7 @@ class ResearchRecordChanges(unittest.TestCase):
         self.assertIsNone(department_tools.dispatch("不要"+question,options=self.options))
 
     def test_link_scoped_to_a_previous_assistant_card(self):
+        self.enterContext(qqq_archive())
         with closing(Coordinator(self.root/"jobs",start_worker=False)) as coordinator:
             cid=coordinator.create_conversation()["id"]
             create=coordinator.submit(cid,"建立研究卡：流動性折價",options=self.options)
