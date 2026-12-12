@@ -402,18 +402,17 @@ class TestProductionWiringIntegration(unittest.TestCase):
                     coord.close()
 
     def test_gitignore_allows_uv_lock_and_winter_agents_import_has_no_runtime_side_effect(self):
-        uv_ignored = subprocess.run(
-            ["git", "-C", str(ROOT), "check-ignore", "uv.lock"],
-            capture_output=True,
-            text=True,
-        )
-        self.assertNotEqual(uv_ignored.returncode, 0, "uv.lock must not be ignored by .gitignore")
-        svc_ignored = subprocess.run(
-            ["git", "-C", str(ROOT), "check-ignore", "news-service.lock"],
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(svc_ignored.returncode, 0, "news-service.lock should remain ignored")
+        # ZIP installs and the isolated test runner deliberately omit .git.
+        import shutil
+        with tempfile.TemporaryDirectory() as repo:
+            shutil.copyfile(ROOT / ".gitignore", Path(repo) / ".gitignore")
+            subprocess.run(["git", "init", "-q", repo], check=True)
+            for filename, code in (("uv.lock", 1), ("news-service.lock", 0)):
+                check = subprocess.run(
+                    ["git", "-C", repo, "-c", "core.excludesFile=" + os.devnull, "check-ignore", filename],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(check.returncode, code, filename + ": " + check.stderr)
 
         # Fresh Python process importing winter_agents must NOT mutate sys.path via runtime.configure()
         probe = subprocess.run(
