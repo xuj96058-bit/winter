@@ -5,7 +5,7 @@ Winter 是在自己電腦上運行的投資研究工作台。你可以從首頁�
 ## Windows 快速啟動
 
 1. 安裝 **64 位元 Python 3.12 或以上版本**。本專案的 Windows 驗收使用 Python 3.14。安裝後在新的終端輸入 `py -3 --version` 可查看版本。[Python 官方 Windows 下載頁](https://www.python.org/downloads/windows/)
-2. [下載 refactor/winter-steps-0-7 分支 ZIP](https://github.com/xuj96058-bit/winter/archive/refs/heads/refactor/winter-steps-0-7.zip)，完整解壓到新的資料夾。也可以使用下方的 Git 指令。舊版使用者請先停機備份，保留原本的工作資料夾。
+2. [下載 main 分支 ZIP](https://github.com/xuj96058-bit/winter/archive/refs/heads/main.zip)，完整解壓到新的資料夾。也可以使用下方的 Git 指令。舊版使用者請先停機備份，保留原本的工作資料夾。
 3. 雙擊解壓後根目錄的 **`winter.cmd`**。第一次需要網路，啟動器會建立專案的 Python 環境，安裝工作台和 Yahoo Finance MCP 的依賴，然後打開瀏覽器。以後在**同一個資料夾**雙擊同一個檔案即可。
 
 工作台入口是 [http://127.0.0.1:8766/](http://127.0.0.1:8766/)。使用期間保留啟動視窗。要停止服務，在該視窗按 **Ctrl+C**。每位組員各自在自己的電腦啟動，本機網址會連到該組員自己的服務。
@@ -13,8 +13,8 @@ Winter 是在自己電腦上運行的投資研究工作台。你可以從首頁�
 如果使用 Git，在 PowerShell 執行以下三行即可下載並啟動。
 
 ```powershell
-git clone --branch refactor/winter-steps-0-7 --single-branch https://github.com/xuj96058-bit/winter.git winter-steps
-Set-Location winter-steps
+git clone --branch main --single-branch https://github.com/xuj96058-bit/winter.git winter
+Set-Location winter
 .\winter.cmd
 ```
 
@@ -87,11 +87,13 @@ Set-Location winter-steps
 - Windows x64 的 CPython 3.14 啟動器會使用 `requirements-winter-win-py314.lock` 約束核心套件版本。其他 Python 版本和選配工具沿用各自的安裝環境。
 - [知識庫評估](docs/step5_kb_eval.md) 使用唯讀 SQLite 快照和指定的可見來源。缺少實際回答時，拒答表現標示為未評分。
 - [歷史成分重播與前瞻紀錄](docs/step6_pit.md) 說明資料格式、凍結參數、交易時點、成本、配對抽樣及帳本驗證。合成資料測試只驗證程式行為。
-- 下列第一個命令執行分支回歸及整合測試，與 GitHub Actions 的檢查範圍相同。第二個命令分別執行五套既有測試。兩者都使用臨時副本，任何一套失敗會傳回非零結束碼。部分歷史測試需要額外研究資料或選配環境。
+- GitHub Actions 在 Windows 安裝兩套獨立環境，複驗第二次啟動、相依套件、Yahoo MCP 本機交握、工作台和新聞頁。它也會執行下列重點回歸和原生連結檢查。連結檢查要求可以建立 Windows Junction 和符號連結，少跑一項便會回報失敗。
 
 ```powershell
+.\winter.cmd --setup-only --background
+.\engine\.venv\Scripts\python.exe -B .\scripts\step8_check_install.py
 .\engine\.venv\Scripts\python.exe -B .\scripts\step0_isolated_baseline_tests.py --suite focused
-.\engine\.venv\Scripts\python.exe -B .\scripts\step0_isolated_baseline_tests.py
+.\engine\.venv\Scripts\python.exe -B .\scripts\step0_isolated_baseline_tests.py --suite windows_paths
 ```
 
 ### 重跑需要歷史封存的測試
@@ -107,12 +109,19 @@ $reference = 'D:\Winter'
   --development-data "$reference\engine\research_history" `
   --qlib-python "$reference\engine\.venv-qlib\Scripts\python.exe" `
   --vibe-python "$reference\engine\.venv-vibe\Scripts\python.exe" `
+  --vibe-research-dir "$reference\engine\memory_training\private" `
   --case-results --report ..\winter-case-results.json
 ```
 
 - 每套測試各用一份臨時副本。根目錄測試按 [行情清單](scripts/test_market_inputs.json) 及固定指紋的行情索引載入資料。引擎和舊介面只會載入 [指定研究檔案](scripts/stage_research_inputs.py)。缺少指定檔案或 SHA-256 不符時，請核對來源版本。不要修改指紋來接受另一份資料。
 - QQQ 測試從行情重播後比對完整結果指紋。草稿與確認只在測試中模擬。策略對話用合成行情檢查草稿及派發。舊介面直接讀取四版原始研究結果，未重新訓練策略。
-- `--case-results` 會在本機 JSON 分開記錄通過、子案例、略過和未通過的識別碼。部分選配套件的測試必須在自己的 Python 環境執行。預設不載入私人研究資料庫、本機模型或實際帳戶。報告含電腦路徑，請保留在本機。
+- `--vibe-research-dir` 選用唯讀方式查詢三份指定歷史研究，核對完整 VF 指紋及十二個行情檔，並在臨時目錄重建只含三份報告的資料庫。不複製原始資料庫、帳戶或交易紀錄。未指定此路徑時，相關舊版驗收可能略過。
+- `--case-results` 會在本機 JSON 分開記錄通過、子案例、略過和未通過的識別碼。部分選配套件的測試必須在自己的 Python 環境執行。報告含電腦路徑，請保留在本機。
+- 本機模型驗收需已有固定版本的 Qwen 模型及 Vulkan 執行環境、OCR 和 MiniLM。使用具備 FastEmbed 及 Qdrant 的可信任安裝執行下方指令。可加上 `--only sector`、`--only ocr` 或 `--only embeddings`，只驗證指定項目。每項必須執行並通過。
+
+```powershell
+& "$reference\engine\.venv\Scripts\python.exe" -I -B .\scripts\verify_local_models.py --installation "$reference" --logs ..\winter-model-checks
+```
 
 ## 依賴分離與舊入口
 

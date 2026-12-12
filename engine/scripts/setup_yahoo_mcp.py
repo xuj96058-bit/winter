@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import platform
+import struct
 import subprocess
 import sys
 import venv
@@ -20,8 +22,12 @@ def main():
     if not FOLDER.exists():
         venv.EnvBuilder(with_pip=True).create(FOLDER)
     python = FOLDER / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    locked = (sys.platform == "win32" and platform.machine().lower() in {"amd64", "x86_64"}
+              and struct.calcsize("P") == 8 and sys.implementation.name == "cpython"
+              and sys.version_info[:2] == (3, 14))
+    constraints = ["-c", str(ROOT / "requirements-yahoo-mcp-win-py314.lock")] if locked else []
     subprocess.run([str(python), "-m", "pip", "install", "--disable-pip-version-check",
-        "-r", str(ROOT/"requirements-yahoo-mcp.txt")], check=True, cwd=ROOT)
+        "-r", str(ROOT/"requirements-yahoo-mcp.txt"), *constraints], check=True, cwd=ROOT)
     result = subprocess.run([str(python), "-c",
         "import importlib.metadata,json; print(json.dumps({n:importlib.metadata.version(n) for n in ['benethos-yahoo-finance-mcp','mcp','yfinance','pandas']}))"],
         capture_output=True, text=True, check=True, cwd=ROOT)

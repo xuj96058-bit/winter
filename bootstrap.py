@@ -85,7 +85,9 @@ def main():
                                     "--disable-pip-version-check", "-r", str(manifest),
                                     *(["-c", str(lock)] if locked else [])])
         yahoo_setup = ENGINE / "scripts/setup_yahoo_mcp.py"
-        yahoo_stamp = requirements_stamp([ENGINE / "requirements-yahoo-mcp.txt", yahoo_setup])
+        yahoo_lock = ENGINE / "requirements-yahoo-mcp-win-py314.lock"
+        yahoo_stamp = requirements_stamp([ENGINE / "requirements-yahoo-mcp.txt", yahoo_setup,
+                                          *([yahoo_lock] if locked else [])])
         install(YAHOO_ENV, yahoo_stamp, [str(APP_ENV / PYTHON), str(yahoo_setup)],
                 receipt=YAHOO_ENV / "earlywinter_mcp_install.json")
     if args.setup_only:
