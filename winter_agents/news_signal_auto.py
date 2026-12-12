@@ -296,9 +296,10 @@ def _cycle(path, generation, started):
     market = progress["market"]
     source_rows = progress["channels"].get("sources", [])
     succeeded = [s for s in source_rows if s.get("status") in ("ok", "empty", "partial", "unchanged")]
-    manager_retry = any(r["risk"]["reason"] == "risk_manager_unavailable" for r in records)
+    # A ready market snapshot can still lack a required session for an individual symbol.
+    record_retry = any(r["risk"]["reason"] in RETRY_PRICES for r in records)
     quote_retry = any(s.get("status") != "ready" for s in extra_market.values())
-    critical = stats["failed"] or market.get("status") != "ready" or not succeeded or sector_retry or manager_retry or quote_retry
+    critical = stats["failed"] or market.get("status") != "ready" or not succeeded or sector_retry or record_retry or quote_retry
     sector_market = progress["sector_market"]
     degraded = critical or market.get("refresh_error") or sector_market.get("refresh_error") or sector_market.get("status") != "ready" or any(s.get("status") in ("failed","partial","unavailable","error") for s in source_rows)
 
