@@ -426,15 +426,21 @@ globalThis.ResizeObserver=class{observe(){}disconnect(){}};
 globalThis.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}});
 function surface(){const ctx={setTransform(){}},canvas={getContext:()=>ctx,getBoundingClientRect:()=>({width:852,height:690,left:0,top:0}),
  addEventListener(){},removeEventListener(){},style:{}},children=new Map(['strong','span','small'].map(x=>[x,{}])),tip={style:{},querySelector:k=>children.get(k)};
- const buttons=['zoom-out','zoom-in','reset','motion'].map(action=>({dataset:{action},setAttribute(){}}));
- const parts=new Map([['.sky',canvas],['.starview',{}],['.sky-tooltip',tip],['.sky-live',{}],['.zoom-level',{}],['.sky-counts',{}],['.sky-hint',{}],['[data-action="motion"]',buttons[3]]]);
- return{querySelector:k=>parts.get(k),querySelectorAll:()=>buttons,buttons}}
+ const element=()=>({setAttribute(name,value){this[name]=value}});
+ Object.assign(canvas,element());
+ const buttons=['zoom-out','zoom-in','reset','motion'].map(action=>({...element(),dataset:{action}}));
+ const legend=Array.from({length:6},()=>({lastChild:{}}));
+ const parts=new Map([['.sky',canvas],['.starview',element()],['.sky-tooltip',tip],['.sky-live',{}],['.zoom-level',element()],['.sky-counts',{}],['.sky-hint',{}],['[data-action="motion"]',buttons[3]],
+ ['.sky-tools',element()],['.sky-brand strong',element()],['.sky-legend',element()]]);
+ for(const b of buttons)parts.set('[data-action='+b.dataset.action+']',b);
+ return{querySelector:k=>parts.get(k),querySelectorAll:k=>k==='.sky-legend span'?legend:buttons,buttons}}
 const base={view:'methods',hierarchy:{configured:true,expanded_method_id:null},projects:[{id:'p',name:'研究',orbit_radius:170}],
  nodes:[{id:1,project_id:'p',hierarchy_role:'method',orbit_radius:170,orbit_angle:0,case_count:1}],edges:[]};
 const opened={...base,hierarchy:{configured:true,expanded_method_id:1},nodes:[...base.nodes,
  {id:2,project_id:'p',hierarchy_role:'case',parent_method_id:1,satellite_radius:46,satellite_angle:0}]};
 const first=surface(),bridge=(parent,payload,key='lifecycle-test')=>({parentElement:parent,name:'stars',data:{payload,animate:true,view_key:key},setTriggerValue(){}});
 let cleanup=renderComponent(bridge(first,base)),s=instances.get(first);first.buttons[3].onclick();
+check(first.querySelector('.starview')['aria-label'].includes('核心方法'),'Missing translated map label');
 check(s.userPaused&&!s.motion,'Pause button did not stop motion');
 renderComponent(bridge(first,opened));check(s.userPaused&&!s.motion&&s.zoom>=1.5,'Ordinary component update reset pause or focus');
 zoom(s,.7);s.tx+=32;s.ty-=19;remember(s);const manual=[s.zoom,s.tx,s.ty,s.elapsed];cleanup();

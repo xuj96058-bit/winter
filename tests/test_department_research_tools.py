@@ -133,7 +133,7 @@ class DirectResearchTools(unittest.TestCase):
                         costs=dict(estimated_upper_usd=.14))
         self.coordinator._runners["a1"] = writer
         research_budget.set_task_limit(.24,self.folder/"state")
-        request = self.coordinator.submit(self.cid,question,options=dict(autonomous_research=True))
+        request = self.coordinator.submit(self.cid,question,options=dict(autonomous_research=True, allow_paid=True))
         self.assertEqual(request["options"]["week_end"],"2025-11-14")
         self.assertEqual(request["options"]["research_mode"],"weekly_research")
         self.assertTrue(self.coordinator.run_once())

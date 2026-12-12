@@ -16,16 +16,22 @@ from early_winter import investment_skills as skills
 
 class InvestmentSkillTests(unittest.TestCase):
     def test_catalog_has_pinned_origins_and_discovery_is_selective(self):
-        catalog = skills.skill_catalog()
+        # Retain the pinned historical inventory for checking old receipts.
+        catalog = skills._manifest()["skills"]
         self.assertEqual(len(catalog), 15)
         self.assertEqual(sum(x["tier"] == "core" for x in catalog), 10)
         self.assertEqual(sum(x["tier"] == "optional" for x in catalog), 5)
         self.assertTrue(all(len(x["source_commit"]) == 40 for x in catalog))
+        active = skills.skill_catalog()
+        self.assertEqual([entry["id"] for entry in active], list(skills.CORE_SKILLS + skills.OPTIONAL_SKILLS))
+        self.assertEqual([entry for entry in catalog if entry not in active], [catalog[-1]])
+        self.assertEqual(catalog[-1]["id"], "buffett-investment-framework")
+        self.assertEqual(skills.load_buffett_method()["instructions_sha256"], catalog[-1]["adapted_sha256"])
         context = skills.build_investment_skill_context()
         loaded = {s["id"] for s in context["skills"]}
         self.assertTrue({"idea-generation", "industry-map", "compare", "etf-analysis"} <= loaded)
         self.assertFalse(loaded & set(skills.OPTIONAL_SKILLS))
-        self.assertLess(len(loaded), len(catalog))
+        self.assertLess(loaded, {entry["id"] for entry in active})
 
     def test_evidence_routes_specialists_without_source_instruction_injection(self):
         source = {"id": "N1", "kind": "earnings_call", "text": "UNTRUSTED_OVERRIDE_SENTINEL"}

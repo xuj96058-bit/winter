@@ -5,7 +5,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-import test_announcement_workflow as workflow_fixtures
+from tests import test_announcement_workflow as workflow_fixtures
 from winter_agents import a1
 from winter_agents.coordinator import Coordinator
 
@@ -61,9 +61,9 @@ class ComparisonAuthorizationTests(unittest.TestCase):
     def test_multiple_paid_turns_share_original_and_lowered_case_limit(self):
         self.charges = [{"unknown_requests":0, "estimated_upper_usd":0.4},
                         {"unknown_requests":0, "estimated_upper_usd":0.15}]
-        self.turn(self.ui.prompt, {"research_model":"gpt-6.2-sol", "max_usd":0.9})
-        self.turn("按營收增長比較", {"research_model":"gpt-6.1-sol", "max_usd":0.7})
-        third = self.turn("按營收增長比較", {"max_usd":3})
+        self.turn(self.ui.prompt, {"research_model":"gpt-6.2-sol", "max_usd":0.9, "allow_paid":True})
+        self.turn("按營收增長比較", {"research_model":"gpt-6.1-sol", "max_usd":0.7, "allow_paid":True})
+        third = self.turn("按營收增長比較", {"max_usd":3, "allow_paid":True})
         self.assertEqual([t[1]["max_usd"] for t in self.tasks], [0.9, 0.3, 0.15])
         self.assertEqual([t[1]["research_model"] for t in self.tasks], ["gpt-6.2-sol"] * 3)
         self.assertTrue(all(t[2] for t in self.tasks))
@@ -82,9 +82,19 @@ class ComparisonAuthorizationTests(unittest.TestCase):
                 self.assertFalse(options["allow_paid"])
                 self.ui.forbidden.assert_not_called()
 
+    def test_unused_budget_and_session_key_do_not_authorize_the_next_turn(self):
+        self.charges = [{"unknown_requests":0, "estimated_upper_usd":0.1}]
+        self.turn(self.ui.prompt, {"allow_paid":True, "max_usd":0.9})
+        self.assertTrue(self.tasks[-1][2])
+        second = self.turn("按營收增長比較", {"max_usd":0.9})
+        self.assertEqual(second["routing"]["comparison_budget_spent"], 0.1)
+        self.assertFalse(self.tasks[-1][1]["allow_paid"])
+        self.assertFalse(self.tasks[-1][2])
+        self.ui.forbidden.assert_not_called()
+
     def test_queue_replay_restores_a_session_connection_once_before_dispatch(self):
         original = self.ui.co
-        opts = {"research_model":"gpt-6.2-sol", "max_usd":0.27}
+        opts = {"research_model":"gpt-6.2-sol", "max_usd":0.27, "allow_paid":True}
         def submit(co, token):
             return co.submit(self.ui.cid, self.ui.prompt, options=opts, request_id="stable-queued", research_api_key=token)
         job = submit(original, "old-session-fixture")

@@ -56,10 +56,10 @@ class ModelDraftTests(unittest.TestCase):
                 return result["result"]
             ask = {"status": "clarify", "question": QUESTION, "entry": "", "exit": "", "coverage": []}
             with patch("early_winter.workbench.chat._post_json", side_effect=[response(ask), response(PROPOSE)]) as post:
-                draft = send(IDEA, strategy_api_key="test-session-credential")["strategy_draft"]
+                draft = send(IDEA, strategy_api_key="test-session-credential", options={"allow_paid": True})["strategy_draft"]
                 self.assertEqual((draft["status"], draft["message"]), ("clarify", QUESTION))
                 self.assertFalse(any(m.get("can_confirm") for m in c.list_messages(cid)))
-                reviewed = send(ANSWER, strategy_api_key="test-session-credential")["strategy_draft"]
+                reviewed = send(ANSWER, strategy_api_key="test-session-credential", options={"allow_paid": True})["strategy_draft"]
                 self.assertEqual((reviewed["status"], reviewed["draft_source"]), ("ready", "model"), reviewed["message"])
                 self.assertIn("high - low", reviewed["spec"]["entry"]["expr"])
                 self.assertEqual(reviewed["spec"]["exit"]["expr"], "all_true(close < lag(close, 1), 2)")
