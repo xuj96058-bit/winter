@@ -28,3 +28,5 @@ jobs:
         run: python -m pip check
       - name: Run isolated step regressions and production integration tests
         run: python -B scripts/step0_isolated_baseline_tests.py --suite focused
+      - name: Require both native Windows junction and symlink rejection tests
+        run: python -B scripts/step0_isolated_baseline_tests.py --suite windows_paths

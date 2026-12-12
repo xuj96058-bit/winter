@@ -48,6 +48,10 @@ SUITES = {
     "engine_ui_tests": ("engine", "ui_tests"),
     "ndxbots_tests": ("engine/vendor/ndxbots", "tests"),
 }
+WINDOWS_PATH_CASES = (
+    "test_research_experiment_boundaries.ResearchBoundaries.test_json_writer_and_budget_reject_windows_junction_paths",
+    "test_research_experiment_store.ExperimentStoreTests.test_symlink_destination_is_rejected_if_supported",
+)
 LOCAL_DIRS = {
     Path(p) for p in ("data", "engine/data", "engine/modules/news/data",
                       "engine/memory_training/private", "engine/vendor/ndxbots/data",
@@ -133,12 +137,19 @@ def stage_price_panel(panel: Path, copy_root: Path) -> None:
 
 def run_suite(python_exe: Path, copy_root: Path, name: str, *, workers=None, case_results=False) -> dict:
     rel_cwd, folder = SUITES.get(name, (".", "tests"))
+    if name == "windows_paths":
+        rel_cwd, folder = SUITES["engine_tests"]
+        case_results = True
     cwd = copy_root / rel_cwd
     env = suite_environment(copy_root)
     env.update(workers or {})
     if case_results:
         env["WINTER_TEST_CASE_RESULTS"] = "1"
-    if name == "focused":
+    if name == "windows_paths":
+        targets = ["discover", "-s", folder, "-p", "test_research_experiment_*.py", "-v"]
+        for case in WINDOWS_PATH_CASES:
+            targets.extend(["-k", case])
+    elif name == "focused":
         targets = [f"tests.{p.stem}" for p in sorted((cwd / folder).glob("test_step*.py"))]
         targets += [
             "tests.test_production_wiring_integration",
@@ -168,6 +179,9 @@ def run_suite(python_exe: Path, copy_root: Path, name: str, *, workers=None, cas
         path = copy_root / "test-results.json"
         if path.is_file():
             result["cases"] = json.loads(path.read_text(encoding="utf-8"))
+            if name == "windows_paths" and set(result["cases"]["passed"]) != set(WINDOWS_PATH_CASES):
+                result["exit_code"] = 1
+                result["tail"].append("Both native Windows link tests must run without skips")
         else:
             result["exit_code"] = proc.returncode or 1
             result["tail"].append("Missing test case results")
@@ -184,7 +198,7 @@ def main(argv=None) -> int:
     parser.add_argument("--qlib-python", type=Path, help="Python from the isolated Qlib environment")
     parser.add_argument("--vibe-python", type=Path, help="Python from the isolated Vibe environment")
     parser.add_argument("--python", type=Path, default=Path(sys.executable))
-    parser.add_argument("--suite", action="append", choices=[*SUITES, "focused"],
+    parser.add_argument("--suite", action="append", choices=[*SUITES, "focused", "windows_paths"],
                         help="Select suites (repeatable). Default: all five suites.")
     parser.add_argument("--report", type=Path, default=ROOT.parent / f"step0-baseline-tests-{datetime.now():%Y%m%d-%H%M%S}.json")
     args = parser.parse_args(argv)
