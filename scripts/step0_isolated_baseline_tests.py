@@ -197,6 +197,8 @@ def main(argv=None) -> int:
     parser.add_argument("--development-data", type=Path, help="Original engine/research_history with the issuer cases and factor archive")
     parser.add_argument("--qlib-python", type=Path, help="Python from the isolated Qlib environment")
     parser.add_argument("--vibe-python", type=Path, help="Python from the isolated Vibe environment")
+    parser.add_argument("--vibe-research-dir", type=Path,
+                        help="Read only the three pinned Vibe research reports and their historical prices")
     parser.add_argument("--python", type=Path, default=Path(sys.executable))
     parser.add_argument("--suite", action="append", choices=[*SUITES, "focused", "windows_paths"],
                         help="Select suites (repeatable). Default: all five suites.")
@@ -230,6 +232,12 @@ def main(argv=None) -> int:
                 stage_price_panel(args.price_panel, copy_root)
                 staged += 1
             research_files = 0
+            if args.vibe_research_dir and name == "root_tests":
+                if __package__:
+                    from .step0_vibe_research import stage_vibe_research
+                else:
+                    from step0_vibe_research import stage_vibe_research
+                research_files += stage_vibe_research(args.vibe_research_dir, copy_root)
             if args.research_runs and name in ("engine_tests", "engine_ui_tests"):
                 research_files += stage_research_inputs(args.research_runs, copy_root / "engine/runs")
             if args.development_data and name == "engine_tests":
