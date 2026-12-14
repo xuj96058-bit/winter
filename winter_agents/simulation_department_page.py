@@ -127,7 +127,8 @@ def _assign(records):
 
 def _confirm_delete(selected):
     account_id = selected["id"]
-    st.write(tr("將刪除執行 Agent", "Delete execution agent") + "　" + selected["agent_name"])
+    st.warning(tr("將刪除執行 Agent", "Delete execution agent") + "　" + selected["agent_name"],
+               icon=":material/warning:")
     st.caption(tr("專屬虛擬帳戶", "Dedicated virtual account") + "　" + account_id)
     if selected.get("strategy_kind") == "macro":
         st.write(tr("空倉時可移除此 Agent。待入場計畫會停止，已開立的模擬帳戶會保留紀錄。",
@@ -159,8 +160,8 @@ def _confirm_delete(selected):
 
 
 def _risk_help():
-    return tr("開啟時，此策略須通過風控審查並遵守部門限額。關閉時，此帳戶可獨立測試策略。",
-              "When enabled, this strategy requires risk approval and follows department limits. Turn it off to test independently in this account.")
+    return tr("開啟時，此策略須通過風控審查並遵守部門限額。關閉時，此帳戶可獨立測試策略。切換監管會撤銷此帳戶的自動模擬授權。",
+              "Supervised strategies require risk approval and follow department limits. Turn supervision off for independent testing. Changing it revokes the account’s automatic paper mandate.")
 
 
 def _save_supervision(account_id, revision, widget_key):
@@ -254,9 +255,38 @@ def _watch_execution(snapshot, rendered_at):
         st.rerun()
 
 
+def _agent_settings(row):
+    with st.popover(tr("Agent 設定", "Agent settings"), icon=":material/settings:"):
+        account_id = row["id"]
+        with st.form("sim_name_" + account_id):
+            current = row["agent_name"]
+            name = st.text_input(tr("Agent 名稱", "Agent name"), value="" if current.startswith("#") else current,
+                                 placeholder=current, max_chars=64)
+            save = st.form_submit_button(tr("儲存名稱", "Save name"))
+        if save:
+            paper_ui._act(desk.name_agent, account_id, row["revision"], name)
+        st.text(tr("專屬虛擬帳戶", "Dedicated virtual account") + "　" + account_id)
+        st.text(tr("Agent 編號", "Agent ID") + "　" + row["agent_id"])
+        st.text(tr("策略版本", "Strategy version") + "　" + row["strategy_version"])
+
+
+def _agent_actions(rows, selected):
+    with st.container(horizontal=True, vertical_alignment="center"):
+        if rows:
+            enabled = sum(r["state"] == "active" and not r.get("end_after_fill") for r in rows)
+            st.caption(tr(f"執行 Agent · 共 {len(rows)} 個，已啟用 {enabled} 個",
+                          f"Execution agents · {enabled} of {len(rows)} enabled"))
+        st.button(tr("新增執行 Agent", "Add execution agent"), key="sim_add_agent", icon=":material/person_add:",
+                  type="secondary" if selected else "primary",
+                  on_click=st.session_state.update, kwargs={"sim_agent_action": "add"})
+        st.button(tr("刪除執行 Agent", "Delete execution agent"), key="sim_delete_agent", icon=":material/person_remove:",
+                  type="tertiary", disabled=selected is None, on_click=st.session_state.update,
+                  kwargs={"sim_agent_action": selected["id"] if selected else None,
+                          "sim_delete_revision": selected["revision"] if selected else None})
+
+
 def _local_agents():
     rows = desk.realtime_records()
-    st.subheader(tr("執行 Agent", "Execution agents"), anchor=False)
     if notice := st.session_state.pop("sim_agent_notice", None):
         st.success(notice)
     agents = {row["agent_id"]: row for row in rows}
@@ -272,54 +302,43 @@ def _local_agents():
         statuses, histories, _ = snapshot
         if not st.session_state.get("sim_agent_action"):
             _watch_execution(snapshot, monotonic())
-        labels = {key: f"{row['agent_name']} · {statuses[key][0]}" for key, row in agents.items()}
+        sources = {"vibe_factor": tr("Vibe 因子", "Vibe factors"), "ndxbots": "NDXBots",
+                   "macro": tr("宏觀新聞", "Macro news")}
+        labels = {key: " · ".join((row["agent_name"], sources.get(row["strategy_kind"], row["strategy_kind"]),
+                                    statuses[key][0])) for key, row in agents.items()}
         if st.session_state.get("sim_agent") in agents:
             # Streamlit serializes selectbox values as labels. Re-send the stable Agent ID
             # when a translated name or a live status changes between renderings.
             st.session_state["sim_agent"] = st.session_state["sim_agent"]
         st.html(execution_status_ui.SWITCH_STYLE)
-        with st.container(key="sim_execution_selector", horizontal=True, vertical_alignment="bottom"):
-            agent = st.selectbox(tr("選擇執行 Agent", "Select execution agent"), list(agents), key="sim_agent",
-                                 format_func=labels.get, on_change=_change_selection)
-            selected = agents[agent]
-            _execution_switch(selected)
+        with st.container(border=True):
+            with st.container(key="sim_execution_selector", horizontal=True, vertical_alignment="center"):
+                agent = st.selectbox(tr("選擇執行 Agent", "Select execution agent"), list(agents), key="sim_agent",
+                                     format_func=labels.get, on_change=_change_selection, label_visibility="collapsed")
+                selected = agents[agent]
+                _execution_switch(selected)
+                if not st.session_state.get("sim_agent_action"):
+                    _agent_settings(selected)
+            _agent_actions(rows, selected)
         if message := st.session_state.pop("sim_switch_error", None):
             st.error(message)
         if st.session_state.get("sim_start_request"):
             _start_prompt(selected)
-    with st.container(horizontal=True):
-        st.button(tr("新增執行 Agent", "Add execution agent"), key="sim_add_agent", icon=":material/person_add:",
-                  on_click=st.session_state.update, kwargs={"sim_agent_action": "add"})
-        st.button(tr("刪除執行 Agent", "Delete execution agent"), key="sim_delete_agent", icon=":material/person_remove:",
-                  disabled=selected is None, on_click=st.session_state.update,
-                  kwargs={"sim_agent_action": selected["id"] if selected else None,
-                          "sim_delete_revision": selected["revision"] if selected else None})
+    else:
+        if not st.session_state.get("sim_agent_action"):
+            st.info(tr("尚未建立執行 Agent。", "No execution agents yet."))
+        _agent_actions(rows, selected)
     action = st.session_state.get("sim_agent_action")
     if action == "add":
         _assign(rows)
         return
     if selected is None:
-        st.info(tr("尚未建立執行 Agent。", "No execution agents yet."))
         return
     if action == selected["id"]:
         _confirm_delete(selected)
         return
     account_id = selected["id"]
     native = selected.get("strategy_kind") == "ndxbots"
-    if selected["strategy_kind"] == "vibe_factor":
-        st.text(tr("專屬虛擬帳戶", "Dedicated virtual account") + "　" + account_id)
-        st.caption(tr("來源回測", "Source backtest") + f"　{selected['start']} – {selected['end']}")
-    with st.popover(tr("Agent 設定", "Agent settings"), icon=":material/edit:"):
-        st.text(tr("Agent 編號", "Agent ID") + "　" + agent)
-        st.text(tr("策略版本", "Strategy version") + "　" + selected["strategy_version"])
-        with st.form("sim_name_" + account_id):
-            current = selected["agent_name"]
-            name = st.text_input(tr("Agent 名稱", "Agent name"), value="" if current.startswith("#") else current,
-                                 placeholder=current, max_chars=64)
-            save = st.form_submit_button(tr("儲存名稱", "Save name"))
-        if save:
-            paper_ui._act(desk.name_agent, account_id, selected["revision"], name)
-
     if selected["strategy_kind"] == "macro":
         from .macro_agent_ui import show_account
         show_account(desk.get(account_id), statuses[agent], histories.get(account_id, {}))
@@ -328,18 +347,20 @@ def _local_agents():
         from .ndxbots_agent_ui import show_agent
         show_agent(account_id, status=statuses[agent], health=histories.get(account_id, {}))
         return
-    st.caption(tr("Winter 運行期間按最新美股日線更新帳戶。策略依設定每週或每月調倉，虛擬委託須於開市前逐筆確認。",
-                  "While Winter runs, the account updates from completed US market sessions. Strategies rebalance weekly or monthly. Confirm each virtual order before the market opens."))
     _account_panel(desk.get(account_id), statuses[agent], histories.get(account_id, {}))
 
 
 def _account_panel(rec, status, health):
     account_id, revision = rec["id"], rec["revision"]
-    st.markdown("**" + tr("策略", "Strategy") + "**　" + rec["factor_id"])
-    execution_status_ui.show_status(status)
     risk_key = f"sim_risk_{account_id}_{revision}"
-    st.toggle(tr("風控部門監管", "Risk department supervision"), value=rec.get("risk_supervision", True),
-              key=risk_key, help=_risk_help(), on_change=_save_supervision, args=(account_id, revision, risk_key))
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.markdown("**" + tr("策略", "Strategy") + "**　" + rec["factor_id"], width="stretch")
+        execution_status_ui.show_status(status)
+        st.toggle(tr("風控部門監管", "Risk department supervision"), value=rec.get("risk_supervision", True),
+                  key=risk_key, help=_risk_help(), on_change=_save_supervision, args=(account_id, revision, risk_key))
+    st.caption(tr("來源回測", "Source backtest") + f" · {rec['start']} – {rec['end']}　"
+               + tr("按美股日線更新，每週或每月調倉。未獲自動授權的委託須於開市前逐筆確認。",
+                    "Updates use US daily bars with weekly or monthly rebalancing. Confirm orders outside the automatic mandate before the open."))
     if error := st.session_state.pop("sim_risk_error", None):
         st.error(error)
     if reason := rec.get("supervision_block_reason"):
@@ -375,10 +396,17 @@ def show_simulation_department():
     views = {"realtime": tr("實時測試", "Real-time testing"), "Futu": "Futu"}
     if st.session_state.get("sim_venue") not in views:
         st.session_state["sim_venue"] = "realtime"
-    venue = st.segmented_control(tr("執行部檢視", "Execution view"), list(views), format_func=views.get,
-                                 required=True, key="sim_venue")
     try:
-        if venue == "Futu":
+        with st.container(horizontal=True, vertical_alignment="center", horizontal_alignment="distribute"):
+            venue = st.segmented_control(tr("執行部檢視", "Execution view"), list(views), format_func=views.get,
+                                         required=True, key="sim_venue", label_visibility="collapsed")
+            unattended = venue == "realtime" and st.toggle(
+                tr("無人值守管理", "Manage automation"), key="sim_unattended_control",
+                help=tr("切換至運行狀態、模擬授權及帳本。此開關只改變檢視。", "View worker health, paper mandates and ledgers. This switch only changes the view."))
+        if unattended:
+            from . import automation_ui
+            automation_ui.show()
+        elif venue == "Futu":
             _futu()
         else:
             _local_agents()

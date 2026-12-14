@@ -21,6 +21,9 @@ import pandas as pd
 import streamlit as st
 from dotenv import load_dotenv
 
+from winter_agents.workbench_upgrade import ensure_dashboard_ui
+ensure_dashboard_ui()
+
 from early_winter.workbench import data
 from early_winter.workbench.i18n import language_selector, output_language, tr
 from early_winter.workbench.charts import comparison_figure, exposure_figure, monthly_figure, window_curve
@@ -36,16 +39,21 @@ from early_winter.workbench.presentation import (
 )
 
 from early_winter.workbench.navigation import (
-    DEPARTMENT_LOCATIONS as LOCATIONS, DEPARTMENT_TITLES, MAIN_VIEWS, HOME, AUTO_RUN, RESULTS, SETTINGS, navigation_label, render_main_navigation,
+    DEPARTMENT_LOCATIONS as LOCATIONS, DEPARTMENT_TITLES, MAIN_VIEWS, DASHBOARD, HOME, AUTO_RUN, RESULTS, SETTINGS, navigation_label, navigate_main, render_main_navigation,
     render_section_navigation, render_sidebar_navigation,
 )
 from early_winter.workbench.settings import connection_values, render_research_settings, show_data_connections
 
 load_dotenv(ROOT / ".env", override=False)
-language_selector()
-st.set_page_config(page_title=tr("Winter · 研究工作台", "Winter · Research workbench"), page_icon=":material/ac_unit:",
-                   layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_icon=":material/ac_unit:", layout="wide", initial_sidebar_state="auto")
 apply_style()
+with st.container(key="winter-titlebar", horizontal=True, vertical_alignment="center", gap="small"):
+    page_title_slot = st.container(key="winter-titles", gap=None)
+    with st.container(key="winter-title-actions", horizontal=True, width="content", vertical_alignment="center"):
+        today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y.%m.%d")
+        st.html(f'<div class="winter-date">{today}<span>HKT</span></div>', width="content")
+        language_selector()
+st.set_page_config(page_title=tr("Winter · 研究工作台", "Winter · Research workbench"))
 DB_PATH = Path(os.environ.get("EARLY_WINTER_WORKBENCH_DB", str(ROOT / ".local/workbench.sqlite3")))
 KNOWLEDGE_DB_PATH = Path(os.environ.get("EARLY_WINTER_KNOWLEDGE_DB", str(ROOT / "memory_training/private/knowledge.db")))
 RESEARCH_PAGES = ["總覽與圖表", "實驗整理", "Agent 對話", "知識庫", "記憶追溯", "識海星圖", "回撤反查"]
@@ -787,7 +795,7 @@ def show_analysis_tasks():
                   on_click=open_analysis_task, args=(choices[task_id]["conversation_id"],))
 
 
-st.session_state.setdefault("workspace", "Agent 對話")
+st.session_state.setdefault("workspace", HOME if st.query_params.get("conversation") else DASHBOARD)
 from winter_agents.department_ui import restore_strategy_page
 linked_view = st.query_params.get("view")
 if linked_view in MAIN_VIEWS and st.session_state.get("winter_main_view") != linked_view:
@@ -885,7 +893,7 @@ if (handoff_page := st.session_state.get("department_handoff_page")) and st.sess
     st.session_state.pop("department_handoff_page", None)
     st.session_state.pop("department_requested_version", None)
 if st.session_state.get("workspace") not in LOCATIONS and st.session_state["workspace"] not in MAIN_VIEWS.values():
-    st.session_state["workspace"] = HOME
+    st.session_state["workspace"] = DASHBOARD
 if st.session_state.get("library_view") not in ("實驗筆記", "策略"):
     st.session_state["library_view"] = "實驗筆記"
 st.session_state.setdefault("chat_book_id", "")
@@ -898,9 +906,8 @@ if next_chat := st.session_state.pop("next_chat", None):
 page = st.session_state["workspace"]
 section_name, _ = LOCATIONS.get(page, (page, ""))
 with st.sidebar:
-    subtitle = tr("研究工作台", "Research workbench")
-    st.html(f'<div class="ew-brand"><span class="ew-brand-mark"><span class="ew-snow">ac_unit</span></span><div><strong>Winter</strong><span>{subtitle}</span></div></div>')
-    with st.container(key="winter-departments"):
+    sidebar_brand()
+    with st.container(key="winter-departments", gap="small"):
         render_main_navigation(page)
         if page in LOCATIONS and page != HOME and section_name not in ("知識庫", "設定"):
             with st.expander(tr("部門工作區", "Department workspaces")):
@@ -909,16 +916,23 @@ with st.sidebar:
 section, _, description = PAGE_NOTES.get(page, (navigation_label(page), page, ""))
 if page in vibe_department_pages.PAGES:
     section, description = navigation_label(page), ""
-if page in DEPARTMENT_TITLES:
-    st.title(tr(*DEPARTMENT_TITLES[page]), anchor=False)
-elif page in (HOME, AUTO_RUN, RESULTS, SETTINGS):
-    titles = {HOME:tr("助手", "Assistant"), AUTO_RUN:tr("自動運行", "Automatic mode"),
-              RESULTS:tr("研究成果", "Research results"), SETTINGS:tr("設定", "Settings")}
-    st.title(titles[page], anchor=False)
-elif page == "策略審批":
-    st.title(navigation_label(section_name), anchor=False)
-else:
-    page_header(navigation_label(section_name), section, description)
+with page_title_slot:
+    if page in DEPARTMENT_TITLES:
+        st.title(tr(*DEPARTMENT_TITLES[page]), anchor=False)
+    elif page == DASHBOARD:
+        st.title(tr("CEO 儀表板", "CEO Dashboard"), anchor=False)
+    elif page in (HOME, AUTO_RUN, RESULTS, SETTINGS):
+        titles = {HOME:tr("助手", "Assistant"), AUTO_RUN:tr("自動運行", "Automatic mode"),
+                  RESULTS:tr("研究成果", "Research results"), SETTINGS:tr("設定", "Settings")}
+        st.title(titles[page], anchor=False)
+    elif page == "策略審批":
+        st.title(navigation_label(section_name), anchor=False)
+    else:
+        page_header(navigation_label(section_name), section, description)
+if page == DASHBOARD:
+    from winter_agents.ceo_dashboard import show_dashboard
+    show_dashboard(today)
+    st.stop()
 if page in LOCATIONS and page != HOME:
     render_section_navigation(page, departments=True)
 from winter_agents.vibe_decay_watch_ui import watch_tick
@@ -1064,7 +1078,6 @@ try:
             show_trace(evidence_catalog, knowledge, navigate_knowledge, selected_experiment=identifier)
     elif page == "Agent 對話":
         from winter_agents.auto_run_ui import launch_control
-        launch_control()
         experiment = None
         if identifier is not None and not by_id[identifier].get("errors"):
             try:
@@ -1072,15 +1085,24 @@ try:
             except data.ArtifactError:
                 pass
         st.session_state.setdefault("agent_conversation_mode", "A5")
-        with st.popover(tr("對話工具", "Conversation tools"), icon=":material/attach_file:"):
+        with st.container(key="winter-chat-tools", horizontal=True, gap="small", vertical_alignment="center",
+                          horizontal_alignment="distribute"):
             conversation_mode = st.segmented_control(tr("使用方式", "Chat mode"), ["A5", "對話", "研究任務"],
-                key="agent_conversation_mode", required=True, persist_state="session",
-                format_func={"A5":tr("助手對話", "Assistant chat"), "對話": tr("文件與快速對話", "Documents & quick chat"), "研究任務": tr("深度研究", "Deep research")}.get)
+                key="agent_conversation_mode", required=True, persist_state="session", label_visibility="collapsed",
+                format_func={"A5":tr("助手對話", "Assistant"), "對話": tr("文件與快速對話", "Quick chat"), "研究任務": tr("深度研究", "Research")}.get)
+            with st.container(horizontal=True, gap="xsmall", width="content", key="winter-chat-actions"):
+                assignment = st.container(width="content") if conversation_mode == "A5" else None
+                with st.popover(tr("自動運行", "Schedule"), icon=":material/autoplay:"):
+                    st.button(tr("查看運行狀態", "View status"), key="winter_auto_status", width="stretch",
+                              on_click=navigate_main, args=(AUTO_RUN,), icon=":material/monitor_heart:")
+                    st.caption(tr("啟用時會先排入一輪研究，再依排程更新行情、分析新聞及建立擬單。",
+                                  "Enabling queues a research cycle, then schedules market updates, news analysis and draft orders."))
+                    launch_control()
         if conversation_mode == "A5":
             from winter_agents.chat_ui import show_commander
             openai_key = effective_key if provider_id == "openai" and model_valid else None
             show_commander(openai_key=openai_key, research_model=model if provider_id == "openai" else None,
-                           autonomous=True, attachment_store=KNOWLEDGE_DB_PATH)
+                           autonomous=True, attachment_store=KNOWLEDGE_DB_PATH, toolbar=assignment)
         elif conversation_mode == "研究任務":
             from early_winter.workbench.task_ui import render_research_tasks
             from early_winter_news import news_store

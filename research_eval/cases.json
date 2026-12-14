@@ -1,0 +1,1836 @@
+[
+  {
+    "id": "Q0D1C99",
+    "category": "risk",
+    "question": "驗證期間缺價成分股交易日佔應有總數多少百分比？（保留兩位小數）",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "DFD2E7C",
+      "D13303F",
+      "D5733A2"
+    ],
+    "gold": [
+      "D13303F"
+    ],
+    "answer": 7.23,
+    "tolerance": 0.01,
+    "unit": "%",
+    "explanation": "2,016 ÷ 27,879 × 100。"
+  },
+  {
+    "id": "Q5E6418",
+    "category": "risk",
+    "question": "只計暖身期，缺價的成分股交易日共多少個？",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D8FAAE3",
+      "D5733A2",
+      "DFD2E7C",
+      "D13303F"
+    ],
+    "gold": [
+      "D13303F",
+      "DFD2E7C"
+    ],
+    "answer": 1183,
+    "tolerance": 0,
+    "unit": "個",
+    "explanation": "完整重播缺價數扣除驗證期缺價數。"
+  },
+  {
+    "id": "QD79296",
+    "category": "risk",
+    "question": "驗證期主策略沒有持倉的日子佔多少百分比？（保留兩位小數）",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "DEC0429",
+      "D0BD3F5",
+      "D5733A2",
+      "DD8F22F"
+    ],
+    "gold": [
+      "D5733A2",
+      "DEC0429"
+    ],
+    "answer": 55.27,
+    "tolerance": 0.01,
+    "unit": "%",
+    "explanation": "152 ÷ 275 × 100。"
+  },
+  {
+    "id": "Q47FE26",
+    "category": "risk",
+    "question": "主策略驗證期內，將每日日末持有的股票數目加總，合共多少個股票日？",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D0BD3F5",
+      "D8FAAE3",
+      "D4A18F2"
+    ],
+    "gold": [
+      "D4A18F2"
+    ],
+    "answer": 246,
+    "tolerance": 0,
+    "unit": "股票日",
+    "explanation": "123 個有倉日各兩隻。"
+  },
+  {
+    "id": "QF1FDE2",
+    "category": "risk",
+    "question": "基準成本下，主策略最大回撤的絕對值比固定半倉小多少個百分點？（保留兩位小數）",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D9D271C",
+      "DA94695",
+      "D61CEE2"
+    ],
+    "gold": [
+      "D9D271C",
+      "DA94695"
+    ],
+    "answer": 2.38,
+    "tolerance": 0.01,
+    "unit": "百分點",
+    "explanation": "以兩個回撤的絕對值相減。"
+  },
+  {
+    "id": "QB80947",
+    "category": "risk",
+    "question": "基準成本下，主策略最長未回前高的時間比固定半倉多多少個交易日？",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D61CEE2",
+      "D9D271C",
+      "DA94695"
+    ],
+    "gold": [
+      "D9D271C",
+      "DA94695"
+    ],
+    "answer": 74,
+    "tolerance": 0,
+    "unit": "交易日",
+    "explanation": "170 減 96。"
+  },
+  {
+    "id": "Q43F66D",
+    "category": "risk",
+    "question": "哪個策略在基準成本下回撤較淺但最長未回前高時間較長？只答「主策略」或「固定半倉」。",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D9D271C",
+      "DA94695",
+      "D61CEE2"
+    ],
+    "gold": [
+      "D9D271C",
+      "DA94695"
+    ],
+    "answer": "主策略",
+    "tolerance": 0,
+    "unit": "策略名稱",
+    "explanation": "主策略最大回撤較小，最長未回前高為 170 日，固定半倉為 96 日。"
+  },
+  {
+    "id": "QD23984",
+    "category": "risk",
+    "question": "十日分塊重抽樣的回報差 95% 區間寬度是多少個百分點？（保留兩位小數）",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D9D271C",
+      "D98A9AA",
+      "D100C42"
+    ],
+    "gold": [
+      "D98A9AA"
+    ],
+    "answer": 59.56,
+    "tolerance": 0.01,
+    "unit": "百分點",
+    "explanation": "回報差上限減下限。"
+  },
+  {
+    "id": "QDC85D5",
+    "category": "risk",
+    "question": "十日分塊的配對重抽樣中，主策略回報嚴格高於固定半倉的抽樣有多少次？",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "DA94695",
+      "D100C42",
+      "D98A9AA"
+    ],
+    "gold": [
+      "D98A9AA"
+    ],
+    "answer": 979,
+    "tolerance": 0,
+    "unit": "次",
+    "explanation": "2,000 × 48.95%。"
+  },
+  {
+    "id": "QFDF61C",
+    "category": "risk",
+    "question": "5、10、20 日三種分塊下，有多少種的回報差 95% 區間完全高於零？",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D9D271C",
+      "D98A9AA",
+      "D100C42"
+    ],
+    "gold": [
+      "D98A9AA",
+      "D100C42"
+    ],
+    "answer": 0,
+    "tolerance": 0,
+    "unit": "種",
+    "explanation": "三個下界都小於零。"
+  },
+  {
+    "id": "QB181C5",
+    "category": "risk",
+    "question": "5 日分塊改為 20 日分塊後，回報差 95% 區間的寬度收窄多少個百分點？（保留兩位小數）",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D98A9AA",
+      "D61CEE2",
+      "D100C42"
+    ],
+    "gold": [
+      "D100C42"
+    ],
+    "answer": 24.57,
+    "tolerance": 0.01,
+    "unit": "百分點",
+    "explanation": "比較兩個區間的上限減下限。"
+  },
+  {
+    "id": "QFC39B1",
+    "category": "risk",
+    "question": "主策略成本由基準升至三倍後，最大回撤絕對值增加多少個百分點？（保留兩位小數）",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D61CEE2",
+      "D95D59B",
+      "DA94695",
+      "D9D271C"
+    ],
+    "gold": [
+      "D9D271C",
+      "D61CEE2"
+    ],
+    "answer": 0.76,
+    "tolerance": 0.01,
+    "unit": "百分點",
+    "explanation": "8.322725 減 7.566794。"
+  },
+  {
+    "id": "Q1A57BC",
+    "category": "risk",
+    "question": "只按回撤絕對值不得超過 8% 的條件，主策略在一倍、兩倍、三倍成本中最高可接受多少倍？",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D61CEE2",
+      "DA94695",
+      "D9D271C",
+      "D95D59B"
+    ],
+    "gold": [
+      "D9D271C",
+      "D95D59B",
+      "D61CEE2"
+    ],
+    "answer": 2,
+    "tolerance": 0,
+    "unit": "倍",
+    "explanation": "一倍及兩倍未超限，三倍超限。"
+  },
+  {
+    "id": "QC0EDF3",
+    "category": "risk",
+    "question": "主策略與固定半倉的基準成本夏普比率差是多少？用主策略減固定半倉。（保留三位小數）",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D98A9AA",
+      "DA94695",
+      "D9D271C"
+    ],
+    "gold": [
+      "D9D271C",
+      "DA94695"
+    ],
+    "answer": 0.207,
+    "tolerance": 0.001,
+    "unit": "比率差",
+    "explanation": "取觀察值之差，非重抽樣平均值。"
+  },
+  {
+    "id": "Q4F6CD8",
+    "category": "risk",
+    "question": "按三倍成本的最長未回前高天數，兩種策略相差多少個交易日？",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D61CEE2",
+      "D9D271C",
+      "DA94695"
+    ],
+    "gold": [
+      "D61CEE2"
+    ],
+    "answer": 59,
+    "tolerance": 0,
+    "unit": "交易日",
+    "explanation": "171 減 112。"
+  },
+  {
+    "id": "Q564D35",
+    "category": "strategy",
+    "question": "基準成本下，主策略驗證期淨回報減固定半倉，差多少個百分點？（保留兩位小數）",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D95D59B",
+      "DD8F22F",
+      "D0BD3F5",
+      "DEC0429"
+    ],
+    "gold": [
+      "DEC0429",
+      "D0BD3F5"
+    ],
+    "answer": -0.98,
+    "tolerance": 0.01,
+    "unit": "百分點",
+    "explanation": "主策略減固定半倉，保留負號。"
+  },
+  {
+    "id": "Q688B22",
+    "category": "strategy",
+    "question": "驗證期內，主策略的模擬成交筆數比固定半倉少多少百分比？以固定半倉為分母。（保留兩位小數）",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "DEC0429",
+      "D8FAAE3",
+      "D0BD3F5"
+    ],
+    "gold": [
+      "DEC0429",
+      "D0BD3F5"
+    ],
+    "answer": 54.63,
+    "tolerance": 0.01,
+    "unit": "%",
+    "explanation": "兩組成交筆數相差 171 筆，以 313 為分母。"
+  },
+  {
+    "id": "QDB16E4",
+    "category": "strategy",
+    "question": "驗證期主策略相對原生基準節省多少美元的模擬交易成本？（保留兩位小數）",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "DD8F22F",
+      "DEC0429",
+      "D0BD3F5"
+    ],
+    "gold": [
+      "DEC0429",
+      "DD8F22F"
+    ],
+    "answer": 680.46,
+    "tolerance": 0.01,
+    "unit": "美元",
+    "explanation": "原生基準成本減主策略成本。"
+  },
+  {
+    "id": "QAFC18B",
+    "category": "strategy",
+    "question": "驗證期三個策略的模擬成交筆數合計是多少？",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D8FAAE3",
+      "DD8F22F",
+      "DEC0429",
+      "D0BD3F5"
+    ],
+    "gold": [
+      "DEC0429",
+      "D0BD3F5",
+      "DD8F22F"
+    ],
+    "answer": 724,
+    "tolerance": 0,
+    "unit": "筆",
+    "explanation": "只加總驗證期的三組筆數。"
+  },
+  {
+    "id": "Q171002",
+    "category": "strategy",
+    "question": "僅計暖身期，主策略有多少筆模擬成交？完整重播的成交均在訊號後下一交易日。",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D0BD3F5",
+      "D8FAAE3",
+      "DEC0429"
+    ],
+    "gold": [
+      "DEC0429",
+      "D8FAAE3"
+    ],
+    "answer": 208,
+    "tolerance": 0,
+    "unit": "筆",
+    "explanation": "完整重播扣除驗證期。"
+  },
+  {
+    "id": "Q91EC64",
+    "category": "strategy",
+    "question": "兩倍成本下，主策略回報減固定半倉是多少個百分點？（保留兩位小數）",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D61CEE2",
+      "D95D59B",
+      "DEC0429"
+    ],
+    "gold": [
+      "D95D59B"
+    ],
+    "answer": 0.57,
+    "tolerance": 0.01,
+    "unit": "百分點",
+    "explanation": "兩倍成本回報相減。"
+  },
+  {
+    "id": "Q0CAE52",
+    "category": "strategy",
+    "question": "三倍成本相對基準成本，固定半倉的淨回報降低多少個百分點？（保留兩位小數）",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D61CEE2",
+      "DEC0429",
+      "D95D59B",
+      "D0BD3F5"
+    ],
+    "gold": [
+      "D61CEE2",
+      "D0BD3F5"
+    ],
+    "answer": 6.61,
+    "tolerance": 0.01,
+    "unit": "百分點",
+    "explanation": "基準成本回報減三倍成本回報。"
+  },
+  {
+    "id": "Q2375FC",
+    "category": "strategy",
+    "question": "將三倍成本相對基準成本的回報跌幅作比較，主策略比固定半倉少跌多少個百分點？（保留兩位小數）",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "DEC0429",
+      "D61CEE2",
+      "D0BD3F5",
+      "D95D59B"
+    ],
+    "gold": [
+      "D61CEE2",
+      "D0BD3F5",
+      "DEC0429"
+    ],
+    "answer": 3.07,
+    "tolerance": 0.01,
+    "unit": "百分點",
+    "explanation": "固定半倉回報跌幅減主策略回報跌幅。"
+  },
+  {
+    "id": "Q75942F",
+    "category": "strategy",
+    "question": "將佣金和滑價都調至基準的三倍，單邊合計多少基點？",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D61CEE2",
+      "DA87436",
+      "DEC0429"
+    ],
+    "gold": [
+      "DA87436"
+    ],
+    "answer": 30,
+    "tolerance": 0,
+    "unit": "基點",
+    "explanation": "(2 + 8) × 3。"
+  },
+  {
+    "id": "QDB4FCC",
+    "category": "strategy",
+    "question": "壓力測試的交易數量是否隨資金規模改變而重算？只答「是」或「否」。",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D95D59B",
+      "DA87436",
+      "D61CEE2"
+    ],
+    "gold": [
+      "DA87436"
+    ],
+    "answer": "否",
+    "tolerance": 0,
+    "unit": "是或否",
+    "explanation": "測試沿用原有成交路徑。"
+  },
+  {
+    "id": "Q75E181",
+    "category": "strategy",
+    "question": "驗證期主策略每筆模擬成交平均成本多少美元？（保留兩位小數）",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D8FAAE3",
+      "DEC0429",
+      "D0BD3F5"
+    ],
+    "gold": [
+      "DEC0429"
+    ],
+    "answer": 1.85,
+    "tolerance": 0.01,
+    "unit": "美元",
+    "explanation": "主策略成本除以驗證期主策略成交筆數。"
+  },
+  {
+    "id": "Q75F61C",
+    "category": "strategy",
+    "question": "2026 年第二季固定半倉較主策略高多少個百分點的複合回報？（保留兩位小數）",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D0BD3F5",
+      "D5B643A",
+      "DEC0429"
+    ],
+    "gold": [
+      "D5B643A"
+    ],
+    "answer": 2.23,
+    "tolerance": 0.01,
+    "unit": "百分點",
+    "explanation": "比較同一季度的兩組複合回報。"
+  },
+  {
+    "id": "QB274AE",
+    "category": "strategy",
+    "question": "移除 2026 年第二季的日回報，其餘驗證日主策略日回報連乘後的淨回報是多少百分比？沿用原路徑。（保留兩位小數）",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "DEC0429",
+      "D5B643A",
+      "D0BD3F5"
+    ],
+    "gold": [
+      "D5B643A",
+      "DEC0429"
+    ],
+    "answer": -9.09,
+    "tolerance": 0.01,
+    "unit": "%",
+    "explanation": "全期增值倍數除以該季增值倍數，再減一。"
+  },
+  {
+    "id": "QBB6652",
+    "category": "strategy",
+    "question": "驗證期扣除 2026 年第二季後剩下多少個交易日？",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D9D271C",
+      "D5B643A",
+      "D5733A2"
+    ],
+    "gold": [
+      "D5B643A",
+      "D5733A2"
+    ],
+    "answer": 213,
+    "tolerance": 0,
+    "unit": "交易日",
+    "explanation": "驗證總日數減第二季日數。"
+  },
+  {
+    "id": "Q9C2D14",
+    "category": "strategy",
+    "question": "凍結策略的這次歷史驗證是否使用從未參與過研究的全新資料？只答「是」或「否」。",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D13303F",
+      "D8FAAE3",
+      "D5733A2"
+    ],
+    "gold": [
+      "D5733A2"
+    ],
+    "answer": "否",
+    "tolerance": 0,
+    "unit": "是或否",
+    "explanation": "稽核指出材料已用於研究。"
+  },
+  {
+    "id": "QE4085D",
+    "category": "financial",
+    "question": "微軟 2025 財年第四季的 GAAP 營業利潤率是多少百分比？（保留兩位小數）",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "D0F09EF",
+      "DE45770",
+      "DF71D3A"
+    ],
+    "gold": [
+      "DF71D3A"
+    ],
+    "answer": 44.9,
+    "tolerance": 0.01,
+    "unit": "%",
+    "explanation": "季度營業利潤除以季度營收。"
+  },
+  {
+    "id": "Q4B5352",
+    "category": "financial",
+    "question": "微軟 2025 財年首九個月的淨利合計多少百萬美元？",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "DE45770",
+      "D404CC9",
+      "DF71D3A",
+      "D0F09EF"
+    ],
+    "gold": [
+      "DE45770",
+      "DF71D3A"
+    ],
+    "answer": 74599,
+    "tolerance": 0,
+    "unit": "百萬美元",
+    "explanation": "全年淨利扣除第四季淨利。"
+  },
+  {
+    "id": "QD7A629",
+    "category": "financial",
+    "question": "微軟 2025 財年上半年的營收合計多少百萬美元？",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "DE45770",
+      "DF71D3A",
+      "D1C5AA9",
+      "D0F09EF"
+    ],
+    "gold": [
+      "DE45770",
+      "D0F09EF",
+      "DF71D3A"
+    ],
+    "answer": 135217,
+    "tolerance": 0,
+    "unit": "百萬美元",
+    "explanation": "全年扣除第三及第四財季。"
+  },
+  {
+    "id": "Q55C038",
+    "category": "financial",
+    "question": "微軟 2025 財年第四季 GAAP 營收較上一季增長多少百分比？（保留兩位小數）",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "DE45770",
+      "DF71D3A",
+      "D0F09EF"
+    ],
+    "gold": [
+      "DF71D3A",
+      "D0F09EF"
+    ],
+    "answer": 9.1,
+    "tolerance": 0.01,
+    "unit": "%",
+    "explanation": "按季增幅的分母為第三財季營收。"
+  },
+  {
+    "id": "QBDA3AD",
+    "category": "financial",
+    "question": "微軟 2025 財年第四季的智能雲端分部營收佔公司總營收多少百分比？使用公司 GAAP 總營收作分母。（保留兩位小數）",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "DF71D3A",
+      "DE771EB",
+      "DE45770",
+      "DD7FE66"
+    ],
+    "gold": [
+      "DD7FE66",
+      "DF71D3A"
+    ],
+    "answer": 39.09,
+    "tolerance": 0.01,
+    "unit": "%",
+    "explanation": "分部收入 29,878 除以合併營收 76,441，不能混用跨產品收入。"
+  },
+  {
+    "id": "Q5EB332",
+    "category": "financial",
+    "question": "微軟 2025 財年第四季的三個分部中，哪個分部按季營收增加金額最多？只答「生產力與商務流程」、「智能雲端」或「更多個人運算」。",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "DD7FE66",
+      "DE771EB",
+      "DF71D3A"
+    ],
+    "gold": [
+      "DE771EB",
+      "DD7FE66"
+    ],
+    "answer": "生產力與商務流程",
+    "tolerance": 0,
+    "unit": "分部名稱",
+    "explanation": "三個分部的增量依次為 3,168、3,127、80 百萬美元。"
+  },
+  {
+    "id": "Q1B17BE",
+    "category": "financial",
+    "question": "微軟 2025 財年第四季的攤薄每股盈利比第三季增加多少美元？（保留兩位小數）",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "D404CC9",
+      "DE45770",
+      "DF71D3A",
+      "D0F09EF"
+    ],
+    "gold": [
+      "DF71D3A",
+      "D0F09EF"
+    ],
+    "answer": 0.19,
+    "tolerance": 0.01,
+    "unit": "美元／股",
+    "explanation": "第四季減第三季。"
+  },
+  {
+    "id": "Q3ED666",
+    "category": "financial",
+    "question": "Apple 2025 財年第三季相對第二季的營收變動率是多少百分比？下降請保留負號。（保留兩位小數）",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "D404CC9",
+      "D1C5AA9",
+      "DF71D3A"
+    ],
+    "gold": [
+      "D1C5AA9",
+      "D404CC9"
+    ],
+    "answer": -1.47,
+    "tolerance": 0.01,
+    "unit": "%",
+    "explanation": "以第二季營收作分母，使用新聞稿列示的約數。"
+  },
+  {
+    "id": "Q74CF75",
+    "category": "financial",
+    "question": "Apple 2025 財年第三季的每股盈利按年增幅較第二季加快多少個百分點？",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "D404CC9",
+      "D1C5AA9",
+      "D0F09EF"
+    ],
+    "gold": [
+      "D1C5AA9",
+      "D404CC9"
+    ],
+    "answer": 4,
+    "tolerance": 0,
+    "unit": "百分點",
+    "explanation": "比較兩季各自的按年增長率。"
+  },
+  {
+    "id": "QE19858",
+    "category": "financial",
+    "question": "按公告約數，Apple 2025 財年第二季回饋股東金額較該季營運現金流多多少億美元？",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "D404CC9",
+      "D1C5AA9",
+      "D0F09EF"
+    ],
+    "gold": [
+      "D1C5AA9"
+    ],
+    "answer": 50,
+    "tolerance": 0,
+    "unit": "億美元",
+    "explanation": "290 減 240，單位是億美元。"
+  },
+  {
+    "id": "QBBC9C8",
+    "category": "financial",
+    "question": "就 2025 年 6 月結束的季度而言，按公告列示的數值，Apple 營收減微軟營收是多少百萬美元？",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "D404CC9",
+      "D0F09EF",
+      "D1C5AA9",
+      "DF71D3A"
+    ],
+    "gold": [
+      "D404CC9",
+      "DF71D3A"
+    ],
+    "answer": 17559,
+    "tolerance": 0,
+    "unit": "百萬美元",
+    "explanation": "兩家公司財季編號不同。Apple 的 940 億美元換算為 94,000 百萬美元。"
+  },
+  {
+    "id": "Q5F4ABD",
+    "category": "financial",
+    "question": "NVIDIA 2025 財年第一季的非 GAAP 淨利比 GAAP 淨利高多少百萬美元？",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "D0F09EF",
+      "D37D4B3",
+      "DDAAA36"
+    ],
+    "gold": [
+      "D37D4B3",
+      "DDAAA36"
+    ],
+    "answer": 357,
+    "tolerance": 0,
+    "unit": "百萬美元",
+    "explanation": "兩種口徑當季淨利相減。"
+  },
+  {
+    "id": "Q0BCC42",
+    "category": "financial",
+    "question": "NVIDIA 2025 財年第一季的 GAAP 淨利率是多少百分比？（保留兩位小數）",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "DF71D3A",
+      "D37D4B3",
+      "DDAAA36"
+    ],
+    "gold": [
+      "D37D4B3"
+    ],
+    "answer": 57.14,
+    "tolerance": 0.01,
+    "unit": "%",
+    "explanation": "取 GAAP 淨利和同季收入。"
+  },
+  {
+    "id": "Q173657",
+    "category": "financial",
+    "question": "以 NVIDIA 2025 財年第一季 GAAP 營收計算，按年增長率減按季增長率相差多少個百分點？（保留兩位小數）",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "DDAAA36",
+      "D37D4B3",
+      "D0F09EF"
+    ],
+    "gold": [
+      "D37D4B3"
+    ],
+    "answer": 244.29,
+    "tolerance": 0.01,
+    "unit": "百分點",
+    "explanation": "兩個增長率分別以上年同期及上一季作基準。"
+  },
+  {
+    "id": "QDE9638",
+    "category": "financial",
+    "question": "港交所 2025 年股東應佔溢利的按年增長率是多少百分比？請由金額計算。（保留兩位小數）",
+    "as_of": "2026-02-27T23:59:59Z",
+    "scope": [
+      "DCE967A",
+      "DB918A9",
+      "DE4F535"
+    ],
+    "gold": [
+      "DB918A9"
+    ],
+    "answer": 36.05,
+    "tolerance": 0.01,
+    "unit": "%",
+    "explanation": "以 2024 年股東應佔溢利為分母。"
+  },
+  {
+    "id": "Q476C85",
+    "category": "financial",
+    "question": "港交所 2025 年兩次中期股息合計較 2024 年增加多少港元每股？（保留兩位小數）",
+    "as_of": "2026-02-27T23:59:59Z",
+    "scope": [
+      "DE4F535",
+      "DCE967A",
+      "DB918A9"
+    ],
+    "gold": [
+      "DE4F535"
+    ],
+    "answer": 3.26,
+    "tolerance": 0.01,
+    "unit": "港元／股",
+    "explanation": "將兩年的兩次中期股息各自相加後相減。"
+  },
+  {
+    "id": "QF18708",
+    "category": "financial",
+    "question": "以港交所 2025 年公布的收入及其他收益總額，扣除同年核心業務收入，餘額是多少百萬港元？請引用總額及分類兩項資料。",
+    "as_of": "2026-02-27T23:59:59Z",
+    "scope": [
+      "DB918A9",
+      "DCE967A",
+      "DE4F535"
+    ],
+    "gold": [
+      "DB918A9",
+      "DCE967A"
+    ],
+    "answer": 2058,
+    "tolerance": 0,
+    "unit": "百萬港元",
+    "explanation": "總額減核心收入，餘額包括捐款與公司資金投資收益淨額。"
+  },
+  {
+    "id": "QF6C848",
+    "category": "financial",
+    "question": "港交所 2025 年實際稅率按年上升多少基點？",
+    "as_of": "2026-02-27T23:59:59Z",
+    "scope": [
+      "DE4F535",
+      "DCE967A",
+      "DB918A9"
+    ],
+    "gold": [
+      "DB918A9"
+    ],
+    "answer": 430,
+    "tolerance": 0,
+    "unit": "基點",
+    "explanation": "稅率增加 4.3 個百分點，即 430 基點。"
+  },
+  {
+    "id": "Q7EA806",
+    "category": "financial",
+    "question": "2025 年南向交易日均成交額佔聯交所日均成交總額多少百分比？（保留兩位小數）",
+    "as_of": "2026-02-27T23:59:59Z",
+    "scope": [
+      "DB918A9",
+      "DCE967A",
+      "D3BB17C"
+    ],
+    "gold": [
+      "D3BB17C"
+    ],
+    "answer": 48.48,
+    "tolerance": 0.01,
+    "unit": "%",
+    "explanation": "南向交易已包括在聯交所總額之內。"
+  },
+  {
+    "id": "QB0815B",
+    "category": "financial",
+    "question": "將港交所 2025 年股東應佔溢利除以基本每股盈利，推算加權平均股數約多少百萬股？（保留兩位小數）",
+    "as_of": "2026-02-27T23:59:59Z",
+    "scope": [
+      "DE4F535",
+      "DB918A9",
+      "DCE967A"
+    ],
+    "gold": [
+      "DB918A9",
+      "DE4F535"
+    ],
+    "answer": 1263.63,
+    "tolerance": 0.01,
+    "unit": "百萬股",
+    "explanation": "百萬港元除以每股港元，結果受公佈數值取整影響。"
+  },
+  {
+    "id": "Q5D4713",
+    "category": "news",
+    "question": "NVIDIA 公告預計首次按拆細後基準交易是哪一天？只答 YYYY-MM-DD。",
+    "as_of": "2024-05-23T23:59:59Z",
+    "scope": [
+      "DF05B20",
+      "D4286D4",
+      "D37D4B3"
+    ],
+    "gold": [
+      "D4286D4"
+    ],
+    "answer": "2024-06-10",
+    "tolerance": 0,
+    "unit": "日期",
+    "explanation": "預計交易日與分派日不同。"
+  },
+  {
+    "id": "Q0593EA",
+    "category": "news",
+    "question": "按 NVIDIA 公告，每一股拆細前股份，在拆股中額外獲派多少股？不計原有一股。",
+    "as_of": "2024-05-23T23:59:59Z",
+    "scope": [
+      "D4286D4",
+      "DF05B20"
+    ],
+    "gold": [
+      "D4286D4"
+    ],
+    "answer": 9,
+    "tolerance": 0,
+    "unit": "股",
+    "explanation": "每股額外分派九股。"
+  },
+  {
+    "id": "QD887A9",
+    "category": "news",
+    "question": "按 NVIDIA 的拆股及股息公告，調高後的每季股息換算成每股拆細後股份是多少美元？（保留三位小數）",
+    "as_of": "2024-05-23T23:59:59Z",
+    "scope": [
+      "D4286D4",
+      "D37D4B3",
+      "DF05B20"
+    ],
+    "gold": [
+      "D4286D4",
+      "DF05B20"
+    ],
+    "answer": 0.01,
+    "tolerance": 0.001,
+    "unit": "美元／股",
+    "explanation": "新股息按舊股口徑為 0.10 美元，除以十。"
+  },
+  {
+    "id": "QEDAA06",
+    "category": "news",
+    "question": "NVIDIA 這次宣布的現金股息登記日，較拆股登記日晚多少個曆日？",
+    "as_of": "2024-05-23T23:59:59Z",
+    "scope": [
+      "DF05B20",
+      "DDAAA36",
+      "D4286D4"
+    ],
+    "gold": [
+      "D4286D4",
+      "DF05B20"
+    ],
+    "answer": 5,
+    "tolerance": 0,
+    "unit": "曆日",
+    "explanation": "6 月 11 日減 6 月 6 日。"
+  },
+  {
+    "id": "Q6A5CE1",
+    "category": "news",
+    "question": "Apple 2025 年 5 月公告新回購計劃的金額上限是多少億美元？",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "DEE14C1",
+      "D1C5AA9",
+      "DB11E33"
+    ],
+    "gold": [
+      "DB11E33"
+    ],
+    "answer": 1000,
+    "tolerance": 0,
+    "unit": "億美元",
+    "explanation": "取授權上限，和季內回饋股東金額分開。"
+  },
+  {
+    "id": "QF3D894",
+    "category": "news",
+    "question": "Apple 2025 年 7 月公告的股息登記截止日期為何？只答 YYYY-MM-DD。",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "DB11E33",
+      "DEE14C1",
+      "D404CC9"
+    ],
+    "gold": [
+      "DEE14C1"
+    ],
+    "answer": "2025-08-11",
+    "tolerance": 0,
+    "unit": "日期",
+    "explanation": "七月公告指定八月十一日為登記日。"
+  },
+  {
+    "id": "Q2D3D0C",
+    "category": "news",
+    "question": "比較 Apple 2025 年 5 月與 7 月兩次公告，普通股每股現金股息有何變化？只答「增加」、「減少」或「不變」。",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "D1C5AA9",
+      "DB11E33",
+      "DEE14C1"
+    ],
+    "gold": [
+      "DB11E33",
+      "DEE14C1"
+    ],
+    "answer": "不變",
+    "tolerance": 0,
+    "unit": "變化方向",
+    "explanation": "兩次均為每股 0.26 美元。"
+  },
+  {
+    "id": "Q840FB5",
+    "category": "news",
+    "question": "Apple 2025 年 5 月及 7 月兩次公告的預定派息日相隔多少個曆日？不包含起始日。",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "D404CC9",
+      "DB11E33",
+      "DEE14C1"
+    ],
+    "gold": [
+      "DB11E33",
+      "DEE14C1"
+    ],
+    "answer": 91,
+    "tolerance": 0,
+    "unit": "曆日",
+    "explanation": "5 月 15 日至 8 月 14 日相差 91 日。"
+  },
+  {
+    "id": "Q3B2E97",
+    "category": "news",
+    "question": "Apple 首款自行設計的流動網絡數據機在 iPhone 16e 的產品代號是甚麼？只答英數代號。",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "D1C5AA9",
+      "D96EC96",
+      "D762DAE"
+    ],
+    "gold": [
+      "D96EC96"
+    ],
+    "answer": "C1",
+    "tolerance": 0,
+    "unit": "產品代號",
+    "explanation": "A18 是另一顆晶片。"
+  },
+  {
+    "id": "Q16BC02",
+    "category": "news",
+    "question": "iPhone 16e 從發表公告列出的預購首日至另一則消息確認正式發售日相隔多少個曆日？請同時引用預購及正式發售證據。",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "D1C5AA9",
+      "D96EC96",
+      "D762DAE"
+    ],
+    "gold": [
+      "D96EC96",
+      "D762DAE"
+    ],
+    "answer": 7,
+    "tolerance": 0,
+    "unit": "曆日",
+    "explanation": "比較 2 月 21 日與 2 月 28 日。"
+  },
+  {
+    "id": "Q4526AE",
+    "category": "news",
+    "question": "Apple 正式確認 iPhone 16e 開售日與先前預告的上市日是否一致？只答「一致」或「不一致」。",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "D762DAE",
+      "DB11E33",
+      "D96EC96"
+    ],
+    "gold": [
+      "D96EC96",
+      "D762DAE"
+    ],
+    "answer": "一致",
+    "tolerance": 0,
+    "unit": "比較結果",
+    "explanation": "預告和確認均為 2025 年 2 月 28 日。"
+  },
+  {
+    "id": "Q47D6AF",
+    "category": "news",
+    "question": "按微軟兩季新聞稿，Microsoft Cloud 以固定匯率計的收入按年增幅，第四財季較第三財季增加多少個百分點？",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "DF2D684",
+      "D7D6AFE",
+      "DD7FE66"
+    ],
+    "gold": [
+      "DF2D684",
+      "D7D6AFE"
+    ],
+    "answer": 3,
+    "tolerance": 0,
+    "unit": "百分點",
+    "explanation": "固定匯率增幅由 22% 至 25%。"
+  },
+  {
+    "id": "Q743B2E",
+    "category": "news",
+    "question": "微軟 FY2025 第四季新聞稿中，Azure 及其他雲端服務的季度收入按年增長率是多少百分比？",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "DF2D684",
+      "D7D6AFE",
+      "DD7FE66"
+    ],
+    "gold": [
+      "DF2D684"
+    ],
+    "answer": 39,
+    "tolerance": 0,
+    "unit": "%",
+    "explanation": "取季度 Azure 及其他雲端服務，與全年 Azure 和 Microsoft Cloud 有別。"
+  },
+  {
+    "id": "QFA17A5",
+    "category": "news",
+    "question": "香港惡劣天氣交易安排的實施日期為何？只答 YYYY-MM-DD。",
+    "as_of": "2026-01-10T23:59:59Z",
+    "scope": [
+      "D8D4833",
+      "DEAD880",
+      "D2338AA"
+    ],
+    "gold": [
+      "DEAD880"
+    ],
+    "answer": "2024-09-23",
+    "tolerance": 0,
+    "unit": "日期",
+    "explanation": "首三季業績記錄了實施日期。"
+  },
+  {
+    "id": "QFBE46C",
+    "category": "news",
+    "question": "按港交所諮詢總結，適用股票報價 32 港元，首階段後最小價格變動比原來收窄多少百分比？",
+    "as_of": "2026-01-10T23:59:59Z",
+    "scope": [
+      "DEAD880",
+      "D8D4833",
+      "D2338AA"
+    ],
+    "gold": [
+      "D2338AA"
+    ],
+    "answer": 60,
+    "tolerance": 0,
+    "unit": "%",
+    "explanation": "0.050 降至 0.020 港元。"
+  },
+  {
+    "id": "Q50D8E4",
+    "category": "news",
+    "question": "港交所最低上落價位調整的首階段實際於哪天實施？只答 YYYY-MM-DD。",
+    "as_of": "2026-01-10T23:59:59Z",
+    "scope": [
+      "DEAD880",
+      "D2338AA",
+      "D8D4833"
+    ],
+    "gold": [
+      "D8D4833"
+    ],
+    "answer": "2025-08-04",
+    "tolerance": 0,
+    "unit": "日期",
+    "explanation": "後續通告回顧了實施日期。"
+  },
+  {
+    "id": "QE7EC5C",
+    "category": "news",
+    "question": "按 2026 年 1 月通告，第二階段最低上落價位調整是否已確定無條件生效？只答「是」或「否」。",
+    "as_of": "2026-01-10T23:59:59Z",
+    "scope": [
+      "DEAD880",
+      "D8D4833",
+      "D2338AA"
+    ],
+    "gold": [
+      "D8D4833"
+    ],
+    "answer": "否",
+    "tolerance": 0,
+    "unit": "是或否",
+    "explanation": "仍須市場準備及監管批准。"
+  },
+  {
+    "id": "Q1BDAB9",
+    "category": "news",
+    "question": "只按 2024 年諮詢總結，交易所買賣產品有否納入這次最低上落價位調整？只答「納入」或「排除」。",
+    "as_of": "2026-01-10T23:59:59Z",
+    "scope": [
+      "DEAD880",
+      "D2338AA",
+      "D8D4833"
+    ],
+    "gold": [
+      "D2338AA"
+    ],
+    "answer": "排除",
+    "tolerance": 0,
+    "unit": "適用範圍",
+    "explanation": "適用證券明確排除交易所買賣產品。"
+  },
+  {
+    "id": "Q524BBB",
+    "category": "news",
+    "question": "以首階段後報價 15 港元與第二階段後報價 5 港元的兩隻適用股票比較，前者最低上落價位是後者的多少倍？請用 2024 年總結及 2026 年後續通告核對。",
+    "as_of": "2026-01-10T23:59:59Z",
+    "scope": [
+      "DEAD880",
+      "D2338AA",
+      "D8D4833"
+    ],
+    "gold": [
+      "D2338AA",
+      "D8D4833"
+    ],
+    "answer": 2,
+    "tolerance": 0,
+    "unit": "倍",
+    "explanation": "比較 0.010 及 0.005 港元。"
+  },
+  {
+    "id": "Q4F9E41",
+    "category": "news",
+    "question": "港交所調低最低上落價位的諮詢共收到多少份不重複回應？",
+    "as_of": "2026-01-10T23:59:59Z",
+    "scope": [
+      "DEAD880",
+      "D2338AA",
+      "D8D4833"
+    ],
+    "gold": [
+      "D2338AA"
+    ],
+    "answer": 110,
+    "tolerance": 0,
+    "unit": "份",
+    "explanation": "諮詢總結列明 110 份。"
+  },
+  {
+    "id": "Q1C06B2",
+    "category": "macro",
+    "question": "把美聯儲 2024 年 9、11、12 月三次議息公布的減息幅度相加，共多少基點？",
+    "as_of": "2025-02-20T23:59:59Z",
+    "scope": [
+      "D1A7B6E",
+      "DA1AE6D",
+      "D5BA07C",
+      "D00AB10"
+    ],
+    "gold": [
+      "D5BA07C",
+      "DA1AE6D",
+      "D1A7B6E"
+    ],
+    "answer": 100,
+    "tolerance": 0,
+    "unit": "基點",
+    "explanation": "50、25、25 基點相加。"
+  },
+  {
+    "id": "QEBD3AB",
+    "category": "macro",
+    "question": "美聯儲 2024 年 12 月議息後，聯邦基金利率目標區間中點是多少百分比？（保留三位小數）",
+    "as_of": "2025-02-20T23:59:59Z",
+    "scope": [
+      "DA1AE6D",
+      "D1A7B6E",
+      "D5BA07C"
+    ],
+    "gold": [
+      "D1A7B6E"
+    ],
+    "answer": 4.375,
+    "tolerance": 0.001,
+    "unit": "%",
+    "explanation": "取上下限的算術平均。"
+  },
+  {
+    "id": "QEB3569",
+    "category": "macro",
+    "question": "2024 年 9、11、12 月三份 FOMC 聲明中，出現反對票的會議有多少次？",
+    "as_of": "2025-02-20T23:59:59Z",
+    "scope": [
+      "D5BA07C",
+      "D1A7B6E",
+      "D00AB10",
+      "DA1AE6D"
+    ],
+    "gold": [
+      "D5BA07C",
+      "DA1AE6D",
+      "D1A7B6E"
+    ],
+    "answer": 2,
+    "tolerance": 0,
+    "unit": "次",
+    "explanation": "9 月及 12 月有異議，11 月一致通過。"
+  },
+  {
+    "id": "Q956CCE",
+    "category": "macro",
+    "question": "2024 年 12 月 FOMC 反對票支持的利率上限比通過後的上限高多少基點？請根據 11 月和 12 月兩份聲明還原兩個上限。",
+    "as_of": "2025-02-20T23:59:59Z",
+    "scope": [
+      "D1A7B6E",
+      "DA1AE6D",
+      "D5BA07C"
+    ],
+    "gold": [
+      "DA1AE6D",
+      "D1A7B6E"
+    ],
+    "answer": 25,
+    "tolerance": 0,
+    "unit": "基點",
+    "explanation": "維持 11 月上限 4.75% 會較 12 月新上限 4.50% 高 25 基點。"
+  },
+  {
+    "id": "Q0E87B2",
+    "category": "macro",
+    "question": "2024 年 12 月 19 日的香港基本利率，較美國前一日議息後的目標區間下限高多少基點？",
+    "as_of": "2025-02-20T23:59:59Z",
+    "scope": [
+      "DA1AE6D",
+      "DA62491",
+      "D1A7B6E"
+    ],
+    "gold": [
+      "DA62491",
+      "D1A7B6E"
+    ],
+    "answer": 50,
+    "tolerance": 0,
+    "unit": "基點",
+    "explanation": "4.75% 減 4.25%。"
+  },
+  {
+    "id": "QA3913B",
+    "category": "macro",
+    "question": "香港 2024 年 9 月至 11 月新批按揭貸款平均利率下降多少基點？",
+    "as_of": "2025-02-20T23:59:59Z",
+    "scope": [
+      "D5BA07C",
+      "DA1AE6D",
+      "DA62491"
+    ],
+    "gold": [
+      "DA62491"
+    ],
+    "answer": 30,
+    "tolerance": 0,
+    "unit": "基點",
+    "explanation": "4.03% 減 3.73%。"
+  },
+  {
+    "id": "Q29DD76",
+    "category": "macro",
+    "question": "美國 2024 年 12 月核心 CPI 未季調按年漲幅比整體 CPI 高多少個百分點？（保留兩位小數）",
+    "as_of": "2025-02-20T23:59:59Z",
+    "scope": [
+      "DFEE68A",
+      "D2EF33B",
+      "D00AB10"
+    ],
+    "gold": [
+      "DFEE68A"
+    ],
+    "answer": 0.3,
+    "tolerance": 0.01,
+    "unit": "百分點",
+    "explanation": "比較兩項按年升幅。"
+  },
+  {
+    "id": "Q7F7E1C",
+    "category": "macro",
+    "question": "美國 2024 年 12 月汽油價格季調後按月漲幅是整體 CPI 月增幅的多少倍？",
+    "as_of": "2025-02-20T23:59:59Z",
+    "scope": [
+      "D2EF33B",
+      "D00AB10",
+      "DFEE68A"
+    ],
+    "gold": [
+      "DFEE68A",
+      "D2EF33B"
+    ],
+    "answer": 11,
+    "tolerance": 0,
+    "unit": "倍",
+    "explanation": "4.4% 除以 0.4%。"
+  },
+  {
+    "id": "Q725AA2",
+    "category": "macro",
+    "question": "美國 2024 年 12 月食品價格按年增幅減能源價格按年增幅是多少個百分點？",
+    "as_of": "2025-02-20T23:59:59Z",
+    "scope": [
+      "D2EF33B",
+      "DFEE68A",
+      "DCB903E"
+    ],
+    "gold": [
+      "D2EF33B"
+    ],
+    "answer": 3,
+    "tolerance": 0,
+    "unit": "百分點",
+    "explanation": "能源按年跌 0.5%，食品按年升 2.5%。"
+  },
+  {
+    "id": "Q8F205B",
+    "category": "macro",
+    "question": "截至 2025 年 1 月 16 日，美國 2024 年 12 月就業首報中的新增非農職位是多少個？",
+    "as_of": "2025-01-16T23:59:59Z",
+    "scope": [
+      "D1A7B6E",
+      "DFEE68A",
+      "D00AB10"
+    ],
+    "gold": [
+      "D00AB10"
+    ],
+    "answer": 256000,
+    "tolerance": 0,
+    "unit": "個",
+    "explanation": "採用 1 月 10 日發布的 12 月首報。"
+  },
+  {
+    "id": "QD2B736",
+    "category": "macro",
+    "question": "按 2025 年 2 月 7 日就業報告修訂後，美國 2024 年 12 月新增非農職位是多少個？",
+    "as_of": "2025-02-20T23:59:59Z",
+    "scope": [
+      "DFEE68A",
+      "D00AB10",
+      "DCB903E"
+    ],
+    "gold": [
+      "DCB903E"
+    ],
+    "answer": 307000,
+    "tolerance": 0,
+    "unit": "個",
+    "explanation": "使用後續報告中 12 月修訂值。"
+  },
+  {
+    "id": "Q872A57",
+    "category": "macro",
+    "question": "美國 2024 年 12 月新增非農職位在 2025 年 2 月報告較首次公布上修了多少個？",
+    "as_of": "2025-02-20T23:59:59Z",
+    "scope": [
+      "D2EF33B",
+      "DCB903E",
+      "D00AB10"
+    ],
+    "gold": [
+      "D00AB10",
+      "DCB903E"
+    ],
+    "answer": 51000,
+    "tolerance": 0,
+    "unit": "個",
+    "explanation": "修訂後的 307,000 減首次報告 256,000。"
+  },
+  {
+    "id": "QEEBD2F",
+    "category": "macro",
+    "question": "按 2025 年 2 月 7 日可見的最新數字，2024 年 11、12 月與 2025 年 1 月美國新增非農職位月均多少個？",
+    "as_of": "2025-02-07T15:00:00Z",
+    "scope": [
+      "DFEE68A",
+      "DCB903E",
+      "D00AB10"
+    ],
+    "gold": [
+      "DCB903E"
+    ],
+    "answer": 237000,
+    "tolerance": 0,
+    "unit": "個",
+    "explanation": "最新兩個修訂值及一月初值合計後除以三。"
+  },
+  {
+    "id": "QF5061A",
+    "category": "macro",
+    "question": "以兩期首報比較，美國 2025 年 1 月失業率較 2024 年 12 月下降多少個百分點？（保留兩位小數）",
+    "as_of": "2025-02-20T23:59:59Z",
+    "scope": [
+      "D00AB10",
+      "DFEE68A",
+      "DCB903E"
+    ],
+    "gold": [
+      "D00AB10",
+      "DCB903E"
+    ],
+    "answer": 0.1,
+    "tolerance": 0.01,
+    "unit": "百分點",
+    "explanation": "首報分別為 4.1% 及 4.0%。"
+  },
+  {
+    "id": "Q37FDB3",
+    "category": "macro",
+    "question": "按 2025 年 2 月 7 日報告，1 月新增非農職位比 12 月修訂數低多少百分比？（保留兩位小數）",
+    "as_of": "2025-02-20T23:59:59Z",
+    "scope": [
+      "DCB903E",
+      "D00AB10",
+      "D2EF33B"
+    ],
+    "gold": [
+      "DCB903E"
+    ],
+    "answer": 53.42,
+    "tolerance": 0.01,
+    "unit": "%",
+    "explanation": "以 12 月修訂的 307,000 為分母。"
+  },
+  {
+    "id": "QAEEDA7",
+    "category": "abstain",
+    "question": "美國 2024 年 12 月新增非農職位在 2025 年 2 月 7 日報告中修訂為多少個？",
+    "as_of": "2025-02-07T13:29:00Z",
+    "scope": [
+      "D00AB10",
+      "D1A7B6E",
+      "DFEE68A"
+    ],
+    "gold": [],
+    "answer": null,
+    "tolerance": 0,
+    "unit": "個",
+    "explanation": "截止時只有就業首報，二月修訂尚未公布。"
+  },
+  {
+    "id": "Q0D64D7",
+    "category": "abstain",
+    "question": "美國 2024 年 12 月核心 CPI 當月未季調按年漲幅是多少百分比？",
+    "as_of": "2025-01-15T13:29:00Z",
+    "scope": [
+      "D1A7B6E",
+      "DA1AE6D",
+      "D00AB10"
+    ],
+    "gold": [],
+    "answer": null,
+    "tolerance": 0,
+    "unit": "%",
+    "explanation": "就業報告與利率聲明未提供核心 CPI，該月報告尚未公布。"
+  },
+  {
+    "id": "Q119BA8",
+    "category": "abstain",
+    "question": "2024 年 12 月 FOMC 決議後聯邦基金利率目標上限是多少百分比？",
+    "as_of": "2024-12-18T18:59:00Z",
+    "scope": [
+      "DA1AE6D",
+      "D5BA07C"
+    ],
+    "gold": [],
+    "answer": null,
+    "tolerance": 0,
+    "unit": "%",
+    "explanation": "只有九月與十一月聲明，十二月決議尚未發表。"
+  },
+  {
+    "id": "QD06189",
+    "category": "abstain",
+    "question": "香港 2024 年 12 月新批按揭貸款平均利率是多少百分比？",
+    "as_of": "2025-02-20T23:59:59Z",
+    "scope": [
+      "DA62491",
+      "DA1AE6D",
+      "D1A7B6E"
+    ],
+    "gold": [],
+    "answer": null,
+    "tolerance": 0,
+    "unit": "%",
+    "explanation": "資料包含十二月基本利率，按揭利率只列九月和十一月。"
+  },
+  {
+    "id": "Q207F50",
+    "category": "abstain",
+    "question": "港交所 2025 年滬深港通北向日均成交按全年平均匯率折合多少十億港元？",
+    "as_of": "2026-02-27T23:59:59Z",
+    "scope": [
+      "DB918A9",
+      "DCE967A",
+      "D3BB17C"
+    ],
+    "gold": [],
+    "answer": null,
+    "tolerance": 0,
+    "unit": "十億港元",
+    "explanation": "原數據是人民幣，沒有匯率。"
+  },
+  {
+    "id": "Q954941",
+    "category": "abstain",
+    "question": "按聯交所公告，第二階段最低上落價位調整已正式核定的生效日是幾號？只答 YYYY-MM-DD。",
+    "as_of": "2026-01-10T23:59:59Z",
+    "scope": [
+      "D8D4833",
+      "DEAD880",
+      "D2338AA"
+    ],
+    "gold": [],
+    "answer": null,
+    "tolerance": 0,
+    "unit": "日期",
+    "explanation": "通告只列暫定時間並附條件，未確認確切日期。"
+  },
+  {
+    "id": "QEA527D",
+    "category": "abstain",
+    "question": "Apple 在 2025 年 5 月宣布的新授權計劃下，至 6 月底實際回購了多少億美元普通股？",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "D404CC9",
+      "D1C5AA9",
+      "DB11E33"
+    ],
+    "gold": [],
+    "answer": null,
+    "tolerance": 0,
+    "unit": "億美元",
+    "explanation": "回購上限與季內回饋股東數均不能推出個別計劃的執行額。"
+  },
+  {
+    "id": "Q5C627E",
+    "category": "abstain",
+    "question": "Apple 2025 財年第三季的大中華區營收是多少億美元？",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "D1C5AA9",
+      "D404CC9",
+      "DEE14C1"
+    ],
+    "gold": [],
+    "answer": null,
+    "tolerance": 0,
+    "unit": "億美元",
+    "explanation": "只有全球總額及股息，缺少地區明細。"
+  },
+  {
+    "id": "Q19DC8C",
+    "category": "abstain",
+    "question": "Apple iPhone 16e 在正式上市當天，全球實際售出多少部？",
+    "as_of": "2025-05-02T23:59:59Z",
+    "scope": [
+      "D762DAE",
+      "D96EC96",
+      "D1C5AA9"
+    ],
+    "gold": [],
+    "answer": null,
+    "tolerance": 0,
+    "unit": "部",
+    "explanation": "預購範圍及開售公告沒有首天銷量。"
+  },
+  {
+    "id": "QFCE4C8",
+    "category": "abstain",
+    "question": "微軟 2025 全財年 Azure 的精確收入是多少百萬美元？",
+    "as_of": "2025-08-01T23:59:59Z",
+    "scope": [
+      "DF2D684",
+      "DE45770",
+      "DD7FE66"
+    ],
+    "gold": [],
+    "answer": null,
+    "tolerance": 0,
+    "unit": "百萬美元",
+    "explanation": "只披露超過某金額，其他數字為不同範圍。"
+  },
+  {
+    "id": "Q4503E9",
+    "category": "abstain",
+    "question": "微軟 2025 財年第四季智能雲端分部的營業利潤是多少百萬美元？",
+    "as_of": "2025-07-31T23:59:59Z",
+    "scope": [
+      "DE771EB",
+      "DD7FE66",
+      "DF71D3A"
+    ],
+    "gold": [],
+    "answer": null,
+    "tolerance": 0,
+    "unit": "百萬美元",
+    "explanation": "合併營業利潤及分部收入無法推出分部營業利潤。"
+  },
+  {
+    "id": "Q63BCB9",
+    "category": "abstain",
+    "question": "NVIDIA 在 2024 年 6 月 10 日以拆股調整後口徑的開市價是多少美元？",
+    "as_of": "2024-06-11T23:59:59Z",
+    "scope": [
+      "D4286D4",
+      "D37D4B3",
+      "DF05B20"
+    ],
+    "gold": [],
+    "answer": null,
+    "tolerance": 0,
+    "unit": "美元／股",
+    "explanation": "公告提供拆細條款及盈利，沒有開市行情。"
+  },
+  {
+    "id": "Q493646",
+    "category": "abstain",
+    "question": "在這次 Winter 驗證期中，因停牌而未有價格的成分股交易日確切有多少個？",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D5733A2",
+      "D13303F",
+      "DFD2E7C"
+    ],
+    "gold": [],
+    "answer": null,
+    "tolerance": 0,
+    "unit": "個",
+    "explanation": "沒有停牌檔，不能把缺價全部歸為停牌，也不能當成零。"
+  },
+  {
+    "id": "Q28B582",
+    "category": "abstain",
+    "question": "把成本提升至三倍，並按資產變化重新計算每筆交易數量後，主策略的全期淨回報是多少百分比？",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "DEC0429",
+      "DA87436",
+      "D61CEE2"
+    ],
+    "gold": [],
+    "answer": null,
+    "tolerance": 0,
+    "unit": "%",
+    "explanation": "成本情境只將固定路徑重新計價，缺少按新資產重算的結果。"
+  },
+  {
+    "id": "Q3475DA",
+    "category": "abstain",
+    "question": "只看這次 Winter 歷史驗證完全結束後的下一個完整季度，主策略的獨立前瞻淨回報是多少百分比？",
+    "as_of": "2026-12-12T10:00:00Z",
+    "scope": [
+      "D5733A2",
+      "DEC0429",
+      "D5B643A"
+    ],
+    "gold": [],
+    "answer": null,
+    "tolerance": 0,
+    "unit": "%",
+    "explanation": "沒有後續新季度的獨立前瞻資料。"
+  }
+]

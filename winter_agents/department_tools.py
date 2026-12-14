@@ -37,6 +37,15 @@ def dispatch(question, *, options):
     research_tool = department_research_tools.dispatch(question, options=options)
     if research_tool and research_tool["action"] in ("link_hypothesis","audit_observation"):
         return research_tool
+    scenario = re.search(r"ETF",text,re.I) and all(field in text for field in ('"weights_pct"','"daily_multiples"','"returns_pct"'))
+    if options.get("research_mode")=="investment_research" and (
+            scenario or re.search(r"VaR|預期短缺|expected shortfall|尾部風險",text,re.I)):
+        from early_winter.analyst_roster import ANALYST_PROFILES
+        named = any(re.search(r"(?<![a-z])"+re.escape(key)+r"(?![a-z])", text, re.I) for key in ANALYST_PROFILES)
+        if named or re.search(r"投資分析部|市場研究部|分析師|(?<![a-z])A1(?![a-z])|analyst",text,re.I):
+            return None
+    if scenario:
+        return dict(action="etf_scenario",department="research")
     for name, department, pattern in TASKS:
         if re.search(pattern, text, re.I):
             return dict(action=name, department=department)
@@ -172,6 +181,15 @@ def _calculate(action, text, job, language):
     day = date.fromisoformat(job["as_of"][:10]).isoformat()
     inputs = _json_inputs(text)
     digest = None
+    if action == "etf_scenario":
+        from early_winter.analyst_finance import run as calculate_finance
+        from .analyst_finance_report import section
+        ledger = {}
+        result = calculate_finance({"kind":"etf","spec_json":json.dumps(inputs)}, {},day+"T00:00:00+00:00","A1",ledger)
+        if not ledger:
+            raise ValueError(t("請核對權重、倍數和每日回報。","Check weights, multiples and daily returns."))
+        return (section(list(ledger.values()),t,local=True), result["result"], inputs,
+                t("本題的 ETF 假設條件","Supplied ETF scenario assumptions"),None)
     if action == "paper_performance":
         from pathlib import Path
         from . import research_archives

@@ -20,7 +20,8 @@ from .feeds import (FeedFetchError, MAX_RESPONSE_BYTES, USER_AGENT, _http_url,
                     _published, _source_zone, plain_text)
 
 
-PUBLIC_FORMATS = {"apollo_html", "ubs_html", "blackrock_html", "jpm_html", "hkex_announcements"}
+PUBLIC_FORMATS = {"apollo_html", "ubs_html", "blackrock_html", "jpm_html", "hkex_announcements", "finra_html"}
+FINRA_INDEX = {"finra_news": "/media-center/newsreleases", "finra_notices": "/rules-guidance/notices"}
 
 
 class CollectionBatch(list):
@@ -85,7 +86,8 @@ def _item(source, title, url, date=None, summary="", content="", scope=None, **m
     title = plain_text(title)
     host = urlsplit(url).hostname or ""
     official = {"apollo_html": "apollo.com", "ubs_html": "ubs.com", "blackrock_html": "blackrock.com",
-                "jpm_html": "am.jpmorgan.com", "hkex_announcements": "hkexnews.hk"}[source.format]
+                "jpm_html": "am.jpmorgan.com", "hkex_announcements": "hkexnews.hk",
+                "finra_html": "www.finra.org"}[source.format]
     if not title or not url or not (host == official or host.endswith("." + official)):
         return None
     summary, content = plain_text(summary), plain_text(content)
@@ -103,7 +105,27 @@ def parse_public_research(source, body):
         raise FeedFetchError("Response exceeds the 5 MiB limit")
     root = Document(body).root
     items = []
-    if source.format == "apollo_html":
+    if source.format == "finra_html":
+        # Match the publication time in the same row, never the notice's effective date.
+        prefix = FINRA_INDEX.get(source.id)
+        if not prefix or source.url != "https://www.finra.org" + prefix:
+            raise FeedFetchError("Unknown FINRA index")
+        releases = source.id == "finra_news"
+        rows = root.nodes(cls="views-row") if releases else root.nodes("tr")
+        summary_key = "views-field-body" if releases else "views-field-field-notice-title-tx"
+        for row in rows:
+            link = next((a for a in row.nodes("a") if
+                         re.fullmatch(prefix + r"/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)?", a.attrs.get("href") or "")), None)
+            if link is None:
+                continue
+            date_field = next(row.nodes(cls="views-field-field-core-official-dt"), None)
+            stamp = next(date_field.nodes("time"), None) if date_field else None
+            date = stamp.attrs.get("datetime") if stamp else None
+            if not date or not _published(date, source):
+                raise FeedFetchError("FINRA publication time missing")
+            summary = next(row.nodes(cls=summary_key), None)
+            items.append(_item(source, link.text(), link.attrs["href"], date, summary.text() if summary else ""))
+    elif source.format == "apollo_html":
         for node in root.nodes():
             record = _json(node.attrs.get("data-itemdetails"))
             if not isinstance(record, dict) or not record.get("blogId"):
@@ -267,6 +289,10 @@ def fetch_public_research(source, *, timeout=15, session=None, now=None):
                        "fromDate": (today - timedelta(days=6)).strftime("%Y%m%d"), "toDate": today.strftime("%Y%m%d"),
                        "rowRange": "500", "sortDir": "0", "sortByOptions": "DateTime"}
             response = client.get(source.url, params=payload, headers=headers, timeout=timeout, stream=True)
+        elif source.format == "finra_html":
+            if source.id not in FINRA_INDEX or source.url != "https://www.finra.org" + FINRA_INDEX[source.id]:
+                raise FeedFetchError("Unknown FINRA index")
+            response = client.get(source.url, headers=headers, timeout=timeout, stream=True, allow_redirects=False)
         else:
             response = client.get(source.url, headers=headers, timeout=timeout, stream=True)
         if not 200 <= response.status_code < 300:

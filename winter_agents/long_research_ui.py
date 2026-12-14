@@ -67,6 +67,11 @@ def _risk_history(reviews):
 
 
 def show_risk():
+    if st.toggle(tr("模型風險覆核 · 六組行情驗證","Model review · six market workflows"), key="risk-six"):
+        from .evidence_six_report import controls
+        from runtime import storage_root
+        controls(st,storage_root())
+        return
     from .vibe_strategy_hub_ui import show_validation_risk_history
     with st.expander(tr("中文策略樣本外風控紀錄","Walk-forward risk reviews for strategy drafts")):
         show_validation_risk_history()

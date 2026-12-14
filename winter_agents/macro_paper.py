@@ -140,6 +140,7 @@ def start(key, revision, confirmed=False):
     if confirmed is not True:
         raise ValueError("請先開啟宏觀模擬帳戶的執行開關。")
     def activate(record, conn):
+        from . import macro_review
         _native(record)
         desk._claim_execution_mode(record, conn, "forward_paper", opening=True)
         now = desk._now()
@@ -149,6 +150,7 @@ def start(key, revision, confirmed=False):
                        distributions=[])
         record.update(account=account, state="active", mode="forward_paper", authorized_at=now.isoformat(),
                       start=now.astimezone(calendar.NY).date().isoformat())
+        macro_review.begin(conn, key, now)
         desk._event(record, "authorized", "已啟動宏觀自動模擬交易。")
     return desk._commit(key, revision, {"configured"}, activate)
 
@@ -162,6 +164,50 @@ def pause(key, revision):
         record.update(state="paused")
         desk._event(record, "paused", "已暫停，待入場與待減倉計畫已取消，持倉及止盈止損條件已保存。")
     return desk._commit(key, revision, {"active"}, suspend)
+
+
+def _hold_entries(record, reason):
+    """Called inside the account transaction. Keep exits and their price protection alive."""
+    if record.get("entry_paused"):
+        return False
+    record.update(entry_paused=True, entry_pause_reason=reason, entry_epoch=uuid4().hex)
+    for plan in record["macro_plans"]:
+        if plan["status"] == "pending" and plan["side"] == "buy":
+            plan.update(status="cancelled", outcome=reason)
+    desk._event(record, "entries_paused", "已停止新倉，繼續監察現有持倉及退出計劃。")
+    return True
+
+
+def set_entry_pause(key, revision, paused, *, confirmed=False):
+    """Releasing a hold never revives a cancelled proposal or a stale model answer."""
+    if type(paused) is not bool or (not paused and confirmed is not True):
+        raise ValueError("請核對風險後確認恢復新倉。 / Confirm before resuming entries.")
+
+    def change(record, conn):
+        _native(record)
+        if paused:
+            return _hold_entries(record, "operator_hold")
+        if not record.get("entry_paused"):
+            return False
+        from . import macro_review
+        if macro_review.reconcile(record):
+            raise ValueError("帳本未能核對，暫不可恢復新倉。 / Resolve ledger discrepancies first.")
+        record.update(entry_paused=False, entry_pause_reason=None, entry_epoch=uuid4().hex)
+        desk._event(record, "entries_resumed", "已恢復新倉，已取消的計劃不會重新啟用。")
+
+    return desk._commit(key, revision, {"active"}, change)
+
+
+def _can_match(now, expiry):
+    """Require at least one full regular-session minute after creation and before expiry."""
+    local = now.astimezone(calendar.NY)
+    day = local.date().isoformat()
+    first = local.replace(second=0, microsecond=0)
+    if first < local:
+        first += MINUTE
+    if not calendar.session(local.date()) or first + MINUTE > _closing(day):
+        day = calendar.following(day)
+    return max(first, calendar.opens(day)) + MINUTE <= expiry
 
 
 def resume(key, revision, confirmed=False):
@@ -187,7 +233,7 @@ def _write(conn, record):
 
 
 def submit_plan(key, *, idea_id, symbol, entry_limit, take_profit, stop_loss, weight_pct,
-                expires_at, thesis, evidence, side="buy", epoch=None):
+                expires_at, thesis, evidence, side="buy", epoch=None, entry_epoch=None):
     """Commit the fully specified strategy and its risk-sized ticket once per research idea."""
     symbol = _ticker(symbol)
     if not isinstance(idea_id, str) or not idea_id.strip() or len(idea_id) > 250:
@@ -207,6 +253,11 @@ def submit_plan(key, *, idea_id, symbol, entry_limit, take_profit, stop_loss, we
             raise ValueError("研究計畫需要有效期、投資理據與來源。")
         if side not in ("buy", "sell"):
             raise ValueError("宏觀模擬策略只接受買入或賣出已有持倉。")
+        if side == "buy" and (record.get("entry_paused") or
+                              (entry_epoch is not None and entry_epoch != record.get("entry_epoch", "initial"))):
+            raise ValueError("新倉已暫停或研究期間授權已變更。")
+        if not _can_match(now, expiry):
+            raise ValueError("計劃到期前沒有可用的正常交易分鐘。")
         account = record["account"]
         entry_limit = _positive(entry_limit)
         held = account["positions"].get(symbol, 0)
@@ -342,7 +393,7 @@ def _step(record, symbol, bar, opening_nav, spendable_cash):
     position = next((p for p in eligible if p["status"] == "open"), None)
     buy = next((p for p in eligible if p["status"] == "pending" and p["side"] == "buy"), None)
     entered_at_limit = False
-    if buy and lo <= buy["entry_limit"] and available:
+    if buy and not record.get("entry_paused") and lo <= buy["entry_limit"] and available:
         if op <= buy["stop_loss"]:
             buy.update(status="cancelled", outcome="opened_below_invalidation")
         else:
@@ -387,6 +438,7 @@ def _step(record, symbol, bar, opening_nav, spendable_cash):
 
 def update(key):
     """Poll liquid regular-session minute bars; paused intervals and stale quotes cannot create fills."""
+    from . import macro_review
     original = desk.get(key)
     _native(original)
     if original.get("deleted_at") or original["state"] != "active":
@@ -412,6 +464,7 @@ def update(key):
         if (record.get("deleted_at") or record["state"] != "active" or
                 record.get("resume_at") != original.get("resume_at")):
             return record
+        macro_review.close_due(conn, record, now)
         account = record["account"]
         epoch = _timestamp(record.get("resume_at") or record["authorized_at"])
         changed, ticks = False, []
@@ -425,6 +478,7 @@ def update(key):
                 if (epoch <= at and (not prior or at > _timestamp(prior)) and
                         timedelta(0) <= desk._now() - (at + MINUTE) <= FRESHNESS):
                     ticks.append((at, symbol, bar))
+        changed |= macro_review.observe(conn, record, now, ticks, errors)
         for _, same_minute in groupby(sorted(ticks, key=lambda item: (item[0], item[1])), key=lambda item: item[0]):
             # No entry uses another instrument's closing mark or exit proceeds from this same minute.
             opening_nav, spendable = account["nav"], account["cash"]

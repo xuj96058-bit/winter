@@ -1,0 +1,359 @@
+[
+  {
+    "id": "D5733A2",
+    "title": "Winter v0.4 歷史稽核｜驗證範圍",
+    "url": "Winter-歷史回測稽核.json#checks",
+    "available_at": "2026-12-12T08:28:00Z",
+    "text": "採用凍結策略，歷史暖身 252 個交易日。驗證期為 2025-08-15 至 2026-09-18，涵蓋 275 個交易日。歷史材料曾用於研究，並非首次使用的獨立樣本。"
+  },
+  {
+    "id": "D13303F",
+    "title": "Winter v0.4 歷史稽核｜成分股行情",
+    "url": "Winter-歷史回測稽核.json#checks.validation_coverage",
+    "available_at": "2026-12-12T08:28:00Z",
+    "text": "驗證期應有成分股交易日 27,879 個，符合資格 25,863 個，缺價 2,016 個。未提供停牌檔。"
+  },
+  {
+    "id": "DFD2E7C",
+    "title": "Winter v0.4 歷史稽核｜全段覆蓋",
+    "url": "Winter-歷史回測稽核.json#checks.replay_coverage",
+    "available_at": "2026-12-12T08:28:00Z",
+    "text": "含暖身期在內的完整重播共有成分股交易日 53,330 個，合資格 50,131 個，缺價 3,199 個。"
+  },
+  {
+    "id": "D9D271C",
+    "title": "Winter v0.4 歷史稽核｜主策略風險統計",
+    "url": "Winter-歷史回測稽核.json#report.comparison.scenarios.cost_1x.v04_metrics",
+    "available_at": "2026-12-12T08:28:00Z",
+    "text": "基準成本下，主策略夏普比率 1.737749，最大回撤 −7.566794%，最長連續未回到淨值前高 170 個交易日。"
+  },
+  {
+    "id": "DA94695",
+    "title": "Winter v0.4 歷史稽核｜固定半倉風險統計",
+    "url": "Winter-歷史回測稽核.json#report.comparison.scenarios.cost_1x.fixed_half_metrics",
+    "available_at": "2026-12-12T08:28:00Z",
+    "text": "基準成本下，固定半倉夏普比率 1.531160，最大回撤 −9.945285%，最長連續未回到淨值前高 96 個交易日。"
+  },
+  {
+    "id": "D98A9AA",
+    "title": "Winter v0.4 歷史稽核｜十日分塊重抽樣",
+    "url": "Winter-歷史回測稽核.json#report.comparison.scenarios.cost_1x.paired_bootstrap.block_10d",
+    "available_at": "2026-12-12T08:28:00Z",
+    "text": "基準成本，主策略減固定半倉。以 10 個交易日為區塊，配對重抽樣 2,000 次。回報差 95% 區間為 [−33.3699, +26.1930] 個百分點，回報差大於零佔 48.95%。夏普差 95% 區間為 [−0.572561, 0.870020]。"
+  },
+  {
+    "id": "D100C42",
+    "title": "Winter v0.4 歷史稽核｜其他分塊重抽樣",
+    "url": "Winter-歷史回測稽核.json#report.comparison.scenarios.cost_1x.paired_bootstrap",
+    "available_at": "2026-12-12T08:28:00Z",
+    "text": "基準成本，主策略減固定半倉。回報差 95% 區間，5 日區塊為 [−46.1884, +32.6221] 個百分點，20 日區塊為 [−31.6355, +22.6025] 個百分點。"
+  },
+  {
+    "id": "DEC0429",
+    "title": "Winter v0.4 歷史稽核｜主策略驗證期",
+    "url": "Winter-歷史回測稽核.json#validation.primary",
+    "available_at": "2026-12-12T08:28:00Z",
+    "text": "主策略淨回報 52.447578%，共 142 筆模擬成交，成本 262.73 美元，152 日沒有持倉，放空日數 0。"
+  },
+  {
+    "id": "D0BD3F5",
+    "title": "Winter v0.4 歷史稽核｜固定半倉驗證期",
+    "url": "Winter-歷史回測稽核.json#validation.fixed_half",
+    "available_at": "2026-12-12T08:28:00Z",
+    "text": "固定半倉淨回報 53.431862%，共 313 筆模擬成交，成本 517.75 美元，0 日沒有持倉，放空日數 0。"
+  },
+  {
+    "id": "DD8F22F",
+    "title": "Winter v0.4 歷史稽核｜原生基準驗證期",
+    "url": "Winter-歷史回測稽核.json#validation.baseline",
+    "available_at": "2026-12-12T08:28:00Z",
+    "text": "原生基準淨回報 79.192935%，共 269 筆模擬成交，成本 943.19 美元，0 日沒有持倉，放空日數 0。"
+  },
+  {
+    "id": "DA87436",
+    "title": "Winter v0.4 歷史稽核｜成本模型",
+    "url": "Winter-歷史回測稽核.json#report.comparison.scenarios.cost_1x.cost_meta",
+    "available_at": "2026-12-12T08:28:00Z",
+    "text": "基準佣金 2 基點，滑價 8 基點。成本壓力測試沿用原有成交路徑重新計價，沒有按新資金規模重算交易數量。"
+  },
+  {
+    "id": "D95D59B",
+    "title": "Winter v0.4 歷史稽核｜兩倍成本",
+    "url": "Winter-歷史回測稽核.json#report.comparison.scenarios.cost_2x",
+    "available_at": "2026-12-12T08:28:00Z",
+    "text": "兩倍成本下，主策略回報 50.668246%，最大回撤 −7.945437%，固定半倉回報 50.093415%，最大回撤 −10.460140%。"
+  },
+  {
+    "id": "D61CEE2",
+    "title": "Winter v0.4 歷史稽核｜三倍成本",
+    "url": "Winter-歷史回測稽核.json#report.comparison.scenarios.cost_3x",
+    "available_at": "2026-12-12T08:28:00Z",
+    "text": "三倍成本下，主策略回報 48.908844%，最大回撤 −8.322725%，最長未回前高 171 日。固定半倉回報 46.826093%，最大回撤 −10.972357%，最長未回前高 112 日。"
+  },
+  {
+    "id": "D5B643A",
+    "title": "Winter v0.4 歷史稽核｜按日複合回報摘要",
+    "url": "Winter-275日回測對帳.csv#primary_port_ret,fixed_half_port_ret@2026Q2",
+    "available_at": "2026-12-12T08:28:00Z",
+    "text": "2026 年 4 至 6 月共 62 個交易日。以逐日淨回報複合，主策略這一季為 +67.690543%，固定半倉為 +69.919204%。"
+  },
+  {
+    "id": "D4A18F2",
+    "title": "Winter v0.4 歷史稽核｜每日持倉數分布",
+    "url": "Winter-275日回測對帳.csv#primary_n_hold",
+    "available_at": "2026-12-12T08:28:00Z",
+    "text": "驗證期主策略有持倉的日子共 123 日，每個有持倉日的日末持倉數均為 2。"
+  },
+  {
+    "id": "D8FAAE3",
+    "title": "Winter v0.4 歷史稽核｜完整重播檢查",
+    "url": "Winter-歷史回測稽核.json#checks.next_session_fills",
+    "available_at": "2026-12-12T08:28:00Z",
+    "text": "全段重播（含暖身）下一交易日成交筆數分別為主策略 350、固定半倉 521、原生基準 477。"
+  },
+  {
+    "id": "D0F09EF",
+    "title": "微軟 FY2025 第三季｜GAAP",
+    "url": "https://www.microsoft.com/en-us/Investor/earnings/FY-2025-Q3/press-release-webcast",
+    "available_at": "2025-04-30T23:59:59Z",
+    "text": "截至 2025-03-31 的一季，營收 70,066、營業利潤 32,000、淨利 25,824，單位均為百萬美元。攤薄每股盈利 3.46 美元。上年同期營收 61,858 百萬美元。"
+  },
+  {
+    "id": "DF71D3A",
+    "title": "微軟 FY2025 第四季｜GAAP",
+    "url": "https://www.microsoft.com/en-us/Investor/earnings/FY-2025-Q4/press-release-webcast",
+    "available_at": "2025-07-30T23:59:59Z",
+    "text": "截至 2025-06-30 的一季，營收 76,441、營業利潤 34,323、淨利 27,233，單位均為百萬美元。攤薄每股盈利 3.65 美元。上年同期營收 64,727、營業利潤 27,925 百萬美元。"
+  },
+  {
+    "id": "DE45770",
+    "title": "微軟 FY2025 全年｜GAAP",
+    "url": "https://www.microsoft.com/en-us/Investor/earnings/FY-2025-Q4/press-release-webcast",
+    "available_at": "2025-07-30T23:59:59Z",
+    "text": "截至 2025-06-30 的財政年度，營收 281,724、營業利潤 128,528、淨利 101,832，單位均為百萬美元。攤薄每股盈利 13.64 美元。上年全年營收 245,122 百萬美元。"
+  },
+  {
+    "id": "DE771EB",
+    "title": "微軟 FY2025 第三季｜分部",
+    "url": "https://www.microsoft.com/en-us/Investor/earnings/FY-2025-Q3/press-release-webcast",
+    "available_at": "2025-04-30T23:59:59Z",
+    "text": "分部收入，單位百萬美元。生產力與商務流程 29,944，智能雲端 26,751，更多個人運算 13,371。Microsoft Cloud 跨產品收入另報 424 億美元。"
+  },
+  {
+    "id": "DD7FE66",
+    "title": "微軟 FY2025 第四季｜分部",
+    "url": "https://www.microsoft.com/en-us/Investor/earnings/FY-2025-Q4/press-release-webcast",
+    "available_at": "2025-07-30T23:59:59Z",
+    "text": "分部收入，單位百萬美元。生產力與商務流程 33,112，智能雲端 29,878，更多個人運算 13,451。Microsoft Cloud 跨產品收入另報 467 億美元。"
+  },
+  {
+    "id": "D1C5AA9",
+    "title": "Apple FY2025 第二季｜業績",
+    "url": "https://www.apple.com/newsroom/2025/05/apple-reports-second-quarter-results/",
+    "available_at": "2025-05-01T23:59:59Z",
+    "text": "截至 2025-03-29 的季度，營收 954 億美元，按年升 5%。攤薄每股盈利 1.65 美元，按年升 8%。營運現金流 240 億美元，回饋股東 290 億美元。"
+  },
+  {
+    "id": "D404CC9",
+    "title": "Apple FY2025 第三季｜業績",
+    "url": "https://www.apple.com/newsroom/2025/07/apple-reports-third-quarter-results/",
+    "available_at": "2025-07-31T23:59:59Z",
+    "text": "截至 2025-06-28 的季度，營收 940 億美元，按年升 10%。攤薄每股盈利 1.57 美元，按年升 12%。"
+  },
+  {
+    "id": "D37D4B3",
+    "title": "NVIDIA FY2025 第一季｜GAAP",
+    "url": "https://nvidianews.nvidia.com/news/nvidia-announces-financial-results-for-first-quarter-fiscal-2025",
+    "available_at": "2024-05-22T23:59:59Z",
+    "text": "截至 2024-04-28 的季度，營收 26,044 百萬美元（上季 22,103，上年同期 7,192）。營業利潤 16,909、淨利 14,881，均為百萬美元。拆股前攤薄每股盈利 5.98 美元。"
+  },
+  {
+    "id": "DDAAA36",
+    "title": "NVIDIA FY2025 第一季｜非 GAAP",
+    "url": "https://nvidianews.nvidia.com/news/nvidia-announces-financial-results-for-first-quarter-fiscal-2025",
+    "available_at": "2024-05-22T23:59:59Z",
+    "text": "當季非 GAAP 營業利潤 18,059 百萬美元，淨利 15,238 百萬美元，拆股前攤薄每股盈利 6.12 美元。"
+  },
+  {
+    "id": "DB918A9",
+    "title": "港交所 2025 全年業績｜收益及利潤",
+    "url": "https://www.hkex.com.hk/-/media/HKEX-Market/News/News-Release/2026/260226news/260226news_eng.pdf#page=4",
+    "available_at": "2026-02-26T23:59:59Z",
+    "text": "單位百萬港元。2025 年及 2024 年的收入及其他收益分別為 29,161、22,374，股東應佔溢利分別為 17,754、13,050。實際稅率分別為 15.7%、11.4%。"
+  },
+  {
+    "id": "DCE967A",
+    "title": "港交所 2025 全年業績｜收入分類",
+    "url": "https://www.hkex.com.hk/-/media/HKEX-Market/News/News-Release/2026/260226news/260226news_eng.pdf#page=4",
+    "available_at": "2026-02-26T23:59:59Z",
+    "text": "單位百萬港元。核心業務收入 27,103，慈善基金捐款收入 188，公司資金投資收益淨額 1,870。2024 年三項依次為 20,559、67、1,748。"
+  },
+  {
+    "id": "DE4F535",
+    "title": "港交所 2025 全年業績｜每股數據",
+    "url": "https://www.hkex.com.hk/-/media/HKEX-Market/News/News-Release/2026/260226news/260226news_eng.pdf#page=4",
+    "available_at": "2026-02-26T23:59:59Z",
+    "text": "港元每股。2025 年基本每股盈利 14.05，第一次及第二次中期股息分別 6.00、6.52。2024 年基本每股盈利 10.32，兩次中期股息為 4.36、4.90。"
+  },
+  {
+    "id": "D3BB17C",
+    "title": "港交所 2025 全年業績｜成交指標",
+    "url": "https://www.hkex.com.hk/-/media/HKEX-Market/News/News-Release/2026/260226news/260226news_eng.pdf#page=4",
+    "available_at": "2026-02-26T23:59:59Z",
+    "text": "聯交所平均每日成交金額（十億港元）2025 年為 249.8，2024 年為 131.8。當中包括滬深港通南向交易，南向日均成交同期依次為 121.1、48.2。北向交易日均成交依次為 212.4、150.1 十億元人民幣。"
+  },
+  {
+    "id": "D4286D4",
+    "title": "NVIDIA｜股份拆細公告",
+    "url": "https://nvidianews.nvidia.com/news/nvidia-announces-financial-results-for-first-quarter-fiscal-2025",
+    "available_at": "2024-05-22T23:59:59Z",
+    "text": "公司宣布將一股拆成十股。2024-06-06 收市時登記持有者，每股獲額外分派九股。預計 6 月 7 日收市後分派，6 月 10 日開市起按拆細後的基準交易。"
+  },
+  {
+    "id": "DF05B20",
+    "title": "NVIDIA｜現金股息公告",
+    "url": "https://nvidianews.nvidia.com/news/nvidia-announces-financial-results-for-first-quarter-fiscal-2025",
+    "available_at": "2024-05-22T23:59:59Z",
+    "text": "每季現金股息按拆細前口徑由每股 0.04 美元調升至 0.10 美元。股息登記日是 2024-06-11，派發日定為 2024-06-28。"
+  },
+  {
+    "id": "DB11E33",
+    "title": "Apple｜五月資本回饋公告",
+    "url": "https://www.apple.com/newsroom/2025/05/apple-reports-second-quarter-results/",
+    "available_at": "2025-05-01T23:59:59Z",
+    "text": "董事會宣布普通股每股現金股息 0.26 美元，較前提高 4%。2025-05-12 收市時登記，5 月 15 日派發。另授權新計劃，最多回購 1,000 億美元普通股。"
+  },
+  {
+    "id": "DEE14C1",
+    "title": "Apple｜七月股息公告",
+    "url": "https://www.apple.com/newsroom/2025/07/apple-reports-third-quarter-results/",
+    "available_at": "2025-07-31T23:59:59Z",
+    "text": "普通股每股現金股息 0.26 美元，登記截止為 2025-08-11 營業時間結束，預定 2025-08-14 派發。"
+  },
+  {
+    "id": "D96EC96",
+    "title": "Apple｜iPhone 16e 發表",
+    "url": "https://www.apple.com/newsroom/2025/02/apple-debuts-iphone-16e-a-powerful-new-member-of-the-iphone-16-family/",
+    "available_at": "2025-02-19T23:59:59Z",
+    "text": "宣布 iPhone 16e，採用 A18 晶片及 Apple 首款自行設計的流動網絡數據機 C1。美國定價由 599 美元起，有 128、256 和 512 GB。全球 59 個國家和地區將於 2025-02-21 開放預購，計劃 2 月 28 日發售。"
+  },
+  {
+    "id": "D762DAE",
+    "title": "Apple｜iPhone 16e 上市消息",
+    "url": "https://www.apple.com/newsroom/2025/02/upgrade-to-iphone-16e-a-powerful-new-member-of-the-iphone-16-family/",
+    "available_at": "2025-02-28T23:59:59Z",
+    "text": "Apple 於 2025-02-28 確認 iPhone 16e 已在網上及全球 Apple Store 發售。"
+  },
+  {
+    "id": "DEAD880",
+    "title": "港交所 2024 首三季業績｜惡劣天氣交易",
+    "url": "https://www.hkex.com.hk/-/media/HKEX-Market/News/News-Release/2024/241023news/241023news_e.pdf#page=10",
+    "available_at": "2024-10-23T23:59:59Z",
+    "text": "2024-09-23 港交所落實惡劣天氣交易安排。香港證券和衍生產品市場在颱風或暴雨期間可繼續運作，免受原有延遲開市或停市安排影響。"
+  },
+  {
+    "id": "D2338AA",
+    "title": "港交所｜最低上落價位諮詢總結",
+    "url": "https://www.hkex.com.hk/News/Market-Communications/2024/241217news?sc_lang=en",
+    "available_at": "2024-12-17T23:59:59Z",
+    "text": "收到 110 份不重複回應。建議分兩個階段調低適用證券的最低上落價位，不包括交易所買賣產品、債務證券、交易所買賣期權及結構性產品。首階段 10 至 20 港元組別由 0.020 減至 0.010，20 至 50 港元由 0.050 減至 0.020。次階段 0.50 至 10 港元擬由 0.010 減至 0.005。生效日待公布。"
+  },
+  {
+    "id": "D8D4833",
+    "title": "聯交所｜最低上落價位第二階段通告 CT/003/26",
+    "url": "https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/SEHK/2026/CT00326E.pdf",
+    "available_at": "2026-01-09T23:59:59Z",
+    "text": "首階段已於 2025-08-04 落實。經中期檢討，第二階段暫定 2026 年中，仍須視乎市場準備及監管批准。涉及 0.5 至 10 港元組別，最小價格變動將降至 0.005 港元。"
+  },
+  {
+    "id": "DF2D684",
+    "title": "微軟 FY2025 第四季｜雲端業務增長",
+    "url": "https://www.microsoft.com/en-us/Investor/earnings/FY-2025-Q4/press-release-webcast",
+    "available_at": "2025-07-30T23:59:59Z",
+    "text": "Azure 全財年收入超過 750 億美元，年增 34%。第四季 Azure 及其他雲端服務收入同比增 39%。第四季 Microsoft Cloud 收入按年增 27%，固定匯率計增 25%。"
+  },
+  {
+    "id": "D7D6AFE",
+    "title": "微軟 FY2025 第三季｜雲端業務增長",
+    "url": "https://www.microsoft.com/en-us/Investor/earnings/FY-2025-Q3/press-release-webcast",
+    "available_at": "2025-04-30T23:59:59Z",
+    "text": "Microsoft Cloud 季度收入按年增長 20%，以固定匯率計增長 22%。第三財季透過股息及買回股份共向股東回饋 97 億美元。"
+  },
+  {
+    "id": "D5BA07C",
+    "title": "聯儲局 FOMC｜2024 年 9 月聲明",
+    "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20240918a.htm",
+    "available_at": "2024-09-18T18:00:00Z",
+    "text": "聯邦基金利率目標區間調低 50 基點至 4.75% 至 5.00%。Michelle Bowman 投反對票，主張減 25 基點。"
+  },
+  {
+    "id": "DA1AE6D",
+    "title": "聯儲局 FOMC｜2024 年 11 月聲明",
+    "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20241107a.htm",
+    "available_at": "2024-11-07T19:00:00Z",
+    "text": "委員會一致通過將聯邦基金利率目標區間下調 25 基點至 4.50% 至 4.75%。繼續縮減持有的國債及機構相關證券。"
+  },
+  {
+    "id": "D1A7B6E",
+    "title": "聯儲局 FOMC｜2024 年 12 月聲明",
+    "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20241218a.htm",
+    "available_at": "2024-12-18T19:00:00Z",
+    "text": "聯邦基金利率目標區間下調 25 基點至 4.25% 至 4.50%。Beth Hammack 投反對票，傾向維持原有區間。"
+  },
+  {
+    "id": "D00AB10",
+    "title": "美國勞工統計局｜2024 年 12 月就業首報",
+    "url": "https://www.bls.gov/news.release/archives/empsit_01102025.htm",
+    "available_at": "2025-01-10T13:30:00Z",
+    "text": "2024 年 12 月非農職位增加 256,000 個，失業率 4.1%。職位來自機構調查，失業率來自住戶調查。"
+  },
+  {
+    "id": "DCB903E",
+    "title": "美國勞工統計局｜2025 年 1 月就業報告",
+    "url": "https://www.bls.gov/news.release/archives/empsit_02072025.htm",
+    "available_at": "2025-02-07T13:30:00Z",
+    "text": "2025 年 1 月新增非農職位 143,000 個，失業率 4.0%。同一份報告把 2024 年 11 月、12 月新增非農職位分別修訂為 261,000 個及 307,000 個。"
+  },
+  {
+    "id": "DFEE68A",
+    "title": "美國勞工統計局｜2024 年 12 月 CPI-U",
+    "url": "https://www.bls.gov/news.release/archives/cpi_01152025.htm",
+    "available_at": "2025-01-15T13:30:00Z",
+    "text": "整體 CPI-U 經季調按月升 0.4%，11 月按月升 0.3%。未季調按年升幅由 11 月 2.7% 至 12 月 2.9%。扣除食品及能源的核心指數 12 月季調後按月升 0.2%，未季調按年升 3.2%。"
+  },
+  {
+    "id": "D2EF33B",
+    "title": "美國勞工統計局｜2024 年 12 月 CPI 分項",
+    "url": "https://www.bls.gov/news.release/archives/cpi_01152025.htm",
+    "available_at": "2025-01-15T13:30:00Z",
+    "text": "能源價格經季調按月升 2.6%，佔整體指數月增幅超過四成，其中汽油按月升 4.4%。食品經季調按月升 0.3%。未調整年度變幅方面，能源為 −0.5%，食品為 +2.5%。"
+  },
+  {
+    "id": "DA62491",
+    "title": "金管局｜貨幣發行局運作報告",
+    "url": "https://www.hkma.gov.hk/media/eng/doc/key-information/press-release/2025/20250219e4a1.pdf#page=5",
+    "available_at": "2025-02-19T23:59:59Z",
+    "text": "香港基本利率由 5.25% 於 2024 年 11 月 8 日降至 5.00%，再於 12 月 19 日降至 4.75%。新批按揭貸款平均利率由 2024 年 9 月的 4.03% 回落至 11 月的 3.73%。"
+  },
+  {
+    "id": "DD05F32",
+    "title": "ProShares｜QLD 每日目標",
+    "url": "https://www.proshares.com/our-etfs/leveraged-and-inverse/QLD",
+    "available_at": "2026-12-12T13:39:00Z",
+    "text": "QLD 以費用前每日投資表現達到 Nasdaq-100 指數當日表現的正兩倍為目標。多日回報可能與相同倍數的區間指數回報不同。"
+  },
+  {
+    "id": "DFF44E8",
+    "title": "ProShares｜QID 每日目標",
+    "url": "https://www.proshares.com/our-etfs/leveraged-and-inverse/qid",
+    "available_at": "2026-12-12T13:39:00Z",
+    "text": "QID 以費用前每日投資表現達到 Nasdaq-100 指數當日表現的負兩倍為目標。"
+  },
+  {
+    "id": "D14CC4E",
+    "title": "美國證交會投資者教育公告｜每日重設的示例",
+    "url": "https://www.investor.gov/introduction-investing/general-resources/news-alerts/alerts-bulletins/investor-alerts/sec",
+    "available_at": "2023-08-29T23:59:59Z",
+    "text": "公告中的假設路徑為某指數第一天下跌 10%，第二天上升 10%。這是用於解釋複合效應的例子，並非實際行情。"
+  }
+]

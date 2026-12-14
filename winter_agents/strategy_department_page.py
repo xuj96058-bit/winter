@@ -17,6 +17,7 @@ def _notice(message):
 def _membership(kind, identifier, removed):
     label = tr("重新加入", "Restore to library") if removed else tr("從庫中移除", "Remove from library")
     if st.button(label, key=f"dept-{kind}-membership-{identifier}",
+                 type="secondary" if removed else "tertiary",
                  help=tr("可以在「已移除」重新加入，歷次研究和帳本都會保留。",
                          "You can restore this item under Removed. Prior research and ledgers are preserved."),
                  icon=":material/restore:" if removed else ":material/remove_circle_outline:"):
@@ -25,8 +26,10 @@ def _membership(kind, identifier, removed):
 
 
 def _filter(kind):
-    return st.segmented_control(tr("清單範圍", "Show items"), ["active", "removed"], default="active",
-                                required=True, key="strategydept-scope-" + kind,
+    key = "strategydept-scope-" + kind
+    st.session_state.setdefault(key, "active")
+    return st.segmented_control(tr("清單範圍", "Show items"), ["active", "removed"],
+                                required=True, key=key, label_visibility="collapsed",
                                 format_func=lambda x: tr("使用中", "In library") if x == "active" else tr("已移除", "Removed"))
 
 
@@ -34,7 +37,11 @@ def _factors():
     from collections import Counter
     from .vibe_tools_ui import SERIES, THEMES, _label, _matches
 
-    scope = _filter("factor")
+    with st.container(horizontal=True, vertical_alignment="center"):
+        scope = _filter("factor")
+        search = tr("搜尋代碼、名稱或概念", "Search by ID, name or concept")
+        query = st.text_input(search, type="search", placeholder=search, label_visibility="collapsed",
+                              key="dept-factor-search").strip()
     removed = strategy_library.removed("factor")
     entries = [entry for entry in vibe_factors.catalog()
                if (entry["id"] in removed) == (scope == "removed")]
@@ -56,23 +63,22 @@ def _factors():
     with st.container(horizontal=True, vertical_alignment="bottom"):
         group = st.selectbox(tr("因子系列", "Factor series"), list(series), format_func=series.get,
                              key="dept-factor-series")
-        query = st.text_input(tr("搜尋代碼、名稱或概念", "Search by ID, name or concept"), type="search",
-                              key="dept-factor-search").strip()
-    if scope == "active" and theme is None and group == "all" and not query:
-        st.info(tr("選擇用途、系列或輸入關鍵字以查看因子。", "Choose a theme or series, or search for a factor."))
-        return
-
-    matches = {entry["id"]: entry for entry in entries
-               if (theme in (None, "all") or theme in entry["theme"])
-               and (group == "all" or entry["zoo"] == group) and _matches(entry, query)}
-    if not matches:
-        st.info(tr("沒有符合條件的因子。", "No matching factors."))
-        return
-    selected = st.selectbox(tr(f"因子（{len(matches)}）", f"Factors ({len(matches)})"), list(matches),
-                            format_func=lambda key:_label(matches[key]), key="dept-factor-id")
+        if scope == "active" and theme is None and group == "all" and not query:
+            st.caption(tr("選擇用途、系列或輸入關鍵字以查看因子。", "Choose a theme or series, or search for a factor."))
+            return
+        matches = {entry["id"]: entry for entry in entries
+                   if (theme in (None, "all") or theme in entry["theme"])
+                   and (group == "all" or entry["zoo"] == group) and _matches(entry, query)}
+        if not matches:
+            st.info(tr("沒有符合條件的因子。", "No matching factors."))
+            return
+        selected = st.selectbox(tr(f"因子（{len(matches)}）", f"Factors ({len(matches)})"), list(matches),
+                                format_func=lambda key:_label(matches[key]), key="dept-factor-id")
     meta = matches[selected]
     with st.container(border=True):
-        st.markdown("**" + _label(meta) + "**")
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.markdown("**" + _label(meta) + "**", width="stretch")
+            _membership("factor", selected, selected in removed)
         st.caption(" · ".join([tr(*SERIES.get(meta["zoo"], (meta["zoo"], meta["zoo"]))),
                                *(themes[key] for key in meta["theme"])]))
         st.caption(tr("最低預熱交易日數", "Minimum warm-up sessions") + f" · {meta['min_warmup_bars']}　"
@@ -80,11 +86,11 @@ def _factors():
         if guide := guides().get(selected):
             st.write(guide.measure)
             st.caption(guide.reading)
-        if meta.get("formula_latex"):
-            st.code(meta["formula_latex"], language=None, wrap_lines=True)
         if missing := vibe_factors.missing_inputs(meta):
-            st.caption(tr("標準行情缺少", "Standard panel lacks") + " · " + ", ".join(missing))
-        _membership("factor", selected, selected in removed)
+            st.warning(tr("標準行情缺少", "Standard panel lacks") + " · " + ", ".join(missing))
+        if meta.get("formula_latex"):
+            with st.expander(tr("因子公式", "Factor formula")):
+                st.code(meta["formula_latex"], language=None, wrap_lines=True)
 
 
 def _strategy_items():
@@ -181,8 +187,6 @@ def _strategies():
     from .department_backtest_runner import supports
     from .department_backtest_ui import stage_run
     from .results_ui import _continue
-    st.button(tr("到助手描述新策略", "Describe a new strategy to the assistant"), on_click=_new_strategy_chat,
-              key="dept-new-strategy-chat", icon=":material/chat:")
     library = _strategy_items()
     removed = strategy_library.removed("strategy")
     if requested := st.session_state.pop("dept-requested-strategy", None):
@@ -191,8 +195,13 @@ def _strategies():
         if target:
             st.session_state.update({"strategydept-scope-strategy":"removed" if target in removed else "active",
                                      "dept-strategy-search":"", "dept-strategy-id":target})
-    scope = _filter("strategy")
-    query = st.text_input(tr("搜尋策略", "Search strategies"), type="search", key="dept-strategy-search").strip().casefold()
+    with st.container(horizontal=True, vertical_alignment="center"):
+        scope = _filter("strategy")
+        search = tr("搜尋策略", "Search strategies")
+        query = st.text_input(search, type="search", key="dept-strategy-search",
+                              label_visibility="collapsed", placeholder=search).strip().casefold()
+        st.button(tr("到助手描述新策略", "Describe a new strategy to the assistant"), on_click=_new_strategy_chat,
+                  key="dept-new-strategy-chat", icon=":material/chat:")
     items = {key:row for key,row in library.items() if (key in removed) == (scope == "removed")
              and query in " ".join([key, *row[:2], row[2].get("source_question", ""), row[2].get("topic", "")]).casefold()}
     if not items:
@@ -203,8 +212,10 @@ def _strategies():
     kind, label, record = items[selected]
     record = resolve_strategy_record(selected, record)
     with st.container(border=True):
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.badge(kind, color="gray" if selected in removed else "blue")
+            st.caption(selected)
         st.write(label)
-        st.caption(f"{kind} · {selected}")
         if message := record.get("backtest_unavailable"):
             st.info(message)
         if record.get("assistant_draft"):
@@ -231,18 +242,35 @@ def _strategies():
         elif selected.startswith("VF-"):
             report = vibe_reports.load(selected)
             metrics = report["factor"]["metrics"]
-            st.write(tr("扣費回報", "Net return") + f"　{metrics['return_pct']:+.2f}%　"
-                     + tr("最大回撤", "Maximum drawdown") + f"　{metrics['max_drawdown_pct']:.2f}%")
+            with st.container(horizontal=True):
+                st.metric(tr("扣費回報", "Net return"), f"{metrics['return_pct']:+.2f}%")
+                st.metric(tr("最大回撤", "Maximum drawdown"), f"{metrics['max_drawdown_pct']:.2f}%")
         elif not record.get("backtest_unavailable"):
-            st.dataframe(department_ui._version_rows([record]), hide_index=True, alt=tr("所選版本的歷史表現", "Historical version performance"))
+            _version_performance(record)
         if record.get("source_job_id"):
             st.caption(tr("原對話", "Source conversation") + " · " + record["topic"])
-            st.button(tr("回原對話繼續", "Continue in the original chat"), key="dept-strategy-source",
-                      on_click=_continue, args=(record["conversation_id"], record["source_job_id"]))
-        if selected not in removed and supports(selected, record):
-            st.button(tr("設定回測", "Set up backtest"), key="dept-strategy-run", type="primary",
-                      on_click=stage_run, args=(selected,))
-        _membership("strategy", selected, selected in removed)
+        with st.container(horizontal=True, vertical_alignment="center"):
+            if selected not in removed and supports(selected, record):
+                st.button(tr("設定回測", "Set up backtest"), key="dept-strategy-run", type="primary",
+                          icon=":material/timeline:", on_click=stage_run, args=(selected,))
+            if record.get("source_job_id"):
+                st.button(tr("回原對話繼續", "Continue in the original chat"), key="dept-strategy-source",
+                          on_click=_continue, args=(record["conversation_id"], record["source_job_id"]))
+            _membership("strategy", selected, selected in removed)
+
+
+def _version_performance(record):
+    # The version label already includes the method, revision, target and review state.
+    st.caption(tr("回測期間", "Backtest period") + f" · {record.get('start') or '—'} – {record.get('end') or '—'}")
+    with st.container(horizontal=True):
+        holdout = record.get("holdout_return_pct")
+        st.metric(tr("留出期回報", "Holdout return"), "—" if holdout is None else f"{holdout:+.2f}%")
+        if record.get("full_return_pct") is not None:
+            st.metric(tr("全期回報", "Full return"), f"{record['full_return_pct']:+.2f}%")
+        st.metric(tr("最差回撤", "Worst drawdown"), f"{record['worst_drawdown_pct']:.2f}%")
+    with st.expander(tr("所選版本的歷史表現", "Historical version performance")):
+        st.dataframe(department_ui._version_rows([record]), hide_index=True,
+                     alt=tr("所選版本的歷史表現", "Historical version performance"))
 
 
 def _metric_rows(detail):
@@ -277,9 +305,11 @@ def _backtests():
 
 def show_strategy_department():
     sections = {"research":tr("研究成果", "Research results"), "backtests":tr("回測結果", "Backtest results"),
-                "strategies":tr("策略庫", "Strategy library"), "factors":tr("因子庫", "Factor library")}
-    section = st.segmented_control(tr("策略開發工作", "Strategy development"), list(sections), default="research",
-                                   required=True, format_func=sections.get, key="department-strategy-section")
+                "strategies":tr("策略庫", "Strategy library"), "factors":tr("因子庫", "Factor library"),
+                "quant":tr("量化研究室", "Quant lab"), "evidence":tr("投研驗證中心","Research validation")}
+    st.session_state.setdefault("department-strategy-section", "research")
+    section = st.segmented_control(tr("策略開發工作", "Strategy development"), list(sections), required=True,
+                                   format_func=sections.get, key="department-strategy-section", label_visibility="collapsed")
     if notice := st.session_state.pop("strategy_library_notice", None):
         st.success(notice)
     try:
@@ -290,6 +320,13 @@ def show_strategy_department():
             st.markdown(tr("[重播歷史新聞信號](?view=news-signal-replay)",
                            "[Replay historical news signals](?view=news-signal-replay)"))
             _backtests()
+        elif section == "quant":
+            from . import quant_ui
+            quant_ui.show()
+        elif section == "evidence":
+            from .evidence_ui import render
+            from runtime import storage_root
+            render(st,storage_root())
         elif section == "strategies":
             _strategies()
         else:

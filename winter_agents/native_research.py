@@ -288,6 +288,8 @@ def run_native_research(task, progress):
                                             news_handoff=task.get("news_handoff"), daily_source_reader=read_source_version,
                                             records_dir=run, max_steps=40, max_tool_calls=60, timeout_seconds=1800,
                                             progress=progress, on_analyst_dispatch=analyst_dispatch)
+                    if result_path.is_file():
+                        _register_reviews(run,progress,t)
             except Exception:
                 # Keep the ledger even when a provider outcome or process state is unknown.
                 # No exception text or private prompt belongs in the chat.
@@ -338,6 +340,31 @@ def run_native_research(task, progress):
     if status == "incomplete" and _safe_storage_path(local_path).is_file():
         ref["local_stock_report"] = json.loads(local_path.read_bytes())
     return ref
+
+
+def _register_reviews(run,progress,t):
+    # Tracking is independent of the immutable research result and its paid-call ledger.
+    try:
+        data=json.loads((run/"result.json").read_bytes())
+        if data.get("status")!="completed":
+            return
+        if data.get("company_reviews"):
+            from early_winter.analyst_track import sync_analyst_track
+            sync_analyst_track(RUNS.parents[2],run_dir=run)
+    except Exception:
+        progress(t("分析師績效登記未完成，可從研究部重新核對。","Analyst tracking needs a retry in Market research."))
+    if RUNS.name!="investment_agent_runs" or RUNS.parents[2].name!="engine":
+        return
+    try:
+        from .evidence_analyst_auto import register_completed, REASONS
+        summary=register_completed(RUNS.parents[3],run)
+        origins=summary.get("origins",{})
+        note="、".join(REASONS[key]+" × "+str(n) for key,n in summary["reasons"].items())
+        progress(t(f"財務預測已鎖定 {summary['locked']} 筆，其中明確預測 {origins.get('explicit',0)}、"
+                   f"模型情境 {origins.get('scenario',0)}、機械趨勢 {origins.get('mechanical',0)}。"+note,
+                   f"Locked {summary['locked']} financial forecasts. See analyst outcomes for eligibility."))
+    except Exception:
+        progress(t("財務預測登記未完成，研報已保留。","Financial forecast registration failed. The report was retained."))
 
 
 def project_native_artifact(artifact):
@@ -483,6 +510,15 @@ def project_native_artifact(artifact):
                 figures.append(f"- **{presentation['label']}** ({eid})　{presentation['highlights']}")
         if figures:
             sections.append(t("### 財報數字", "### Filing figures") + "\n\n" + "\n".join(figures))
+        if result.get("finance_records"):
+            from .analyst_finance_report import section
+            sections.append(section(result["finance_records"],t))
+        if result.get("quality_checks"):
+            from .analyst_finance_report import quality_section
+            sections.append(quality_section(result["quality_checks"],t))
+        if result.get("disputes"):
+            from early_winter.analyst_disputes import summary as summarize_disputes
+            sections.append(summarize_disputes(result["disputes"],t))
         prior_reviews = set()
         for review in result.get("company_reviews", []):
             # Saved single-reviewer reports predate the public analyst field.
@@ -517,6 +553,8 @@ def project_native_artifact(artifact):
                 lines.append(f"**{t('甚麼會令人物改判', 'What would change the assessment')}**　{follow_up['reconsider_if']}")
             sections.append("  \n".join(lines))
         gap_labels = {"insufficient_review_budget": t("本輪預算不足，未送出人物評閱。", "The budget was insufficient for this review."),
+                      "calculation_unavailable": t("計算條件或樣本不足，未採用數值判斷。", "The calculation could not be verified from the supplied inputs."),
+                      "calculation_mismatch": t("文字中的指標、單位或解讀未通過核對。","The reported figures, units or interpretation failed verification."),
                       "no_eligible_evidence": t("缺少截止時間前可用的來源。", "No eligible source was available by the cutoff."),
                       "analyst_abstained": t("資料不足以提出有引用的評閱。", "The evidence was insufficient for a cited assessment.")}
         for gap in result.get("analyst_gaps", []):

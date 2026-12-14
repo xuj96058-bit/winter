@@ -51,6 +51,19 @@ def _schedule(schedule):
             st.rerun()
 
 
+def _session_window(item):
+    """Use the proposal's archived exchange calendar, never today's wall clock."""
+    if not item.get("intent"):
+        return None
+    session = item.get("market_session")
+    valid = session.get("valid_before_expiry") if isinstance(session, dict) else None
+    if valid is False:
+        return "observation"
+    if valid is True:
+        return "regular"
+    return "unknown"
+
+
 def _record_view(records):
     if not records:
         st.info(tr("所選日期沒有可重播的新聞。", "No archived news was eligible in this period."))
@@ -59,11 +72,22 @@ def _record_view(records):
         event = records[index]["event"]
         return " · ".join(str(item) for item in (event.get("symbol"), event.get("title") or event.get("event_id")) if item)
 
+    windows = [_session_window(item) for item in records]
+    labels = {
+        None: "—",
+        "regular": tr("涵蓋正常時段", "Regular session covered"),
+        "observation": tr("僅供觀察", "Observation only"),
+        "unknown": tr("時段未能核實", "Session unknown"),
+    }
+    if any(windows):
+        st.caption(tr("擬單有效期", "Proposal windows") + "　·　" + "　·　".join(
+            f"{labels[key]} {windows.count(key)}" for key in ("regular", "observation", "unknown")))
     table = []
-    for item in records:
+    for item, window in zip(records, windows):
         event, strategy, risk = item["event"], item["strategy"], item["risk"]
         table.append({
             tr("標的", "Symbol"): event.get("symbol"),
+            tr("擬單有效期", "Proposal window"): labels[window],
             tr("新聞", "News"): event.get("title"),
             tr("策略動作", "Strategy action"): _code(strategy.get("action")),
             tr("風控結果", "Risk decision"): _code(risk.get("status")),
@@ -72,11 +96,20 @@ def _record_view(records):
             tr("止損（USD）", "Stop (USD)"): risk.get("stop_loss"),
             tr("止盈（USD）", "Target (USD)"): risk.get("take_profit"),
         })
-    st.dataframe(table, hide_index=True, alt=tr("各則新聞的策略判斷與歷史風控價位", "Strategy decision and historical risk levels for each news event"))
+    st.dataframe(table, hide_index=True, alt=tr("新聞擬單的交易時段、策略判斷及歷史風控價位",
+                                               "Proposal windows, strategy decisions and historical risk levels"))
     selected = st.selectbox(tr("核對一則新聞", "Inspect a news event"), range(len(records)), format_func=label)
     item = records[selected]
     event, strategy, risk = item["event"], item["strategy"], item["risk"]
     st.text(event.get("title") or event.get("event_id"))
+    if windows[selected] == "observation":
+        st.warning(tr("擬單在下一次正常開市前到期（含開市當刻），僅供觀察。",
+                      "The proposal expires at or before the next regular open. Observation only."))
+    elif windows[selected] == "unknown":
+        st.caption(tr("未能核實交易所日曆，無法判斷擬單到期前是否涵蓋正常交易時段。",
+                      "The exchange calendar could not be verified. Regular session coverage is unknown."))
+    if expiry := (item.get("intent") or {}).get("expires_at"):
+        st.caption(tr("擬單到期", "Proposal expiry") + " · " + _stamp(expiry))
     if report := event.get("research_report"):
         _research_card(report, risk)
     if (item.get("intent") or {}).get("side") == "sell" and risk.get("manager"):
@@ -85,16 +118,14 @@ def _record_view(records):
     elif (item.get("intent") or {}).get("side") == "sell":
         st.caption(tr("賣出擬單只預留期初持股。平倉擬單沒有另設止盈止損，預計賣出款項尚未計入現金。",
                       "A sell intent reserves opening shares. It closes the position, so it has no exit targets and generates no cash proceeds."))
-    if session := item.get("market_session"):
+    session = item.get("market_session")
+    if item.get("intent") and isinstance(session, dict):
         if session.get("state") in ("open", "closed"):
             session_name = (tr("正常交易時段內", "Regular session open") if session["state"] == "open" else
                             tr("正常交易時段外", "Outside regular session"))
             st.caption(tr("擬單建立時", "When proposed") + " · " + session_name)
         if session.get("next_open_at"):
             st.caption(tr("下一次正常開市", "Next regular open") + " · " + _stamp(session["next_open_at"]))
-        if session.get("valid_before_expiry") is False:
-            st.warning(tr("擬單在下一次正常開市前到期，僅供觀察。",
-                          "This proposed order expires before the next regular session opens. Observation only."))
     st.caption(tr("發布", "Published") + " · " + str(event.get("published_at") or "—")
                + "　/　" + tr("可用時間", "First available") + " · " + str(event.get("available_at") or "—"))
     if event.get("event_type") == "weekly_sector_news":

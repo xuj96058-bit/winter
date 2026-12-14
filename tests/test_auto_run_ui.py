@@ -67,6 +67,7 @@ class AutoRunView(unittest.TestCase):
     def test_entry_and_controls(self):
         page = AppTest.from_file(str(APP), default_timeout=45).run()
         self.assertFalse(page.exception)
+        page.sidebar.button(key="workspace-destination-Agent 對話").click().run()
         self.assertTrue(page.button(key="winter_auto_launcher"))
         self.assertTrue(page.sidebar.button(key="workspace-destination-自動運行"))
         self.assertEqual(self.writes, [])

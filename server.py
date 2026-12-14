@@ -107,7 +107,7 @@ class Handler(NewsHandler):
                 self.send_bytes(200, (ROOT / "static/index.html").read_bytes(), "text/html; charset=utf-8")
             elif path in ("/api/health", "/health"):
                 self.output({"service": "winter-commander", "installation": str(ROOT), "status": "ready",
-                             "workspace": "assistant-departments",
+                             "workspace": "assistant-departments", "paper_automation": 1,
                              "forward_workers": self.server.forward_monitor.snapshot(),
                              "daily_news_worker": self.server.daily_news.snapshot()["worker_online"]})
             elif path == DAILY_NEWS_PATH:
@@ -354,6 +354,10 @@ def _serve(httpd, args, url, open_browser):
         daily_monitor = start_monitor(coordinator=httpd.a5)
         httpd.forward_monitor = start_forward_monitor()
         httpd.daily_news = start_daily_news(args.state_dir.resolve(), httpd.news_db)
+        from winter_agents.evidence_ops import start as start_evidence_monitor
+        evidence_monitor = start_evidence_monitor(storage_root())
+        from winter_agents.automation_service import start as start_automation
+        automation = start_automation(httpd.a5.workflow)
         try:
             if open_browser:
                 webbrowser.open(url)
@@ -361,6 +365,8 @@ def _serve(httpd, args, url, open_browser):
         except KeyboardInterrupt:
             return 0
         finally:
+            automation.set()
+            evidence_monitor.set()
             httpd.daily_news.set()
             httpd.forward_monitor.set()
             daily_monitor.set()

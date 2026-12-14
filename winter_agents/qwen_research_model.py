@@ -71,13 +71,30 @@ def _grammar_schema(spec):
     return result
 
 
+def _review_schema(allowed=()):
+    ref={"type":"string"}
+    if allowed:
+        ref["enum"]=list(allowed)
+    reply = _object(dict(signal={"type":"string","enum":["bullish","bearish","neutral"]},
+                         confidence={"type":"number"},reasoning={"type":"string"},
+                         evidence_ids={"type":"array","items":ref},
+                         abstained={"type":"boolean"}))
+    reply["properties"]["follow_up"] = _object(dict(question={"type":"string"},
+        reconsider_if={"type":"string"},evidence_ids={"type":"array","items":ref}))
+    return reply
+
+
+def _financial_review(definitions):
+    return len(definitions)==1 and definitions[0]["name"]=="calculate_finance"
+
+
 def _tool_envelope(definitions, choice):
     if choice == "none":
         return None
     calls = [_object(dict(name={"const": tool["name"]}, arguments=_grammar_schema(tool["parameters"])))
              for tool in definitions if not isinstance(choice, dict) or tool["name"] == choice["name"]]
     if choice == "auto":
-        calls.append(_object(dict(text={"type": "string"})))
+        calls.append(_review_schema() if _financial_review(definitions) else _object(dict(text={"type": "string"})))
     return calls[0] if len(calls) == 1 else {"oneOf": calls}
 
 
@@ -92,7 +109,9 @@ def _prompt(history, definitions, choice):
                         'Historical calls and tool responses appear in the native tool tags. Use their feedback; '
                         'a rejected lookup returned no evidence. Return the next selected action as JSON.')
         if choice == "auto":
-            instruction += ' An ordinary text response uses {"text":"..."}.'
+            instruction += (' An analyst review is a direct JSON object with signal, confidence, reasoning, '
+                            'evidence_ids and abstained.' if _financial_review(definitions)
+                            else ' An ordinary text response uses {"text":"..."}.')
         exposed = [dict(name=t["name"], description=t["description"], parameters=t["parameters"])
                    for t in definitions if not isinstance(choice, dict) or t["name"] == choice["name"]]
         instruction += "\nAvailable functions:\n" + _json(exposed)
@@ -149,6 +168,7 @@ def _wait_for_slot(deadline):
 
 
 class QwenResearchModel:
+    supports_analyst_tools = True
     provider = "local_qwen"
     model = MODEL_NAME
 
@@ -208,6 +228,14 @@ class QwenResearchModel:
             raise InvestmentAgentModelError("local_model_unavailable")
         defs = prepared["definitions"]
         schema = _tool_envelope(defs, tool_choice)
+        if tool_choice=="none" and any(m.get("type")=="function_call" and
+                m.get("name")=="calculate_finance" for m in messages):
+            first = next((m.get("content") for m in messages if m.get("role")=="user"),"")
+            try:
+                allowed = [s["id"] for s in json.loads(first)["sources"] if re.fullmatch(r"E[1-9]\d*",s["id"])]
+            except (KeyError,TypeError,ValueError):
+                allowed = []
+            schema = _review_schema(allowed)
         receipt = dict(provider=self.provider, model=MODEL_NAME, request_sha256=digest, status="running",
                        tool_count=len(defs), context_size=prepared["context"], cost_usd=0.0)
         path = None
@@ -255,6 +283,9 @@ class QwenResearchModel:
         if choice == "none":
             return dict(output=[dict(role="assistant", content=text)], calls=[], text=text)
         item = json.loads(text)
+        if choice=="auto" and _financial_review(definitions) and isinstance(item,dict) and "signal" in item:
+            validate(item,_review_schema())
+            return dict(output=[dict(role="assistant",content=text)],calls=[],text=text)
         if isinstance(item, dict) and set(item) == {"text"} and choice == "auto" and isinstance(item["text"], str) and item["text"].strip():
             return dict(output=[dict(role="assistant", content=item["text"])], calls=[], text=item["text"])
         if not isinstance(item, dict) or set(item) != {"name", "arguments"} or not isinstance(item["arguments"], dict):

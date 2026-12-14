@@ -121,6 +121,34 @@ def _show_source(row, expanded, as_of):
                            url, key="daily_link_" + row["version_id"])
 
 
+def _quality_panel():
+    from .evidence_quality import snapshot
+    if not st.toggle(tr("檢查各來源的內容與漏收日期", "Check source coverage and unobserved days"),
+                     key="winter_daily_coverage"):
+        return
+    audit = snapshot()
+    if not audit["sources"]:
+        st.warning(tr("暫時未有可核對的收集紀錄。", "No collection receipts available."))
+        return
+    names = {"overdue":("本輪尚未檢查","Overdue"),"failed":("失敗","Failed"),
+             "unseen":("未檢查","No receipt"),"partial":("部分或受限","Partial or capped"),
+             "mixed":("部分只有通知","Mixed coverage"),"empty":("沒有新項目","No new items"),
+             "notice_only":("只有通知","Notices only"),"text":("有可用文字","Text available")}
+    rows = [{tr("來源","Source"):r["id"], tr("狀態","State"):tr(*names[r["state"]]),
+             tr("有紀錄日／已過日","Checked / elapsed days"):f"{r['checked_windows']} / {r['finished_windows']}",
+             tr("最近檢查","Last check"):_hk(r["checked"]),
+             tr("最近有文字","Last usable text"):_hk(r["last_text"]),
+             tr("文字／選取","Text / selected"):f"{r['usable']} / {r['selected']}",
+             tr("缺紀錄日期","Unobserved dates"):", ".join(r["unobserved_days"]) or "—"}
+            for r in sorted(audit["sources"], key=lambda r:r["state"] in {"text","empty"})]
+    if audit["finished_windows"]:
+        st.caption(tr("已結束的來源日中有收集紀錄的比例（包括失敗）", "Daily checks recorded, including failed attempts")
+                   + f"  {audit['checked_windows']} / {audit['finished_windows']}  ·  {audit['receipt_rate_pct']}%")
+    st.caption(tr("香港時間每日 08:00 起算。文字可為摘要或節錄。缺紀錄只計近 30 天首次觀察後已結束的日期，無法證明當日一定漏收。",
+                  "Windows begin at 08:00 Hong Kong time. Text may be partial. Missing receipts count completed days after first observation within 30 days."))
+    st.dataframe(rows, hide_index=True, width="stretch",alt=tr("來源覆蓋與記錄日期","Coverage by publisher"))
+
+
 def show_daily_events():
     from .daily_news_events import iter_event_versions
 
@@ -154,6 +182,7 @@ def show_daily_events():
         st.caption(tr("上輪來源收集", "Last collection") + " · "
                    + tr("不可用", "Unavailable") + f" {coverage.get('unavailable', 0)} · "
                    + tr("部分完成", "Partial") + f" {coverage.get('partial', 0)}")
+    _quality_panel()
     _company_lists()
     symbol = st.text_input(tr("按股票代號篩選事件", "Filter events by ticker"), key="daily_news_event_symbol").strip().upper()
     if symbol != st.session_state.get("daily_news_filters"):

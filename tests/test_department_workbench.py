@@ -106,6 +106,7 @@ render_section_navigation(page, departments=True)
                     app.run()
                     self.assertFalse(app.exception)
                     if not legacy:
+                        app.sidebar.button(key="workspace-destination-Agent 對話").click().run()
                         self.assertEqual(app.title[0].value, "助手")
                         app.segmented_control(key="agent_conversation_mode").set_value("研究任務").run()
                         self.assertFalse(app.exception)
@@ -136,6 +137,7 @@ render_section_navigation(page, departments=True)
               patch("winter_agents.a1.list_editions", return_value=[])):
             app = AppTest.from_file(str(ROOT / "engine" / "winter_app.py"), default_timeout=45).run()
             self.assertFalse(app.exception)
+            app.sidebar.button(key="workspace-destination-Agent 對話").click().run()
             self.assertEqual(app.title[0].value, "助手")
             keys = ["workspace-destination-Agent 對話", "workspace-destination-研究成果",
                     "ew_settings_link", "ew_library_link"]

@@ -1,5 +1,6 @@
 """Immutable public headline versions observed by Winter's publisher collector."""
 import json
+import re
 
 from early_winter_news.news_store import _signature
 from . import vibe_news as news
@@ -38,15 +39,25 @@ def _project(raw):
         return None
     url = news._public(raw.get("url"))
     host = news._host(url)
-    if not url.startswith("https://") or not any(host == h or host.endswith("." + h) for h in HOSTS[sid]):
+    direct_pdf = (sid == "costco_ir" and re.fullmatch(
+        r"https://s201\.q4cdn\.com/287523651/files/doc_news/"
+        r"Costco-Wholesale-Corporation-Reports-[A-Za-z]+-Sales-Results-[0-9]{4}\.pdf", url))
+    if direct_pdf and raw.get("supporting_url") != url:
+        return None
+    if not direct_pdf and (not url.startswith("https://") or not any(
+            host == h or host.endswith("." + h) for h in HOSTS[sid])):
         return None
     b = {k:raw.get(k) or "" for k in _FIELDS}
     b["url"] = url
     if raw.get("supporting_url"):
         supporting = news._public(raw["supporting_url"])
         digest = raw.get("supporting_sha256", "")
-        if (sid != "costco_ir" or not supporting.startswith("https://s201.q4cdn.com/287523651/files/doc_news/")
-                or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest)):
+        valid = sid == "costco_ir" and supporting.startswith("https://s201.q4cdn.com/287523651/files/doc_news/")
+        if sid == "hkex_announcements":
+            from .publisher_documents import HKEX_DOC
+            valid = HKEX_DOC.fullmatch(url) and (supporting == url if url.endswith(".pdf") else re.fullmatch(
+                re.escape(url.rsplit("/", 1)[0]) + r"/[0-9]{5,12}/[0-9]{12,17}\.pdf", supporting))
+        if not valid or not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
             raise ValueError("Invalid publisher attachment")
         b.update(supporting_url=supporting, supporting_sha256=digest)
     if (not all(isinstance(v,str) for v in b.values()) or not b["title"].strip()
