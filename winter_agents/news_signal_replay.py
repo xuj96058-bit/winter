@@ -99,13 +99,16 @@ def manager_policy():
 
 
 def _calculate(events, capital, opening_symbol, opening_shares, cutoff, *, decision_at=None, prior_intents=(),
-               manager=False, policy=None):
+               manager=False, policy=None, paper_book=None):
     if manager:
         from . import investment_research
         from .equity_etfs import exposure_group
         policy = manager_policy() if policy is None else policy
     remaining = capital
+    held_now = (paper_book or {}).get("positions", {})
+    marked = (paper_book or {}).get("marks", {})
     outstanding = {}
+    booked = set((paper_book or {}).get("pending", {}))
     handled_events = set()
     prices = {}
     records = []
@@ -113,6 +116,8 @@ def _calculate(events, capital, opening_symbol, opening_shares, cutoff, *, decis
     for proposal in prior_intents:
         handled_events.add(proposal["event_id"])
         expiry = _stamp(proposal["expires_at"])
+        if paper_book is not None and proposal["id"] not in booked:
+            continue
         if decision_at and expiry > decision_at:
             reserved = Decimal(str(proposal["reserved_cash"]))
             remaining -= reserved
@@ -142,7 +147,7 @@ def _calculate(events, capital, opening_symbol, opening_shares, cutoff, *, decis
             event = dict(event, research_report=investment_research.build_report(event, as_of=observed))
         actionable = event.get("direction") in ("buy", "sell") and bool(symbol)
         bars, source = history(symbol, observed) if actionable else ({}, {})
-        held = opening_shares if symbol == opening_symbol else 0
+        held = held_now.get(symbol, 0) if paper_book is not None else (opening_shares if symbol == opening_symbol else 0)
         others = capital - remaining
         related = Decimal(0)
         sector = None
@@ -150,6 +155,13 @@ def _calculate(events, capital, opening_symbol, opening_shares, cutoff, *, decis
             sector = exposure_group(symbol)
             related = sum((reserve for ticker, (_, reserve) in outstanding.items()
                            if ticker != symbol and exposure_group(ticker) == sector), Decimal(0))
+        if paper_book is not None and actionable:
+            for ticker, shares in held_now.items():
+                if ticker != symbol:
+                    value = Decimal(str(marked[ticker])) * shares
+                    others += value
+                    if manager and exposure_group(ticker) == sector:
+                        related += value
         missing_valuation = False
         if actionable and opening_shares and symbol != opening_symbol:
             try:
@@ -179,6 +191,11 @@ def _calculate(events, capital, opening_symbol, opening_shares, cutoff, *, decis
                          timedelta(hours=news_signal_risk.DEFAULT_POLICY["max_event_age_hours"]))
             if expiry <= observed:
                 reason = "expired_evidence"
+            elif decision_at and source.get("archive") == "daily_equity_snapshot":
+                from .news_signal_market import proposal_session
+                market_window = proposal_session(source, observed.isoformat(), expiry.isoformat())
+                if not market_window or not market_window.get("valid_before_expiry"):
+                    reason = "no_executable_session" if market_window else "unverified_price"
             if reason:
                 risk = dict(risk, status="blocked", reason=reason, quantity=0, position_value=0,
                             estimated_cash_required=0, limit_reasons=[reason])

@@ -26,6 +26,23 @@ class DepartmentCommandTests(unittest.TestCase):
         self.assertEqual(result["department_references"][0]["version"], result["revision_id"])
         self.assertIsNone(tools.dispatch("按這個債券估值下單", options={"autonomous_research": True}))
 
+    def test_supplied_etf_scenario_is_local_and_named_analyst_gets_historical_risk(self):
+        q = '試算 ETF {"weights_pct":[35,15],"daily_multiples":[2,-2],"returns_pct":[-10,10]}'
+        result = self.run_question(q)
+        self.assertEqual(result["status"],"completed",result["summary"])
+        self.assertEqual(result["department"],"research")
+        self.assertEqual(result["detail"]["funds_pct"],[-4,-4])
+        self.assertIn("40.00% / 100.00%",result["markdown"])
+        self.assertIn("35% × +2 → -4.00%",result["markdown"])
+        self.assertIn("本機試算",result["markdown"])
+        self.assertTrue(result["detail"]["hypothetical"])
+        self.assertNotEqual(self.run_question(q.replace("35,15","110,15"))["status"],"completed")
+        config={"autonomous_research":True,"research_mode":"investment_research"}
+        self.assertIsNone(tools.dispatch("請分析師計算 AAPL 的 VaR",options=config))
+        self.assertIsNone(tools.dispatch("請 Taleb 計算 AAPL 的 VaR",options=config))
+        self.assertIsNone(tools.dispatch("請 Taleb 覆核 "+q,options=config))
+        self.assertEqual(tools.dispatch("計算組合 VaR",options=config)["department"],"risk")
+
     def test_archive_risk_uses_only_price_window_at_cutoff(self):
         result = self.run_question("計算VaR，XLK 60%、XLV 40%，使用60個交易日", "2024-05-05")
         self.assertEqual(result["status"], "completed", result["summary"])

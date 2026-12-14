@@ -54,7 +54,9 @@ class AssistantWorkspaceTests(unittest.TestCase):
         return []
 
     def test_home_results_saved_version_and_followup(self):
-        app = AppTest.from_file(str(APP), default_timeout=30).run()
+        app = AppTest.from_file(str(APP), default_timeout=30)
+        app.query_params["view"] = "assistant"
+        app.run()
         self.assertFalse(app.exception)
         self.assertEqual(app.title[0].value, "助手")
         self.assertTrue(app.chat_input(key="winter_a5_prompt"))

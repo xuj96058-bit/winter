@@ -520,6 +520,8 @@ def set_risk_supervision(key, revision, enabled):
 
     def update(current, conn):
         _claim_execution_mode(current, conn, "forward_paper")
+        from . import paper_mandates
+        paper_mandates.invalidate(current, _now())
         if verdict:
             current["review"] = verdict
             if not current["account"]:
@@ -759,7 +761,18 @@ def forward_update(key,revision):
             supervised = x.get("risk_supervision", True) and not winding_down
             preblocked=bool(supervised and decision and _opening_breach(x,acc,bars))
             prev=acc["last_day"]
-            approved = {o["symbol"]: o for o in (decision or {}).get("orders", ()) if o.get("approved_at")}
+            from . import paper_mandates
+            approved = {}
+            for order in (decision or {}).get("orders", ()):
+                if not order.get("approved_at"):
+                    continue
+                # Apply exactly the same opening slippage as the accounting engine.
+                side = 1 if order["side"] == "buy" else -1
+                price = bars[order["symbol"]]["open"] * (1 + side * spec["slippage_bps"] / 10000)
+                if paper_mandates.fill_allowed(x, order, price, quotes.opens(day)):
+                    approved[order["symbol"]] = order
+                else:
+                    order["outcome"] = "paper_limit_exceeded"
             acc,j=book.apply_bar(acc,day,bars,decision if approved and not preblocked else None,previous_day=prev,
                                  commission_bps=spec["commission_bps"],slippage_bps=spec["slippage_bps"],
                                  approved_orders=approved)
@@ -769,8 +782,8 @@ def forward_update(key,revision):
                 for order in decision.get("orders", ()):
                     if order["symbol"] in filled:
                         filled[order["symbol"]]["order_id"] = order["id"]
-                    order["outcome"] = ("filled" if order["symbol"] in filled else
-                                        "not_executed" if order.get("approved_at") else "unconfirmed")
+                    order.setdefault("outcome", "filled" if order["symbol"] in filled else
+                                     "not_executed" if order.get("approved_at") else "unconfirmed")
                 j["order_previews"] = decision.get("orders", [])
                 x["pending"]=p=None
             x["account"]=acc; x["journal"].append(j); count+=1
@@ -790,8 +803,13 @@ def forward_update(key,revision):
         if prospective and not x["pending"] and now<quotes.opens(nxt):
             prospective["sealed_at"]=now.isoformat()
             prospective["orders"] = _order_previews(x, acc, prospective, snap["bars"][last])
+            from . import paper_mandates
+            for order in prospective["orders"]:
+                paper_mandates.apply(x, order, now)
             x["pending"]=prospective
-            _event(x,"signal_sealed","已產生 "+nxt+" 的模擬委託預覽，請逐筆確認。"); return
+            approved_count = sum(bool(o.get("approved_at")) for o in prospective["orders"])
+            _event(x, "signal_sealed", f"{nxt} 已授權 {approved_count} 筆本機模擬委託，其他委託須逐筆確認。")
+            return
         msg="已核算 "+str(count)+" 個新交易日。" if count else "行情已核對，帳本沒有新增交易日。"
         if x["pending"]: msg+=" 等待已封存指令的交易日收市。"
         else: msg+=" 沒有待執行指令；錯過開市的訊號不會補單。"

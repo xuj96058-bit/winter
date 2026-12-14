@@ -12,7 +12,7 @@ def tr(zh: str, en: str) -> str:
 
 
 def language_selector():
-    with st.container(key="ew-language"):
+    with st.container(key="ew-language", width="content"):
         st.selectbox(
             "語言 / Language", ("繁體中文", "English"), key="lang",
             bind="query-params", label_visibility="collapsed", filter_mode=None, width=118,

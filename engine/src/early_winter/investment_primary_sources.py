@@ -238,6 +238,9 @@ def _document(body, mime, url, title, stamp, symbol, issuer, form, query, *, ext
         if "html" not in mime.lower() and b"<html" not in body[:8192].lower():
             raise ValueError("expected_html_or_pdf")
         parser = _DisclosureHTML()
+        if form=="10-K" and fields.get("report_date"):
+            from .analyst_models_segments import segment_fields
+            fields.update(segment_fields(body,symbol,fields["report_date"],url))
         # Inline XBRL facts in the visible filing must remain; omit only its hidden metadata.
         html = re.sub(r"<ix:header\b[^>]*>.*?</ix:header\s*>", "", body.decode("utf-8", "replace"),
                       flags=re.I | re.S)
@@ -308,7 +311,9 @@ def _sec(reader, symbol, query, cutoff, limit, identity, docs, issues):
         if form == "6-K" and not DOCUMENT.search(str(rows["primaryDocDescription"][i])):
             continue
         candidates.append((stamp, i, form))
-    for stamp, i, form in sorted(candidates, reverse=True)[:6]:
+    want_annual=bool(re.search(r"10-?K\b|segments?\b|分部|SOTP",query,re.I|re.ASCII))
+    ordered=sorted(candidates,key=lambda item:(want_annual and item[2]=="10-K",item),reverse=True)
+    for stamp, i, form in ordered[:6]:
         accession, filename = rows["accessionNumber"][i], rows["primaryDocument"][i]
         if not re.fullmatch(r"\d{10}-\d{2}-\d{6}", accession) or not FILENAME.fullmatch(filename):
             continue

@@ -102,7 +102,7 @@ def load_sources(path: str | Path = DEFAULT_SOURCES) -> list[Source]:
         for source in sources:
             if (not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", source.id)
                     or source.id in seen or not _http_url(source.url)
-                    or source.format not in {"rss", "atom", "hkma_json", "apollo_html", "ubs_html", "blackrock_html", "jpm_html", "hkex_announcements"}
+                    or source.format not in {"rss", "atom", "hkma_json", "apollo_html", "ubs_html", "blackrock_html", "jpm_html", "hkex_announcements", "finra_html"}
                     or not isinstance(source.enabled, bool)
                     or not all(isinstance(v, str) and v.strip()
                                for v in (source.name, source.kind, source.region))):

@@ -39,6 +39,9 @@ def _bounded_get(session, url, limit):
                      headers={"User-Agent": "Winter Local Research (public issuer news)"}) as response:
         if response.status_code != 200:
             raise FeedFetchError(f"HTTP {response.status_code}")
+        declared = response.headers.get("Content-Length", "")
+        if declared.isdecimal() and int(declared) > limit:
+            raise FeedFetchError("Public source exceeded byte limit")
         chunks = bytearray()
         for block in response.iter_content(65536):
             chunks.extend(block)
@@ -110,7 +113,8 @@ def _sec(source, session, now):
     from early_winter.filing_financials import _pace_request
     symbol, cik = SEC[source.id]
     _pace_request()
-    data = json.loads(_bounded_get(session, source.url, 4 * 1024 * 1024))
+    # The JPM submission index alone is now larger than 4 MiB. Keep a hard decoded limit.
+    data = json.loads(_bounded_get(session, source.url, 8 * 1024 * 1024))
     if int(data["cik"]) != cik or symbol not in data["tickers"]:
         raise FeedFetchError("SEC issuer identity mismatch")
     rows = data["filings"]["recent"]
@@ -149,22 +153,47 @@ def _costco_detail(item, session, now):
     if item["url"] != "https://investor.costco.com" + path:
         return
     doc_url = ATTACHMENTS + f"{slug}-{pub.year}.pdf"
+    day, statement, digest = _monthly_pdf(session, doc_url, title, match[1])
+    if day != pub.date().isoformat():
+        raise FeedFetchError("Costco public attachment date differs")
+    item.update(summary=statement, content_scope="issuer_pdf_excerpt",
+                supporting_url=doc_url, supporting_sha256=digest)
+
+
+def _monthly_pdf(session, doc_url, title, month):
     from pypdf import PdfReader
     raw = _bounded_get(session, doc_url, 2 * 1024 * 1024)
     if not raw.startswith(b"%PDF-"):
         raise FeedFetchError("Costco public attachment was not a PDF")
     reader = PdfReader(BytesIO(raw))
     first_page = " ".join((reader.pages[0].extract_text() or "").split())
-    lead = re.match(r"^NEWS RELEASE\s+" + re.escape(title) + r"\s+" +
-                    re.escape(pub.date().isoformat()) + r"\b", first_page, re.I)
+    lead = re.match(r"^NEWS RELEASE\s+" + re.escape(title) + r"\s+(\d{4}-\d\d-\d\d)\b", first_page, re.I)
     if not lead:
         raise FeedFetchError("Costco public attachment title or date differs")
     sentence = re.search(r"\btoday reported net sales of \$[\d.]+ billion for the retail month of " +
-                         re.escape(match[1]) + r",[^;]{0,170}?\blast year\b", first_page[lead.end():], re.I)
+                         re.escape(month) + r",[^;]{0,170}?\blast year\b", first_page[lead.end():], re.I)
     if not sentence:
         raise FeedFetchError("Monthly sales statement missing from issuer attachment")
-    item.update(summary="Costco " + sentence[0] + ".", content_scope="issuer_pdf_excerpt",
-                supporting_url=doc_url, supporting_sha256=sha256(raw).hexdigest())
+    return lead[1], "Costco " + sentence[0] + ".", sha256(raw).hexdigest()
+
+
+def _costco_fallback(source, session, now, error):
+    """The issuer publishes monthly sales PDFs independently of the full RSS feed."""
+    previous = now.date().replace(day=1) - timedelta(days=1)
+    month = MONTHS[previous.month - 1]
+    title = f"Costco Wholesale Corporation Reports {month} Sales Results"
+    url = ATTACHMENTS + title.replace(" ", "-") + f"-{now.year}.pdf"
+    day, statement, digest = _monthly_pdf(session, url, title, month)
+    published = datetime.fromisoformat(day).date()
+    if (published.year, published.month) != (now.year, now.month) or published > now.date():
+        raise FeedFetchError("Costco monthly release date mismatch")
+    # Date precision only. Never construct a press-release URL or a time of publication.
+    # Observation time still gates availability, and the CDN path cannot trigger the IR rule.
+    row = dict(source_id=source.id, source_name=source.name, source_kind=source.kind, region=source.region,
+               title=title, published_at=day, summary=statement, content="", content_scope="issuer_pdf_excerpt",
+               url=url, supporting_url=url, supporting_sha256=digest, external_id=url)
+    return [row], {"detail_error": safe_collection_error(error), "fallback": "monthly_sales_pdf",
+                   "coverage": "Issuer monthly sales PDF only. The IR feed and other releases were unavailable."}
 
 
 def _bls_reference(source, session, now):
@@ -190,7 +219,12 @@ def _bls_reference(source, session, now):
             raise ValueError()
     except (ValueError, TypeError, InvalidOperation) as exc:
         raise FeedFetchError("Invalid BLS series observation") from exc
-    return dict(series_id=series_id, title=name, period=period, value=str(num), unit=unit, url=url, release_at=None)
+    month_gap = (now.year - int(period[:4])) * 12 + now.month - int(period[-2:])
+    values = {v for p, v in periods if p == period}
+    if len(values) != 1:
+        raise FeedFetchError("Ambiguous BLS period")
+    return dict(series_id=series_id, title=name, period=period, value=str(num), unit=unit, url=url,
+                release_at=None, age_months=month_gap, stale=month_gap > 2)
 
 
 def _save_reference(store, reference, observed):
@@ -214,21 +248,29 @@ def _save_reference(store, reference, observed):
     return dict(reference, observed_at=observed, first_observed_at=first)
 
 
-def _fetch(source, now, timeout):
+def _fetch(source, now, timeout, *, days=PUBLICATION_WINDOW, limit=6):
     with requests.Session() as session:
         session.trust_env = False
         if source.id in SEC:
             return _sec(source, session, now)
-        # FINRA's published RSS uses HTTP; the accepted article references must still be
-        # HTTPS links on finra.org. These regulatory headlines cannot trigger issuer rules.
         try:
             batch = fetch_source(source, timeout=timeout, session=session)
         except FeedFetchError as exc:
+            if source.id == "costco_ir":
+                return _costco_fallback(source, session, now, exc)
             if source.id not in BLS:
                 raise
-            return [], {"release_error": str(exc)[:160], "reference": _bls_reference(source, session, now)}
+            return [], {"release_error": safe_collection_error(exc), "reference": _bls_reference(source, session, now),
+                        "coverage": "Official BLS API series only. Release time and release text unavailable."}
         details = dict(getattr(batch, "diagnostics", {}))
         rows = [x.to_dict() if hasattr(x, "to_dict") else dict(x) for x in batch]
+        if source.id == "hkex_announcements":
+            from .publisher_documents import hkex_excerpts
+
+            selected, _ = _prepare(rows, source, now, days, limit)
+            details.update(hkex_excerpts(selected, lambda url, bound: _bounded_get(session, url, bound)))
+            if details["metadata_only"]:
+                details["detail_error"] = "IncompleteDocumentsError"
         if source.id == "costco_ir":
             for row in rows:
                 try:
@@ -279,6 +321,19 @@ def _settings(store):
     return schedules, last_ok
 
 
+def _catch_up_limit(source, last_observed, started, default_limit, options):
+    """After a missed daily window, revisit more published items without changing owner limits."""
+    if "limit_per_source" in options:
+        return int(options["limit_per_source"])
+    if not last_observed or source.id=="hkex_announcements":
+        return default_limit
+    try:
+        elapsed = (started.astimezone(timezone.utc).date() - vibe_news._stamp(last_observed).date()).days
+    except (TypeError, ValueError, OverflowError):
+        return default_limit
+    return min(60, default_limit * max(1, elapsed))
+
+
 def refresh(*, path=None, fetch=None, sources=None, now=None):
     """Collect public observations; POST/delivery integrations stay in their existing services."""
     started = now or datetime.now(timezone.utc)
@@ -296,8 +351,6 @@ def refresh(*, path=None, fetch=None, sources=None, now=None):
             options = json.loads(scheduled.get("options_json", "{}"))
             row = dict(id=source.id, name=source.name, kind=source.kind, url=source.url, returned=0,
                        eligible=0, added=0, updated=0, duplicates=0, last_success=last_ok.get(source.id))
-            if source.id in {"finra_news", "finra_notices"}:
-                row["transport_note"] = "HTTP RSS；僅收錄 FINRA 官方 HTTPS 原文連結，供監管動態觀察。"
             result["sources"].append(row)
             if not scheduled.get("enabled", source.enabled):
                 row.update(status="disabled", reason="disabled_in_source_settings")
@@ -311,10 +364,15 @@ def refresh(*, path=None, fetch=None, sources=None, now=None):
             if source.id not in versions.HOSTS:
                 row.update(status="unavailable", reason="source_has_no_verified_public_origin")
                 continue
-            limit = int(options.get("limit_per_source", 15 if source.kind=="company" else 6))
+            # Cover the entire current FINRA page by default while respecting explicit user limits.
+            default_limit = 40 if source.format == "finra_html" else 15 if source.kind == "company" else 6
+            limit = _catch_up_limit(source, last_ok.get(source.id), started, default_limit, options)
+            if limit > default_limit and "limit_per_source" not in options:
+                row.update(recovery_from=last_ok[source.id], recovery_limit=limit)
             days = int(options.get("max_age_days", PUBLICATION_WINDOW)) or 3650
             timeout = min(float(options.get("timeout", 6)), 12)
-            jobs.append((source, row, limit, days, pool.submit(fetch or _fetch, source, started, timeout)))
+            kwargs = {"limit": limit, "days": days} if fetch is None and source.id == "hkex_announcements" else {}
+            jobs.append((source, row, limit, days, pool.submit(fetch or _fetch, source, started, timeout, **kwargs)))
         for source, row, limit, days, job in jobs:
             try:
                 batch, details = job.result()
@@ -328,8 +386,12 @@ def refresh(*, path=None, fetch=None, sources=None, now=None):
                 else:
                     counts = {"added": 0, "updated": 0, "duplicates": 0}
                 row.update(**inspected, returned=len(batch), eligible=len(selected), **counts)
+                for key in ("coverage", "window_from", "window_to", "available", "gap",
+                            "pdf_excerpts", "ocr_excerpts", "metadata_only", "fallback"):
+                    if key in details:
+                        row[key] = details[key]
                 status = "ok" if selected else "empty"
-                if selected and (details.get("detail_error") or details.get("upstream_limited")):
+                if details.get("detail_error") or details.get("upstream_limited") or details.get("gap"):
                     status = "partial"
                 row["status"] = status
                 row["usable_text"] = usable_text_count(selected)
@@ -337,7 +399,8 @@ def refresh(*, path=None, fetch=None, sources=None, now=None):
                     row["upstream_limited"] = details["upstream_limited"]
                     row["reason"] = "upstream_results_capped"
                 if details.get("detail_error"):
-                    row["reason"] = "issuer_attachment_unavailable: " + details["detail_error"]
+                    row["reason"] = ("publisher_feed_unavailable: " if details.get("fallback")
+                                     else "issuer_attachment_unavailable: ") + details["detail_error"]
                 elif not selected:
                     if not batch:
                         row["reason"] = "empty_source_response"
@@ -348,11 +411,11 @@ def refresh(*, path=None, fetch=None, sources=None, now=None):
                     else:
                         row["reason"] = "no_eligible_dated_public_entries"
                 if selected:
-                    row["last_success"] = started.isoformat()
+                    row["last_success"] = observed.isoformat()
                 if details.get("reference"):
                     observed = (now or datetime.now(timezone.utc)).isoformat()
                     row.update(status="reference_only", release_error=details["release_error"],
-                               reason="release_feed_unavailable", last_success=observed,
+                               reason="release_feed_unavailable: " + (details["release_error"] or "UnknownError"),
                                reference=_save_reference(store, details["reference"], observed))
                 for key in counts:
                     result[key] += counts[key]
@@ -362,6 +425,7 @@ def refresh(*, path=None, fetch=None, sources=None, now=None):
             status = row["status"]
             record_collection(store, dict(row, fetched=row["returned"], selected=row["eligible"],
                 older_skipped=row.get("outside_window",0), error=row.get("reason") if status in {"unavailable","partial"} else None,
-                status={"unavailable":"error","reference_only":"partial"}.get(status,status)), run_at=started)
+                status={"unavailable":"error","reference_only":"partial"}.get(status,status)),
+                run_at=now or datetime.now(timezone.utc))
     result.update(unique_urls=len(urls), completed_at=(now or datetime.now(timezone.utc)).isoformat())
     return result

@@ -120,6 +120,12 @@ def run_once(*, strategy_kind=None, updating=nullcontext):
             except Exception as exc:
                 summary = _summarize_forward_error(exc)
                 _finish(account_id, session, now, error=summary)
+                if kind == "macro":
+                    from . import macro_review
+                    try:
+                        macro_review.failure(account_id, now)
+                    except Exception:
+                        logging.getLogger(__name__).exception("Could not record macro monitor failure")
                 key = (account_id, summary)
                 now_mono = monotonic()
                 if now_mono - _LAST_WARN.get(key, -1e9) >= _WARN_COOLDOWN_SEC:

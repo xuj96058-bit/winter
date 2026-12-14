@@ -25,11 +25,6 @@ def inference_slot(backend):
     if backend is not vibe_local_model:
         yield True
         return
-    if not backend._LOCK.acquire(blocking=False):
-        yield False
-        return
-    try:
-        with backend._machine_slot() as acquired:
-            yield acquired
-    finally:
-        backend._LOCK.release()
+    from .inference_queue import slot
+    with slot(backend) as acquired:
+        yield acquired

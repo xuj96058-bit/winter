@@ -170,6 +170,7 @@ def _selected_facts(row, question):
 
 def _source(row, subject, question):
     from .department_sources import _public_url
+    from .evidence_quality import NOTICES
     url = _public_url(row["url"])
     if not url:
         return None
@@ -178,7 +179,8 @@ def _source(row, subject, question):
                 url=url, kind="primary" if row.get("source_kind") in ("company", "official", "regulator", "central_bank") else "report",
                 origin="daily_news", symbols=sorted(row.get("symbols", ())), available_at=row["available_at"], processed_at=row["processed_at"],
                 event_type=row["event_type"], period=row.get("period"), excerpt=row.get("excerpt", "")[:550],
-                excerpt_kind=row["content_scope"], source_sha256=row["source_sha256"], facts=_selected_facts(row, question))
+                excerpt_kind=row["content_scope"], source_sha256=row["source_sha256"],
+                facts=[] if row["content_scope"] in NOTICES else _selected_facts(row, question))
 
 
 def daily_packet(question, cutoff, language, db_path):
@@ -312,6 +314,12 @@ def daily_packet(question, cutoff, language, db_path):
     if only_tracked and not priority and not explicit:
         summary = t("新聞部尚未保存本題所需的追蹤代號。請在新聞部填寫持倉或自選股名單。",
                     "No tickers are saved for this scope. Add holdings or watchlist tickers in News.")
+    from .evidence_quality import annotation, snapshot
+    health = snapshot(db_path, cutoff=deadline)
+    warning = annotation(health, evidence, t)
+    if warning:
+        summary += " " + warning
+    artifact["source_coverage"] = {"as_of":health["as_of"],"status":health["status"],"counts":health["counts"]}
     if asks_portfolio_impact(question):
         from .daily_news_exposure import aggregate_exposure
         affected = set().union(*(r["symbols"] for r in evidence))

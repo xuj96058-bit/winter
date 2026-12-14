@@ -18,7 +18,7 @@ from engine.modules.news.early_winter_news.ui_language import catalog_label
 def _section(label, choices, key):
     st.session_state.setdefault(key, next(iter(choices)))
     return st.segmented_control(label, list(choices), required=True,
-                                format_func=choices.get, key=key)
+                                format_func=choices.get, key=key, label_visibility="collapsed")
 
 
 def _source_schedules():
@@ -230,6 +230,7 @@ def show_news_department():
 def show_risk_department():
     from . import vibe_paper_risk, vibe_paper_ui
     sections = {"limits": tr("風控限額", "Risk limits"), "reviews": tr("策略審查", "Strategy reviews"),
+                "etf": tr("ETF 情境試算", "ETF scenarios"),
                 "manager": tr("經理逐筆審議", "Manager decisions"),
                 "long": tr("長期風控複核", "Long-term review"), "watch": tr("因子監測", "Factor monitoring")}
     page = _section(tr("風控部檢視", "Risk department view"), sections, "risk_department_section")
@@ -248,6 +249,9 @@ def show_risk_department():
                 st.session_state["risk_department_loaded"] = vibe_paper_risk.save_default_limits(
                     values, st.session_state["risk_department_loaded"])
                 st.success(tr("風控限額已儲存，新提案會套用這組數值。", "Risk limits saved for new proposals."))
+        elif page == "etf":
+            from .etf_scenario_ui import show_scenario
+            show_scenario()
         elif page == "reviews":
             vibe_paper_ui.show_desk(department="risk", section="review")
         elif page == "manager":

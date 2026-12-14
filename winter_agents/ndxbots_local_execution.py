@@ -108,7 +108,10 @@ class _LocalBook:
                      sizing_price=intent.get("sizing_price") or self.quote([leg["code"]])[leg["code"]]["price"],
                      price_condition=condition, created_at=self.at.isoformat(), expires_at=expires.isoformat(),
                      execution_date=self.plan["execution_date"])
-        self.pending["orders"].append(dict(terms, id=desk._hash(terms), status="awaiting_confirmation", approved_at=None))
+        from . import paper_mandates
+        order = dict(terms, id=desk._hash(terms), status="awaiting_confirmation", approved_at=None)
+        paper_mandates.apply(self.record, order, self.at)
+        self.pending["orders"].append(order)
         return terms["local_id"]
 
     def cancel(self, order_id):
@@ -140,6 +143,10 @@ class _LocalBook:
                 if (buy and b["low"] > limit) or (not buy and b["high"] < limit):
                     continue
                 price = min(price, limit) if buy else max(price, limit)
+            from . import paper_mandates
+            if not paper_mandates.fill_allowed(self.record, order, price, at):
+                order.update(status="blocked", reason="local_mandate_expired_or_limit")
+                return
             self._fill(order, price, at)
             return
 

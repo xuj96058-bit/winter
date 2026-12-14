@@ -1,4 +1,6 @@
 """Desktop control for the local news-to-intent scheduler."""
+from datetime import datetime, timezone
+
 import streamlit as st
 
 from early_winter.workbench.navigation import AUTO_RUN, navigate_main
@@ -46,10 +48,10 @@ def _unavailable(exc):
 
 
 def launch_control():
-    if st.button(tr("進入自動運行模式", "Enter automatic mode"), icon=":material/autoplay:",
-                 key="winter_auto_launcher",
-                 help=tr("啟用每日行情、新聞分析和研究擬單，並查看運行狀態。",
-                         "Enable daily market updates, news analysis and proposed orders, then open the status view.")):
+    if st.button(tr("啟用每日自動研究", "Enable daily automated research"), icon=":material/autoplay:",
+                 key="winter_auto_launcher", width="stretch",
+                 help=tr("從手動模式啟用時會先排入一輪行情更新、新聞分析及擬單研究，然後開啟運行狀態。",
+                         "Switching from manual queues a cycle of market updates, news analysis and proposal research, then opens the status view.")):
         try:
             chat_ui._api(API, {"enabled": True})
         except (OSError, ValueError) as exc:
@@ -71,10 +73,9 @@ def _market(data):
     if not market:
         st.caption(tr("尚未有本輪行情紀錄。", "No market update has been recorded for this cycle yet."))
         return
-    latest, expected, horizon = st.columns(3)
-    latest.metric(tr("最新行情交易日", "Latest price session"), market.get("latest_session") or "—")
-    expected.metric(tr("預期交易日", "Expected session"), market.get("expected_session") or "—")
-    horizon.metric(tr("日曆涵蓋至", "Calendar through"), market.get("calendar_through") or "—")
+    st.markdown(tr("預期交易日", "Expected session") + "　**" + str(market.get("expected_session") or "—") +
+                "**　 · 　" + tr("日曆涵蓋至", "Calendar through") + "　**" +
+                str(market.get("calendar_through") or "—") + "**")
     parts = [_label(market.get("status")), str(market.get("provider") or ""), str(market.get("calendar") or ""),
              ", ".join(market.get("symbols") or [])]
     st.caption(" · ".join(filter(None, parts)))
@@ -110,7 +111,8 @@ def _channels(data):
              tr("詳情", "Details"): " · ".join(filter(None, (source.get("reason"), source.get("transport_note"))))}
             for source in sources]
     with st.expander(tr("各來源收集結果", "Collection results by source")):
-        st.dataframe(rows, hide_index=True, width="stretch")
+        st.dataframe(rows, hide_index=True, width="stretch",
+                     alt=tr("各來源的收集狀態及新增數量", "Collection status and new items by source"))
         series = [source["reference"] for source in sources if source.get("reference")]
         if series:
             st.caption(tr("官方數據系列，未提供公告時間。下表顯示 Winter 實際取得數據的時間。",
@@ -118,24 +120,14 @@ def _channels(data):
             st.dataframe([{tr("系列", "Series"): ref.get("title") or ref.get("series_id"),
                            tr("期間", "Period"): ref.get("period"), tr("數值", "Value"): ref.get("value"),
                            tr("單位", "Unit"): ref.get("unit"), tr("實際收錄時間", "Observation time"): _stamp(ref.get("observed_at"))}
-                          for ref in series], hide_index=True, width="stretch")
+                          for ref in series], hide_index=True, width="stretch",
+                         alt=tr("官方數據系列與收錄時間", "Official series and observation times"))
         if other := channels.get("separate_channels"):
             st.caption(tr("獨立設定的渠道", "Channels configured separately") + "　" + " · ".join(other))
 
 
 def _results(data):
     st.subheader(tr("分析、風控及執行", "Analysis, risk and execution"), anchor=False)
-    analysis = data.get("analysis") or {}
-    if analysis:
-        st.caption(str(analysis.get("model") or "Qwen") + "　·　" +
-                   tr("已分析", "Reviewed") + f" {analysis.get('reviewed', 0)}　·　" +
-                   tr("超過時限", "Expired") + f" {analysis.get('expired', 0)}　·　" +
-                   tr("未完成", "Incomplete") + f" {analysis.get('failed', 0)}")
-        if routes := analysis.get("routes"):
-            st.caption("　·　".join(tr(*labels) + f" {routes.get(code, 0)}" for code, labels in _ROUTES.items()))
-        if analysis.get("already_processed"):
-            st.caption(tr("先前已處理的證據版本", "Previously processed evidence versions") +
-                       f"　{analysis['already_processed']}")
     counts = data.get("counts")
     if counts is not None:
         items = (("events", "新聞事件", "News events"), ("signals", "策略信號", "Signals"),
@@ -147,6 +139,19 @@ def _results(data):
         if counts.get("pending"):
             st.caption(tr("策略已決定，待完成風控計算", "Strategy decided, risk calculation pending") +
                        f"　{counts['pending']}")
+    else:
+        st.caption(tr("尚未有可顯示的分析結果。", "No analysis results are available yet."))
+    analysis = data.get("analysis") or {}
+    if analysis:
+        st.caption(str(analysis.get("model") or "Qwen") + "　·　" +
+                   tr("已分析", "Reviewed") + f" {analysis.get('reviewed', 0)}　·　" +
+                   tr("超過時限", "Expired") + f" {analysis.get('expired', 0)}　·　" +
+                   tr("未完成", "Incomplete") + f" {analysis.get('failed', 0)}")
+        if routes := analysis.get("routes"):
+            st.caption("　·　".join(tr(*labels) + f" {routes.get(code, 0)}" for code, labels in _ROUTES.items()))
+        if analysis.get("already_processed"):
+            st.caption(tr("先前已處理的證據版本", "Previously processed evidence versions") +
+                       f"　{analysis['already_processed']}")
     with st.container(horizontal=True):
         run_id = data.get("run_id")
         if run_id and st.button(tr("查看本輪逐則判斷", "Read decisions for this cycle"),
@@ -239,46 +244,104 @@ def _trading_traces(traces):
         st.caption(key)
 
 
+def _late(value):
+    try:
+        return (datetime.now(timezone.utc) - datetime.fromisoformat(value)).total_seconds() > 1200
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
+def _automation_link():
+    if st.button(tr("無人值守管理", "Manage automation"), key="auto_open_unattended",
+                 icon=":material/monitor_heart:", help=tr("前往模擬執行部的運行狀態", "Open health in paper execution")):
+        st.session_state.update(sim_venue="realtime", sim_unattended_control=True)
+        st.session_state.pop("auto-section", None)
+        navigate_main("模擬執行部")
+        st.rerun()
+
+
+def _overview(state, data, cycle, active):
+    enabled = state["enabled"]
+    mode = tr("自動模式已啟用", "Automatic mode enabled") if enabled else tr("手動模式", "Manual mode")
+    color = "blue" if enabled else "gray"
+    hour = state.get("daily_hour_hk", 8)
+    st.markdown(f"**{tr('每日研究', 'Daily research')}**　:{color}-badge[{mode}]")
+    status, schedule, prices = st.columns([1, 1.35, 1])
+    status.metric(tr("運行狀態", "Cycle status"), _label(state["state"]) if enabled else tr("待命", "Standby"))
+    if not enabled:
+        next_run = tr("未排程", "Unscheduled")
+    elif state["state"] == "running":
+        next_run = tr("本輪結束後更新", "After this run")
+    else:
+        next_run = _stamp(state.get("next_due_at")).removesuffix(" HKT")
+    schedule.metric(tr("下次執行（香港）", "Next run (HK)"), next_run)
+    market = data.get("market") or {}
+    latest = market.get("latest_session")
+    previous = (cycle.get("market") or {}).get("latest_session")
+    label = (tr("上輪行情交易日", "Previous price session") if previous and not latest else
+             tr("最新行情交易日", "Latest price session"))
+    prices.metric(label, latest or previous or "—")
+    details = []
+    if stage := state.get("current_stage"):
+        details.append(_label(stage))
+    details.append(tr("最近心跳", "Last heartbeat") + " · " + _stamp(state.get("heartbeat_at")))
+    if cycle.get("finished_at"):
+        details.append(tr("上次完成", "Last finished") + " · " + _stamp(cycle["finished_at"]))
+    st.caption("　 /　".join(details))
+    if state.get("last_error"):
+        st.warning(str(state["last_error"]))
+    elif state["state"] == "partial":
+        st.warning(tr("上輪只完成部分研究，請查看行情、來源及分析結果。",
+                      "The last cycle was incomplete. Check prices, sources and analysis results."))
+    if enabled and state["state"] == "running":
+        if not state.get("heartbeat_at") or _late(state["heartbeat_at"]):
+            st.warning(tr("缺少最近 20 分鐘的研究心跳，請檢查無人值守管理。",
+                          "No research heartbeat in the last 20 minutes. Check automation health."))
+    elif enabled and _late(state.get("next_due_at")):
+        st.warning(tr("研究已逾期超過 20 分鐘，請檢查無人值守管理。",
+                      "Research is over 20 minutes late. Check automation health."))
+    with st.container(horizontal=True):
+        if st.button(tr("切換至手動模式", "Switch to manual mode") if enabled else
+                     tr("啟用自動運行", "Enable automatic mode"), key="auto_change_mode", icon=":material/power_settings_new:",
+                     type="secondary" if enabled else "primary"):
+            chat_ui._api(API, {"enabled": not enabled})
+            st.rerun()
+        if st.button(tr("立即執行一輪", "Run a cycle now"), key="auto_run_cycle", disabled=not enabled or active,
+                     icon=":material/play_arrow:", type="primary" if enabled else "secondary"):
+            chat_ui._api(API + "/run", {})
+            st.rerun()
+        _automation_link()
+    st.caption(tr(f"啟用時會先排入一輪研究。之後只要 Winter 開啟，每日香港時間 {hour:02}:00 更新行情、分析新聞及評估擬單。下次啟動會保留設定。",
+                  f"Enabling queues one cycle. While Winter is running, it then reviews prices, news and proposals daily at {hour:02}:00 Hong Kong time. The mode persists across restarts."))
+    st.caption(tr("到「模擬執行部 → 無人值守管理」查看監察告警、備份及帳本，另行管理背景研究和模擬成交授權。",
+                  "Open Paper execution → Manage automation for alerts, backups, ledgers and separate permissions for background research and paper fills."))
+
+
 @st.fragment(run_every="15s")
 def show_auto_run():
     try:
         state = chat_ui._api(API)
-        enabled = state["enabled"]
-        active = state["state"] in ("running", "queued")
-        mode = tr("自動模式已啟用", "Automatic mode enabled") if enabled else tr("手動模式", "Manual mode")
-        st.markdown(f"**{mode}**")
-        hour = state.get("daily_hour_hk", 8)
-        st.caption(tr(f"Winter 開啟期間，每日香港時間 {hour:02}:00 更新行情與新聞。設定會保留至下次啟動。",
-                      f"While Winter is running, prices and news update daily at {hour:02}:00 Hong Kong time. The mode is remembered at startup."))
-        with st.container(horizontal=True):
-            if st.button(tr("切換至手動模式", "Switch to manual mode") if enabled else
-                         tr("啟用自動運行", "Enable automatic mode"), key="auto_change_mode", icon=":material/power_settings_new:",
-                         type="secondary" if enabled else "primary"):
-                chat_ui._api(API, {"enabled": not enabled})
-                st.rerun()
-            if st.button(tr("立即執行一輪", "Run a cycle now"), key="auto_run_cycle", disabled=not enabled or active,
-                         icon=":material/play_arrow:", type="primary" if enabled else "secondary"):
-                chat_ui._api(API + "/run", {})
-                st.rerun()
-        cycle = state.get("last_cycle") or {}
-        data = state.get("progress") or ({} if active else cycle)
-        fields = [(_label(state["state"]), _label(state.get("current_stage")) if state.get("current_stage") else ""),
-                  (tr("最近心跳", "Last heartbeat"), _stamp(state.get("heartbeat_at")))]
-        if enabled and not active and state.get("next_due_at"):
-            fields.append((tr("下次執行", "Next scheduled run"), _stamp(state["next_due_at"])))
-        if not active and cycle.get("finished_at"):
-            fields.append((tr("上次完成", "Last finished"), _stamp(cycle["finished_at"])))
-        st.caption("　 /　".join(" · ".join(filter(None, field)) for field in fields))
-        if state.get("last_error"):
-            st.warning(str(state["last_error"]))
+    except (OSError, ValueError) as exc:
+        _unavailable(exc)
+        _automation_link()
+        return
+    active = state["state"] in ("running", "queued")
+    cycle = state.get("last_cycle") or {}
+    data = state.get("progress") or ({} if active else cycle)
+    try:
+        with st.container(border=True, key="winter-auto-schedule"):
+            _overview(state, data, cycle, active)
+        with st.container(border=True, key="winter-auto-results"):
+            _results(data)
+            st.caption(tr("每日從公司披露辨識個股機會，每週比較板塊及行業股票 ETF。策略部決定買賣、觀望及止盈。風控經理按波動、資金和同板塊曝險決定股數及止損，執行部保存擬單。",
+                          "Daily disclosures generate stock candidates. Weekly research compares sector and industry equity ETFs. Strategy decides whether to enter or exit and sets take-profit. Risk sets size and stop using volatility, funds and related exposure. Execution saves proposals."))
+        with st.container(border=True, key="winter-auto-sources"):
+            _market(data)
+            _channels(data)
+        with st.container(border=True, key="winter-auto-sector"):
+            _sector(data)
         _trading_traces(state.get("local_trading_traces", []))
         from .sol_news_ui import render as show_news_comparison
         show_news_comparison()
-        st.caption(tr("每日從公司披露辨識個股機會，每週比較板塊及行業股票 ETF。策略部決定買賣、觀望及止盈。風控經理按波動、資金和同板塊曝險決定股數及止損，執行部保存擬單。",
-                      "Daily disclosures generate stock candidates. Weekly research compares sector and industry equity ETFs. Strategy decides whether to enter or exit and sets take-profit. Risk sets size and stop using volatility, funds and related exposure. Execution saves proposals."))
-        _market(data)
-        _channels(data)
-        _sector(data)
-        _results(data)
     except (OSError, ValueError) as exc:
         _unavailable(exc)

@@ -259,7 +259,10 @@ def _cycle(path, generation, started):
             extra_market[ticker] = dict(news_signal_market.market_status(symbols=(ticker,)), refresh_error=str(exc)[:180])
     progress["candidate_market"] = extra_market
     decision = _now()
-    capital = ledger._cash(ledger.DEFAULT_CAPITAL)
+    from .automation_book import current_news
+    paper_book = current_news() if path.resolve() == Path(ledger.DB_PATH).resolve() else None
+    capital = (ledger.Decimal(str(paper_book["cash"])) if paper_book is not None
+               else ledger._cash(ledger.DEFAULT_CAPITAL))
     if sector_events and decision >= ledger._stamp(weekly["entry_open"]):
         weekly.update(status="missed", disposition="entry_open_passed")
         sector_events, sector_state = [], None
@@ -268,7 +271,7 @@ def _cycle(path, generation, started):
     records, counts, remaining = dispatch("A3", "strategy.evaluate_news_signals",
         {"as_of": decision.isoformat(), "event_count": len(pending)},
         lambda: ledger._calculate(pending, capital, None, 0, decision, manager=True, policy=policy,
-                                  decision_at=decision, prior_intents=prior))
+                                  decision_at=decision, prior_intents=prior, paper_book=paper_book))
     sector_retry = weekly.get("status")=="retry"
     if sector_events:
         decisions = [r for r in records if r["event"].get("event_type")=="weekly_sector_news"]
@@ -289,6 +292,10 @@ def _cycle(path, generation, started):
                     reserved_cash=float(capital-remaining), records=records, observed_from=lower.isoformat(),
                     decision_at=decision.isoformat(), opening_symbol=None, opening_shares=0,
                     risk_policy=policy, coverage=coverage)
+    if paper_book:
+        snapshot.update(paper_account=paper_book["account"], paper_version=paper_book["version"],
+                        paper_authorized_at=paper_book["since"], paper_head=paper_book["head"],
+                        paper_generation=generation, opening_positions=paper_book["positions"])
     snapshot.update(sector=weekly, strategy_versions=dict(STRATEGY_VERSIONS))
     if trace:
         snapshot["trace_id"] = trace

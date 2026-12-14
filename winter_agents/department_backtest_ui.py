@@ -183,6 +183,19 @@ def _detail(identifier, metric_rows):
                     st.metric(label, f"USD {value:,.2f}")
     if rows := metric_rows(detail):
         st.dataframe(rows, hide_index=True, alt=tr("回測期間、扣費回報與最大回撤", "Backtest windows, net returns and drawdowns"))
+    if detail.get("settings") and detail.get("strategy_id"):
+        st.caption(tr("核對既有規則、時點及成交，再重跑雙倍成本。重現結果不代表通過樣本外驗證。",
+                      "Replay the rule, timing and fills with a double-cost control. Reproduction does not prove out-of-sample validity."))
+        if st.button(tr("獨立覆核這次回測", "Audit this backtest"),key="quant-recheck-"+identifier):
+            from . import quant_configured
+            with st.spinner(tr("正在重播封存規則","Replaying the archived rule")):
+                audit = quant_configured.review(identifier)
+            status = audit["status"]
+            if status == "matched":
+                st.success(tr("原始回測已重現","Original backtest matched"))
+            else:
+                st.warning(tr("證據有限或核對未通過","Insufficient or mismatched evidence"))
+            st.json(audit)
     if detail.get("markdown"):
         st.markdown(detail["markdown"])
     with st.expander(tr("規則與完整封存數據", "Rules and archived figures"), on_change="rerun") as expanded:
@@ -193,6 +206,12 @@ def _detail(identifier, metric_rows):
 
 
 def show_backtests(items_fn, metric_rows):
+    if st.toggle(tr("比較研究基準及壓力測試", "Compare research controls and stress tests"),
+                 key="dept-quant-controls", help=tr("保留回測清單，查看五套固定策略的驗收結果。",
+                    "Keep the archive and inspect the five predefined studies.")):
+        from . import quant_ui
+        quant_ui.show()
+        return
     records = [r for r in chat_ui._api(ARCHIVES) if r["department"] == "策略開發部"]
     sources = {r["kind"] for r in records}
     categories, assignments, deleted = collections.index(records)

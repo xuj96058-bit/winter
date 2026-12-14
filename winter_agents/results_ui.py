@@ -150,7 +150,7 @@ def _show_diff(before, after, previous, current):
 
 def show_tasks():
     topics = chat_ui._conversation_labels(chat_ui._api("/api/v1/conversations"))
-    search = st.text_input(tr("搜尋研究題目", "Search research topics"), type="search", key="winter_topic_search").strip().casefold()
+    search = st.text_input(tr("搜尋研究題目", "Search research topics"), type="search", placeholder=tr("題目關鍵字", "Topic keywords"), key="winter_topic_search").strip().casefold()
     visible = {cid:title for cid,title in topics.items() if not search or search in title.casefold()}
     if not visible:
         st.info(tr("沒有符合的研究題目。", "No matching research topics."))
@@ -216,7 +216,7 @@ def _archive_viewers():
 def show_archives(fixed_department=None):
     base = "/api/v1/research/archives"
     rows = chat_ui._api(base)
-    query = st.text_input(tr("搜尋封存題目", "Search the archive"), key="winter_archive_search", type="search").strip().casefold()
+    query = st.text_input(tr("搜尋封存題目", "Search the archive"), key="winter_archive_search", placeholder=tr("封存題目關鍵字", "Archive keywords"), type="search").strip().casefold()
     if fixed_department:
         department = DEPARTMENTS[fixed_department][0]
     else:
@@ -285,7 +285,7 @@ def show_department_results(department):
         return
     rows = chat_ui._api("/api/v1/research/assistant-results?department=" + department)
     query = st.text_input(tr("搜尋問題或對話名稱", "Search questions or conversation titles"),
-                          type="search", key=prefix + "-search").strip().casefold()
+                          type="search", placeholder=tr("輸入問題或對話關鍵字", "Question or conversation keywords"), key=prefix + "-search").strip().casefold()
     matches = {r["id"]: r for r in rows if query in (r["question"] + " " + r["topic"]).casefold()}
     if not matches:
         st.info(tr("沒有符合的助手問答。", "No matching assistant questions.") if query else
@@ -314,10 +314,14 @@ def show_department_results(department):
 
 
 def show_results():
-    modes = {"topics":tr("研究題目", "Research topics"), "archive":tr("部門封存成果", "Department archives")}
+    modes = {"topics":tr("研究題目", "Research topics"), "archive":tr("部門封存成果", "Department archives"),
+             "exam":tr("研究評估", "Research evaluation")}
     mode = st.segmented_control(tr("成果來源", "Results"), list(modes), format_func=modes.get,
-                                default="topics", required=True, key="winter_results_mode")
+                                default="topics", required=True, key="winter_results_mode", label_visibility="collapsed")
     if mode == "topics":
         show_tasks()
+    elif mode == "exam":
+        from .research_exam_ui import show_exam
+        show_exam()
     else:
         show_archives()

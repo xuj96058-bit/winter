@@ -260,6 +260,11 @@ def _source_detail(store, source_id, navigate):
 
 def show_sources(store, catalog, navigate):
     """Manage sources inside the original workbench's navigation and theme."""
+    if st.toggle(tr("用固定題庫評估研究記憶", "Evaluate research memory on a fixed benchmark"),
+                 key="winter_knowledge_exam"):
+        from winter_agents.research_exam_ui import show_exam
+        show_exam()
+        return
     st.caption(tr("新增書籍或交易經驗，保留原文、記憶與實驗之間可檢查的關聯。", "Add books or trading experiences and trace the links between original material, memories and experiments."))
     if notice := st.session_state.pop("ew_knowledge_notice", None):
         st.success(notice)

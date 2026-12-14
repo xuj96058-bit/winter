@@ -53,6 +53,18 @@ class DepartmentPages(unittest.TestCase):
         with self.assertRaises(ValueError):
             vibe_paper_risk.save_default_limits(vibe_paper_risk.DEFAULT_LIMITS, vibe_paper_risk.DEFAULT_LIMITS)
 
+    def test_daily_reset_scenario_and_invalid_input_clear_results(self):
+        at = page("show_risk_department")
+        at.segmented_control(key="risk_department_section").set_value("etf").run()
+        at.text_input(key="etf_weights").set_value("30，10")
+        at.text_input(key="etf_multiples").set_value("2,-1")
+        at.text_input(key="etf_path").set_value("-5,5").run()
+        self.assertFalse(at.exception)
+        self.assertEqual([m.value for m in at.metric],["50.0000%","70.0000%","-0.2500%","-0.3250%"])
+        at.text_input(key="etf_weights").set_value("100,30").run()
+        self.assertTrue(at.error)
+        self.assertFalse(at.metric)
+
     def test_source_schedule_drives_the_existing_collector(self):
         at = page("show_news_department")
         source = at.selectbox(key="news_department_source").value

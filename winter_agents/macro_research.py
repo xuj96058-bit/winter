@@ -24,6 +24,9 @@ CREATE TABLE IF NOT EXISTS macro_runs(
 CREATE INDEX IF NOT EXISTS macro_run_history ON macro_runs(account_id,created_at DESC);
 CREATE TABLE IF NOT EXISTS macro_reviewed(account_id TEXT, evidence_id TEXT, PRIMARY KEY(account_id,evidence_id));
 CREATE TABLE IF NOT EXISTS macro_status(account_id TEXT PRIMARY KEY, result TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS macro_decisions(
+ account_id TEXT NOT NULL, at TEXT NOT NULL, state TEXT NOT NULL, reason TEXT NOT NULL,
+ PRIMARY KEY(account_id,at,state,reason));
 """
 
 
@@ -54,12 +57,24 @@ def _prune():
         del _connections[session_id]
 
 
-def _connection():
+def _connection(*, allow_background=False):
+    """Only forward paper research can opt into a background mandate. Never history jobs."""
     with _lease_lock:
         _prune()
         current = max((c for c in _connections.values() if c[2] and _identity(c[1], c[2]) not in _rejected),
                       key=lambda c:c[0],default=None)
-        return current[1:3] if current else None
+        if current:
+            return current[1:3]
+    if allow_background:
+        from . import background_mandate
+        grant = background_mandate.connection()
+        if grant:
+            model, key = grant
+            if model in SUPPORTED_MODELS and key and not is_investat_credential(key):
+                with _lease_lock:
+                    if _identity(model, key) not in _rejected:
+                        return model, key
+    return None
 
 
 def _identity(model, credential):
@@ -123,6 +138,10 @@ def _set_status(db, key, state, reason, *, next_at=None, model=None):
     payload = dict(state=state, reason=reason, updated_at=_now().isoformat(),
                    next_at=next_at.isoformat() if next_at else None, model=model)
     db.execute("INSERT OR REPLACE INTO macro_status VALUES(?,?)",(key,_json(payload)))
+    # Keep a compact, credential-free history even when a later successful poll
+    # overwrites the current status. Repeated polls in the same minute coalesce.
+    at = _stamp(payload["updated_at"]).replace(second=0, microsecond=0).isoformat()
+    db.execute("INSERT OR IGNORE INTO macro_decisions VALUES(?,?,?,?)", (key,at,state,reason))
     db.commit()
     return payload
 
@@ -141,14 +160,15 @@ def _batch(db, record, news_db, now):
                      (key,)).fetchone()
     if row:
         run = json.loads(row[0])
-        if run["epoch"] == epoch and _stamp(run["created_at"]) >= now-timedelta(hours=24):
+        if (run["epoch"] == epoch and run.get("entry_epoch","initial") == record.get("entry_epoch","initial")
+                and _stamp(run["created_at"]) >= now-timedelta(hours=24)):
             return run, None
         _save(db,run,"closed",done=True,reason="previous_activation_or_stale")
     last = db.execute("SELECT created_at FROM macro_runs WHERE account_id=? AND epoch=? ORDER BY created_at DESC LIMIT 1",
                       (key,epoch)).fetchone()
     if last and (next_at := _stamp(last[0])+timedelta(hours=1)) > now:
         return None, _set_status(db,key,"watching","next_news_review",next_at=next_at)
-    if not _connection():
+    if not _connection(allow_background=True):
         return None, _set_status(db,key,"waiting_cloud","awaiting_winter_session")
     rows = macro_news.evidence(news_db,as_of=now,limit=100)
     if not rows:
@@ -168,6 +188,7 @@ def _batch(db, record, news_db, now):
         row["quote"] = str(row["quote"] or "")[:1400]
         evidence.append(row)
     run = dict(id="MR-"+uuid4().hex, account_id=key, epoch=epoch, created_at=now.isoformat(),
+               entry_epoch=record.get("entry_epoch","initial"),
                evidence=evidence, model=None, receipts=[], charged_upper_usd=0., failures=0)
     db.executemany("INSERT OR IGNORE INTO macro_reviewed VALUES(?,?)",[(key,r["id"]) for r in evidence])
     _save(db,run,"research")
@@ -199,9 +220,10 @@ def _end(db, run, state, reason):
 def _call(db, record, run, stage, context):
     key = record["id"]
     current = desk.get(key)
-    if current["state"] != "active" or _epoch(current) != run["epoch"]:
+    if (current["state"] != "active" or _epoch(current) != run["epoch"] or
+            current.get("entry_epoch","initial") != run.get("entry_epoch","initial")):
         return None, _end(db,run,"paused","execution_switch_changed")
-    connection = _connection()
+    connection = _connection(allow_background=True)
     if not connection:
         return None, _set_status(db,key,"waiting_cloud","awaiting_winter_session")
     model, credential = connection
@@ -274,6 +296,7 @@ def _deliver(db, run):
     sources = [r for r in run["evidence"] if r["id"] in idea["evidence_ids"]]
     try:
         plan = macro_paper.submit_plan(run["account_id"],idea_id=run["id"],symbol=idea["symbol"],side=strategy["action"],
+            entry_epoch=run.get("entry_epoch","initial"),
             entry_limit=strategy["entry_limit"],take_profit=strategy["take_profit"] if strategy["action"]=="buy" else None,
             stop_loss=risk["stop_loss"],weight_pct=risk["weight_pct"],expires_at=run["expires_at"],epoch=run["epoch"],
             thesis=idea["thesis"]+"\n"+strategy["rationale"],evidence=sources)
@@ -291,7 +314,7 @@ def _advance(db, record, run, news_db):
     if run.get("retry_at") and _stamp(run["retry_at"]) > _now():
         return status(key)
     run.pop("retry_at",None)
-    if stage!="delivery" and not _connection():
+    if stage!="delivery" and not _connection(allow_background=True):
         return _set_status(db,key,"waiting_cloud","awaiting_winter_session")
     # An offline or interrupted handoff must not trade on a retracted/superseded receipt.
     def current_evidence():
@@ -365,5 +388,7 @@ def tick(account_id, news_db):
             return status(account_id)
         with closing(sqlite3.connect(path,timeout=15)) as db:
             db.executescript(_SCHEMA)
+            if record.get("entry_paused") and not record["account"]["positions"]:
+                return _set_status(db,account_id,"watching","entries_paused")
             run, waiting = _batch(db,record,news_db,_now())
             return waiting or _advance(db,record,run,news_db)

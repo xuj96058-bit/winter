@@ -5,6 +5,8 @@ import hashlib
 import json
 import os
 import sysconfig
+import sys
+from . import inference_queue
 import re
 import subprocess
 import tempfile
@@ -39,7 +41,9 @@ _RUN = threading.local()
 def _machine_slot():
     """Gate the desktop process and the scheduler. The OS frees the lock on exit."""
     if os.name != "nt":
-        yield True
+        from runtime import try_file_lock
+        with try_file_lock(HOME / "inference.lock") as acquired:
+            yield acquired
         return
     import msvcrt
     target = HOME / "inference.lock"
@@ -324,10 +328,8 @@ def choose_fields(messages, instruction, field_choices):
     ready = status()
     if not ready["available"]:
         return receipt("unavailable", ready["reason"])
-    if not _LOCK.acquire(blocking=False):
-        return receipt("failed", "busy")
     try:
-        with _machine_slot() as acquired:
+        with inference_queue.slot(sys.modules[__name__]) as acquired:
             if not acquired:
                 return receipt("failed", "busy")
             prompt_rows = [dict(row, allowed_outputs=list(field_choices[row["ref"]])) for row in messages]
@@ -337,8 +339,6 @@ def choose_fields(messages, instruction, field_choices):
         return receipt("failed", "timeout")
     except (OSError, ValueError, TypeError, subprocess.SubprocessError):
         return receipt("failed", "inference_failed")
-    finally:
-        _LOCK.release()
 
 
 def _batch(evidence, invoke, policy, key_name, excerpt_limit):
@@ -353,10 +353,8 @@ def _batch(evidence, invoke, policy, key_name, excerpt_limit):
     ready = status()
     if not ready["available"]:
         return dict(base, status="unavailable", reason=ready["reason"])
-    if not _LOCK.acquire(blocking=False):
-        return dict(base, status="failed", reason="busy")
     try:
-        with _machine_slot() as acquired:
+        with inference_queue.slot(sys.modules[__name__]) as acquired:
             if not acquired:
                 return dict(base, status="failed", reason="busy")
             topics = invoke(msgs)
@@ -366,5 +364,3 @@ def _batch(evidence, invoke, policy, key_name, excerpt_limit):
         return dict(base, status="failed", reason="timeout")
     except (OSError, ValueError, TypeError, subprocess.SubprocessError):
         return dict(base, status="failed", reason="inference_failed")
-    finally:
-        _LOCK.release()

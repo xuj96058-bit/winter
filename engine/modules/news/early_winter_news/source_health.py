@@ -62,6 +62,11 @@ def record_collection(store, outcome, run_at=None):
     gap = bool(outcome.get("gap") or count("limited") or count("upstream_limited") or status == "partial")
     # Allowlist keeps arbitrary API responses, URLs and options out of history.
     details = {key: outcome[key] for key in ("coverage", "available", "upstream_limited", "window_exhausted", "pages", "window_from", "window_to") if key in outcome}
+    for key in ("pdf_excerpts", "ocr_excerpts", "metadata_only"):
+        if key in outcome:
+            details[key] = min(selected, count(key))
+    if outcome.get("fallback") == "monthly_sales_pdf":
+        details["fallback"] = "monthly_sales_pdf"
     error = safe_collection_error(outcome.get("error"))
     with store.connection:
         cursor = store.connection.execute("""INSERT INTO collection_runs
@@ -94,6 +99,9 @@ def health_summary(store, days=30, source_ids=None, *, now=None):
                                           (source_id, current.isoformat())).fetchone()
         last_success = store.connection.execute("SELECT max(run_at) FROM collection_runs WHERE source_id=? AND status IN ('ok','empty') AND run_at<=?",
                                                (source_id, current.isoformat())).fetchone()[0]
+        last_text = store.connection.execute(
+            "SELECT max(run_at) FROM collection_runs WHERE source_id=? AND status IN ('ok','partial') "
+            "AND usable_text>0 AND run_at<=?", (source_id, current.isoformat())).fetchone()[0]
         successes = sum(row["status"] in {"ok", "empty"} for row in rows)
         selected = sum(row["selected"] for row in rows)
         usable = sum(row["usable_text"] for row in rows)
@@ -103,6 +111,7 @@ def health_summary(store, days=30, source_ids=None, *, now=None):
                 "errors": sum(row["status"] == "error" for row in rows),
                 "partial_runs": sum(row["status"] == "partial" for row in rows),
                 "last_run": latest["run_at"] if latest else None, "last_success": last_success,
+                "last_usable_text": last_text,
                 "last_status": latest["status"] if latest else "never_run", "last_error": latest["error"] if latest else None,
                 "usable_text_ratio": usable / selected if selected else None,
                 "gap_runs": sum(row["gap"] for row in rows), "window_days": days,

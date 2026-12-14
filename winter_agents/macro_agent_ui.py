@@ -1,5 +1,7 @@
 """The macro trader's department handoffs and dedicated paper ledger."""
 from datetime import datetime, timedelta, timezone
+import sqlite3
+import zlib
 
 import streamlit as st
 
@@ -33,6 +35,18 @@ _CHANNELS = {
     "partial": ("已收取部分文章", "Partial collection"), "no_selected_passage": ("未找到可引用段落", "No quotable passage"),
 }
 _REASONS = {
+    "entries_paused": ("已停止開新倉，繼續監察現有持倉。", "Entries paused. Existing positions remain monitored."),
+    "operator_hold": ("手動暫停新倉", "Manual entry hold"),
+    "monitor_error": ("模擬監察更新出錯", "Paper monitor error"),
+    "monitor_gap": ("交易時段監察曾中斷", "Monitoring gap"),
+    "session_missed": ("未記錄任何交易時段檢查", "No regular-session checks recorded"),
+    "quote_error": ("行情未能核實", "Unverified quotes"),
+    "position_quote_gap": ("持倉分鐘行情有缺口", "Missing position bars"),
+    "unverified_position_close": ("持倉收盤價未能核實", "Unverified closing positions"),
+    "close_mark_missing": ("缺少持倉收盤價", "Missing closing mark"),
+    "close_poll_missing": ("缺少收盤監察紀錄", "Closing check missing"),
+    "reconciliation_failed": ("模擬帳本核對失敗", "Paper ledger mismatch"),
+    "research_ledger_unavailable": ("研究帳本暫時無法讀取", "Research ledger unavailable"),
     "awaiting_winter_session": ("等候已開啟的 Winter 雲端工作階段。", "Awaiting an open Winter cloud session."),
     "no_current_qwen_evidence": ("暫無近期且可追溯的新事件。", "Awaiting recent events with verified sources."),
     "no_new_evidence_versions": ("已覆核目前可用的事件版本。", "All available event versions have been reviewed."),
@@ -159,6 +173,65 @@ def _department_progress(account_id, account_state):
     _reports(state)
 
 
+def _entry_control(record):
+    from . import vibe_paper_ui
+    if record["state"] != "active":
+        if record["account"]["positions"]:
+            st.warning(tr("已全面暫停，現有持倉的止盈止損亦不會執行。", "Fully paused. Protective exits are suspended too."))
+        return
+    key = record["id"]
+    held = bool(record.get("entry_paused"))
+    if held:
+        st.warning(tr("已停止新倉。現有持倉仍按有效行情執行退出條件。", "Entries paused. Exits still use valid prices.")
+                   + " · " + _label(record.get("entry_pause_reason"), _REASONS))
+    with st.expander(tr("管理新倉與持倉保護", "Entry and exit protection"), expanded=held):
+        if held:
+            ready = st.checkbox(tr("我已核對行情缺口及模擬帳本", "I checked price gaps and the paper ledger"),
+                                key="macro_checked_" + key + record.get("entry_epoch", ""))
+            if st.button(tr("恢復新倉", "Resume entries"), key="macro_resume_entries_" + key, disabled=not ready):
+                vibe_paper_ui._act(macro_paper.set_entry_pause, key, record["revision"], False, confirmed=ready)
+        else:
+            st.caption(tr("取消待買入計劃，保留賣出、止盈及止損監察。關閉執行開關則全面暫停。",
+                          "Cancel pending buys while monitoring sales, targets and stops. The execution switch pauses all activity."))
+            if st.button(tr("只暫停新倉", "Pause entries only"), key="macro_pause_entries_" + key):
+                vibe_paper_ui._act(macro_paper.set_entry_pause, key, record["revision"], True)
+
+
+def _daily_review(key):
+    from . import macro_review
+    try:
+        data = macro_review.snapshot(key)
+    except (ValueError, LookupError, OSError, sqlite3.Error, zlib.error):
+        st.error(tr("未能讀取或驗證日結帳本，請核對服務狀態。", "Could not load or verify the daily ledger. Check worker health."))
+        return
+    labels = {
+        "traded": ("有成交", "Traded"), "held": ("決定觀望", "Hold decision"),
+        "watched": ("監察中", "Watching"), "no_signal": ("無新訊號", "No signal"),
+        "blocked": ("研究受阻", "Blocked"), "failed": ("核對失敗", "Mismatch"),
+        "degraded": ("監察有缺口", "Coverage gap"), "missed": ("漏跑", "Missed"),
+    }
+    st.caption(tr("按紐約交易日結算，收市 15 分鐘後封存。缺失的收盤估值留空。",
+                  "Sealed 15 minutes after each New York close. Unverified closing values are blank."))
+    if data["reports"]:
+        st.dataframe([{tr("交易日", "Session"): row["session"], tr("結果", "Outcome"): _label(row["outcome"], labels),
+                       tr("已對帳", "Reconciled"): row["reconciled"], tr("收盤淨值", "NAV"): row["nav"],
+                       tr("成交筆數", "Fills"): row["fill_count"], tr("費用", "Fees"): round(row["fees"], 2),
+                       tr("已實現損益", "Realized P&L"): round(row["realized_pnl"], 2)}
+                      for row in data["reports"]], hide_index=True, alt=tr("宏觀每日對帳", "Daily macro ledger"))
+        days = {r["session"]:r for r in data["reports"]}
+        row = days[st.selectbox(tr("查看交易日", "Inspect session"), list(days), key="macro_review_day_" + key)]
+        for code, count in row["decisions"].items():
+            st.write(_label(code, _REASONS) + " × " + str(count))
+        if row["issues"]:
+            st.error(" · ".join(row["issues"]))
+        with st.expander(tr("對帳明細", "Ledger detail")):
+            st.json(row)
+    else:
+        st.info(tr("尚未有已封存的交易日。", "No sealed sessions yet."))
+    for item in data["incidents"][:10]:
+        st.caption(f'{item["session"]} · {item["symbol"]} · {_label(item["reason"], _REASONS)} × {item["occurrences"]}')
+
+
 def show_account(record, status, health):
     st.subheader(tr("宏觀新聞策略", "Macro news strategy"), anchor=False)
     execution_status_ui.show_status(status)
@@ -172,14 +245,17 @@ def show_account(record, status, health):
         st.metric(tr("可用現金", "Cash"), f"US${account['cash']:,.2f}")
         st.metric(tr("累計損益", "Total P&L"), f"US${account['nav'] - account['initial_cash']:+,.2f}")
     st.caption(tr("模擬帳戶", "Paper account") + " · " + record["id"])
+    _entry_control(record)
     if health.get("error"):
         st.warning(str(health["error"]))
     sections = {"research": tr("部門進度", "Departments"), "plans": tr("交易計畫", "Trade plans"),
-                "ledger": tr("持倉及成交", "Positions and fills")}
+                "ledger": tr("持倉及成交", "Positions and fills"), "review": tr("日結與復盤", "Daily review")}
     view = st.segmented_control(tr("帳戶紀錄", "Account records"), list(sections), format_func=sections.get,
                                 required=True, default="research", key="macro_view_" + record["id"])
     if view == "research":
         _department_progress(record["id"], record["state"])
+    elif view == "review":
+        _daily_review(record["id"])
     elif view == "plans":
         st.caption(tr("美股與美元 ETF 可買入及賣出已有持倉。模擬費用每邊 0.10%，單一標的倉位上限為淨值 35%，每筆按止損估算的風險上限為 2%。",
                       "Buys and sales of existing US stock and ETF holdings. Paper costs are 0.10% per side. Caps are 35% of NAV per position and 2% estimated risk at the stop per entry."))

@@ -189,6 +189,8 @@ def _result(data, names, definitions, model):
 class ResponsesInvestmentAgentModel:
     """Use existing model/pricing/transport; each invocation sends at most once."""
 
+    supports_analyst_tools = True
+
     def __init__(self, api_key, budget, records, *, model="gpt-6.1-sol", transport=None,
                  max_output_tokens=MAX_OUTPUT_TOKENS):
         if (not isinstance(model, str) or model not in RATES or not isinstance(api_key, str) or not api_key

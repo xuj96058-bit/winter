@@ -670,7 +670,31 @@ def _send(cid, draft, research_key=None):
     st.rerun()
 
 
-def show_commander(*, openai_key=None, research_model=None, autonomous=False, attachment_store=None):
+def _compose_example(prompt):
+    # Streamlit consumes pre-filled text separately from chat submission.
+    st.session_state["winter_a5_prompt"] = prompt
+
+
+def _suggestions():
+    examples = (
+        ("newspaper", tr("市場動態", "Markets"),
+         tr("最近有哪些值得跟進的市場消息？", "Which recent market stories deserve a closer look?")),
+        ("monitoring", tr("策略回測", "Backtesting"),
+         tr("回測 XLE，連跌三天後買入，連漲兩天後賣出。", "Backtest XLE. Buy after three down days and sell after two up days.")),
+        ("shield", tr("風控檢查", "Risk review"),
+         tr("目前有哪些模擬策略仍待風控審批？", "Which paper strategies are awaiting risk review?")),
+    )
+    with st.container(key="winter-examples", gap="xsmall"):
+        with st.container(horizontal=True, vertical_alignment="center", horizontal_alignment="distribute"):
+            st.markdown(tr("**常用提問**", "**Suggested questions**"))
+            st.caption(tr("點選填入，編輯後再送出", "Choose a draft, edit it and send when ready"))
+        with st.container(key="winter-questions", horizontal=True, gap="small"):
+            for i, (icon, label, question) in enumerate(examples):
+                st.button(f"**{label}**  \n{question}", key=f"winter-prompt-{i}", width="stretch",
+                          icon=f":material/{icon}:", on_click=_compose_example, args=(question,))
+
+
+def show_commander(*, openai_key=None, research_model=None, autonomous=False, attachment_store=None, toolbar=None):
     from early_winter.workbench.research_api import RATES
     from winter_agents.a1 import list_editions
 
@@ -692,7 +716,8 @@ def show_commander(*, openai_key=None, research_model=None, autonomous=False, at
                      format_func=conversation_options.get, key="winter_selected_chat",
                      on_change=_select_conversation)
     consent_epoch = st.session_state.get("winter_consent_epoch", 0)
-    with st.popover(tr("研報版本與派工", "Report version and agent assignment"), icon=":material/tune:"):
+    options_host = toolbar if toolbar is not None else st
+    with options_host.popover(tr("研報版本與派工", "Routing"), icon=":material/tune:"):
         editions = list_editions()
         labels = {r["id"]:f"{r['week_end']} · {r['title']} · {r['id'][-6:]}" for r in editions}
         if selected := st.session_state.pop("winter_requested_edition", None):
@@ -776,9 +801,8 @@ def show_commander(*, openai_key=None, research_model=None, autonomous=False, at
                 if last:
                     st.caption(_event_line(last))
         progress()
-    if not current:
-        st.caption(tr("例如「最近有哪些值得跟進的投資方向？」或「回測 XLE，連跌三天後買入，連漲兩天後賣出」。",
-                      "Try “Which investment opportunities are worth following?” or “Backtest XLE. Buy after three consecutive down days and sell after two consecutive up days.”"))
+    welcome = not (current or archived or active or st.session_state.get("winter_pending")
+                   or st.session_state.get("source_review_staged")) and toolbar is not None
     file_options = {}
     if attachment_store is not None:
         from early_winter import task_documents
@@ -789,8 +813,25 @@ def show_commander(*, openai_key=None, research_model=None, autonomous=False, at
                     st.download_button(name, partial(task_documents.read_original, attachment_store, current, digest),
                                        file_name=name, key=f"task-original-{current}-{digest}", on_click="ignore")
         file_options = dict(accept_file="multiple", file_type=list(task_documents.FORMATS), max_upload_size=20)
-    submission = st.chat_input(tr("問助手，或追問剛才的研究與回測", "Ask the assistant or follow up on research and backtests"),
-                               disabled=bool(active), key="winter_a5_prompt", **file_options)
+    entry = st
+    if welcome:
+        from early_winter.workbench.presentation import welcome_banner
+        with st.container(key="winter-compose", gap=None):
+            welcome_banner()
+            entry = st.container(key="winter-first-input", gap=None)
+    submission = entry.chat_input(tr("輸入研究問題或附上文件", "Ask a question or attach files") if welcome else
+                                  tr("問助手，或追問剛才的研究與回測", "Ask the assistant or follow up on research and backtests"),
+                                  disabled=bool(active), key="winter_a5_prompt", **file_options)
+    if welcome and not submission:
+        _suggestions()
+        if names:
+            with st.container(key="winter-recent", gap="xxsmall"):
+                st.markdown(tr("**最近對話**", "**Recent conversations**"))
+                for cid, label in list(names.items())[:3]:
+                    title = " ".join(label.split())[:86] or tr("未命名對話", "Untitled conversation")
+                    title = "".join("\\" + ch if ch in "\\[]*_~`$<>" else ch for ch in title)
+                    st.button(title, key="winter-recent-" + cid, type="tertiary", width="stretch",
+                              icon=":material/history:", on_click=_resume_chat, args=(cid,))
     prompt = submission if isinstance(submission, str) else getattr(submission, "text", "")
     if uploads := getattr(submission, "files", []):
         try:
@@ -834,3 +875,8 @@ def show_commander(*, openai_key=None, research_model=None, autonomous=False, at
                   else tr("重送上一則問題", "Resend the previous question"))
         if st.button(resend, icon=":material/refresh:"):
             _send(draft.get("conversation_id") or current, draft, openai_key)
+
+
+def _resume_chat(cid):
+    st.session_state.winter_selected_chat = cid
+    _select_conversation()

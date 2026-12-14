@@ -1,0 +1,97 @@
+[
+  {
+    "id": "QD1E88B",
+    "category": "risk",
+    "question": "假設 Nasdaq-100 沿證交會示例的兩日路徑變動，QLD 每日精確達標且忽略費用，兩天累計回報為多少百分比？保留正負方向。",
+    "as_of": "2026-12-12T13:39:30Z",
+    "scope": [
+      "DD05F32",
+      "D14CC4E",
+      "DFF44E8"
+    ],
+    "gold": [
+      "DD05F32",
+      "D14CC4E"
+    ],
+    "answer": -4,
+    "tolerance": 0,
+    "unit": "%",
+    "explanation": "首日回報 −20%，次日 +20%，0.8 × 1.2 − 1 = −4%。"
+  },
+  {
+    "id": "Q3B0226",
+    "category": "risk",
+    "question": "假設 Nasdaq-100 沿證交會示例的兩日路徑變動，QID 每日精確達標且忽略費用，其兩日累計回報減指數兩日累計回報相差多少個百分點？",
+    "as_of": "2026-12-12T13:39:30Z",
+    "scope": [
+      "DFF44E8",
+      "D14CC4E",
+      "DD05F32"
+    ],
+    "gold": [
+      "DFF44E8",
+      "D14CC4E"
+    ],
+    "answer": -3,
+    "tolerance": 0,
+    "unit": "百分點",
+    "explanation": "QID 的累計回報為 −4%，指數為 −1%，相差 −3 個百分點。"
+  },
+  {
+    "id": "QA4AF39",
+    "category": "risk",
+    "question": "假設日初資產配置為 35% QLD、15% QID，其餘為無指數曝險的現金。按產品每日目標，對 Nasdaq-100 的淨方向曝險佔總資產多少百分比？",
+    "as_of": "2026-12-12T13:39:30Z",
+    "scope": [
+      "DD05F32",
+      "DFF44E8",
+      "D14CC4E"
+    ],
+    "gold": [
+      "DD05F32",
+      "DFF44E8"
+    ],
+    "answer": 40,
+    "tolerance": 0,
+    "unit": "%",
+    "explanation": "35% × 2 加 15% × (−2)。"
+  },
+  {
+    "id": "QEACF71",
+    "category": "risk",
+    "question": "假設日初資產配置為 35% QLD、15% QID，其餘為現金。按每日目標將兩筆指數曝險的絕對值相加，總曝險佔總資產多少百分比？",
+    "as_of": "2026-12-12T13:39:30Z",
+    "scope": [
+      "DD05F32",
+      "DFF44E8",
+      "D14CC4E"
+    ],
+    "gold": [
+      "DD05F32",
+      "DFF44E8"
+    ],
+    "answer": 100,
+    "tolerance": 0,
+    "unit": "%",
+    "explanation": "70% 與 30% 按絕對值相加。"
+  },
+  {
+    "id": "Q58E9CE",
+    "category": "risk",
+    "question": "假設日初 60% 資產投放 QID，餘額為無收益現金。Nasdaq-100 按證交會示例第一天的幅度變動，QID 精確達標且忽略費用，整體組合當天回報是多少百分比？",
+    "as_of": "2026-12-12T13:39:30Z",
+    "scope": [
+      "DFF44E8",
+      "D14CC4E",
+      "DD05F32"
+    ],
+    "gold": [
+      "DFF44E8",
+      "D14CC4E"
+    ],
+    "answer": 12,
+    "tolerance": 0,
+    "unit": "%",
+    "explanation": "QID 每日反向兩倍，指數跌 10% 時回報為 +20%，乘 60% 權重。"
+  }
+]

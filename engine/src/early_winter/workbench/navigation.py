@@ -58,6 +58,7 @@ LABELS = {
 }
 DEPARTMENT_LABELS = {**LABELS, "實時新聞": "最新消息", "研究閱讀": "搜尋新聞", "報告展示": "已保存研報"}
 
+DASHBOARD = "營運總覽"
 HOME = "Agent 對話"
 AUTO_RUN = "自動運行"
 RESULTS = "研究成果"
@@ -71,8 +72,10 @@ DEPARTMENT_TITLES = {
     "策略開發部": ("策略開發部", "Strategy development"), "風控部": ("風控部", "Risk control"),
     "模擬執行部": ("模擬執行部", "Paper execution"),
 }
-MAIN_VIEWS = {"auto-run": AUTO_RUN, "results": RESULTS, "settings": SETTINGS, "memory": "知識庫", **DEPARTMENT_VIEWS}
+MAIN_VIEWS = {"dashboard": DASHBOARD, "assistant": HOME, "auto-run": AUTO_RUN,
+              "results": RESULTS, "settings": SETTINGS, "memory": "知識庫", **DEPARTMENT_VIEWS}
 MAIN_DESTINATIONS = {
+    DASHBOARD: ("營運總覽", "CEO Dashboard"),
     HOME: ("助手", "Assistant"), AUTO_RUN: ("自動運行", "Automatic mode"), **DEPARTMENT_TITLES, RESULTS: ("研究成果", "Research results"),
     SETTINGS: ("設定", "Settings"), "知識庫": ("知識庫", "Knowledge library"),
 }
@@ -86,23 +89,31 @@ def navigate_main(destination):
     if destination == HOME:
         st.session_state.update(agent_conversation_mode="A5", winter_agent_route="auto", winter_edition="",
                                 winter_redraft_report=False)
-    elif destination in MAIN_VIEWS.values():
+    if destination in MAIN_VIEWS.values():
         st.query_params["view"] = next(slug for slug, page in MAIN_VIEWS.items() if page == destination)
+
+
+MAIN_GROUPS = (
+    (("工作區", "Workspace"), ((DASHBOARD, "space_dashboard"), (HOME, "forum"),
+                             (AUTO_RUN, "autoplay"), (RESULTS, "article"))),
+    (("部門", "Departments"), (("新聞收集部", "newspaper"), ("市場研究部", "query_stats"),
+                             ("策略開發部", "science"), ("風控部", "shield"), ("模擬執行部", "candlestick_chart"))),
+    (("資源與設定", "Resources"), (("知識庫", "local_library"), (SETTINGS, "settings"))),
+)
 
 
 def render_main_navigation(page):
     section = DEPARTMENT_LOCATIONS.get(page, ("", ""))[0]
     section_home = {"投資分析部": "市場研究部", "模擬交易執行部": "模擬執行部", "設定": SETTINGS}
     active = page if page in MAIN_DESTINATIONS else section_home.get(section, section)
-    for destination, name in MAIN_DESTINATIONS.items():
-        if destination == "新聞收集部":
-            st.caption(tr("部門", "Departments"))
-        elif destination == RESULTS:
-            st.divider()
-        key = {SETTINGS:"ew_settings_link", "知識庫":"ew_library_link"}.get(destination, "workspace-destination-" + destination)
-        st.button(tr(*name), key=key, width="stretch",
-                  type="primary" if destination == active else "tertiary",
-                  on_click=navigate_main, args=(destination,))
+    for i, (label, items) in enumerate(MAIN_GROUPS):
+        with st.container(key=f"winter-nav-{i}", gap="xxsmall"):
+            st.caption(tr(*label))
+            for destination, icon in items:
+                key = {SETTINGS:"ew_settings_link", "知識庫":"ew_library_link"}.get(destination, "workspace-destination-" + destination)
+                st.button(tr(*MAIN_DESTINATIONS[destination]), icon=f":material/{icon}:", key=key,
+                          width="stretch", type="primary" if destination == active else "tertiary",
+                          on_click=navigate_main, args=(destination,))
 
 # Navigation keys are also persisted in sessions and used by deep links.
 ENGLISH = {

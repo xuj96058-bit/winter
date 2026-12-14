@@ -1,0 +1,33 @@
+{
+  "before_open_removals": [
+    ["2024-11-18", ["DLTR"], "https://ir.nasdaq.com/news-releases/news-release-details/applovin-corporation-join-nasdaq-100-indexr-beginning-november"],
+    ["2024-12-23", ["ILMN","MRNA","SMCI"], "https://ir.nasdaq.com/node/108396/pdf#page=1"],
+    ["2025-05-19", ["MDB"], "https://ir.nasdaq.com/node/108996"],
+    ["2025-12-22", ["BIIB","CDW","GFS","LULU","ON","TTD"], "https://ir.nasdaq.com/node/109786/pdf#page=1"],
+    ["2026-01-20", ["AZN"], "https://ir.nasdaq.com/node/109851"],
+    ["2026-04-20", ["TEAM"], "https://ir.nasdaq.com/node/110296"],
+    ["2026-05-18", ["CSGP"], "https://ir.nasdaq.com/node/110416"],
+    ["2026-06-22", ["CHTR","CTSH","INSM","VRSK","ZS"], "https://ir.nasdaq.com/node/110541"]
+  ],
+  "last_trade": {
+    "ANSS": ["2025-07-16", "https://www.nasdaqtrader.com/TraderNews.aspx?id=ECA2025-373"],
+    "EA": ["2026-08-04", "https://www.nasdaqtrader.com/TraderNews.aspx?id=ECA2026-545"],
+    "WBD": ["2026-10-05", "https://www.nasdaqtrader.com/TraderNews.aspx?id=ECA2026-710"]
+  },
+  "regular_way_start": {
+    "SOLS": ["2025-10-30", "https://www.nasdaqtrader.com/TraderNews.aspx?id=ECA2025-559"],
+    "VSNT": ["2026-01-05", "https://www.nasdaqtrader.com/TraderNews.aspx?id=ECA2025-683"],
+    "HONA": ["2026-06-29", "https://www.nasdaqtrader.com/TraderNews.aspx?id=ECA2026-399"]
+  },
+  "quarantine": {
+    "ANSS": ["Ticker reused for a different ETF. Do not import this symbol's current series.", "https://stockanalysis.com/etf/anss/"],
+    "AZN": ["This feed is inconsistent with Nasdaq ADS prices and calendar before the transfer. Require the historic ADS series with a verified instrument identifier.", "https://www.sec.gov/Archives/edgar/data/901832/000165495426000464/a4875p.htm"]
+  },
+  "consolidations": [
+    ["TRI", "2026-05-04", 0.98456, "https://www.nasdaqtrader.com/TraderNews.aspx?id=ECA2026-296"]
+  ],
+  "review_only": [
+    ["SOLS", "Nasdaq describes Oct 20 to Nov 10 2025 including when-issued trading. Retain the supplied regular-way interval, flag Nov 7 and pre-distribution treatment for reconciliation.", "https://indexes.nasdaqomx.com/docs/202601%20NDX%20Reconstitution%20and%20Performance%20Highlights.pdf#page=3"],
+    ["ANSS", "Last tradable day differs from index deletion. Do not assume prices after Jul 16, 2025 or during the merger.", "https://indexes.nasdaqomx.com/docs/202601%20NDX%20Reconstitution%20and%20Performance%20Highlights.pdf#page=3"]
+  ]
+}
