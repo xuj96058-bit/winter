@@ -170,6 +170,8 @@ def run_suite(python_exe: Path, copy_root: Path, name: str, *, workers=None, cas
             "tests.test_macro_connection_ui",
             "tests.test_macro_research",
             "tests.test_vibe_source_review",
+            "tests.test_auto_sector_intents",
+            "tests.test_research_handoff",
             "tests.test_portable_data",
             "tests.test_announcement_continuation",
             "tests.test_strategy_model",

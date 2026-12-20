@@ -4,7 +4,6 @@ runtime.configure(preserve_test_env=True)
 
 from contextlib import closing
 from datetime import timedelta
-import os
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
@@ -83,19 +82,21 @@ class HandoffEvidenceTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, "linkage"):
                 audit.record_summary(dict(row, intent=dict(proposal, **change)))
 
-    def test_waiting_on_existing_lock_does_not_change_it(self):
-        if os.name != "nt":
-            # The model binary is Windows only. Exercise its non-creating precondition elsewhere.
-            with self.assertRaises(ValueError):
-                audit.pinned_file(self.root, "inference.lock")
-            return
-        lock = self.root / "inference.lock"
+    def test_existing_service_lock_cannot_be_bypassed_or_rewritten(self):
+        # The rules-only handoff has no inference queue. The service still
+        # serializes access to an existing byte lock during local operations.
+        with self.assertRaises(ValueError):
+            audit.pinned_file(self.root, "winter-service.lock")
+        lock = self.root / "winter-service.lock"
+        self.assertFalse(lock.exists())
         lock.write_bytes(b"1")
         before = lock.stat().st_mtime_ns
-        with audit.wait_slot(lock, 0):
-            with self.assertRaises(TimeoutError):
-                with audit.wait_slot(lock, 0):
-                    self.fail("contended lock must not be bypassed")
+        with runtime.try_file_lock(lock) as acquired:
+            self.assertTrue(acquired)
+            with runtime.try_file_lock(lock) as contended:
+                self.assertFalse(contended)
+        with runtime.try_file_lock(lock) as reacquired:
+            self.assertTrue(reacquired)
         self.assertEqual(lock.stat().st_mtime_ns, before)
         self.assertEqual(lock.read_bytes(), b"1")
 
