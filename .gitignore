@@ -42,3 +42,4 @@ engine/.local/*.lock
 /engine/vendor/ndxbots/logs/
 /engine/vendor/ndxbots/runs/
 /.streamlit/
+/engine/alpha_runtime/

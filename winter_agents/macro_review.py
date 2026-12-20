@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta, timezone
 from math import isclose, isfinite
 import sqlite3
 
-from . import macro_paper as paper, vibe_paper_desk as desk, vibe_paper_quotes as cal
+from . import macro_paper as paper, vibe_paper_desk as desk, vibe_paper_quotes as cal, macro_coverage as coverage
 
 _MINUTE = timedelta(minutes=1)
 _GRACE = timedelta(minutes=15)
@@ -57,6 +57,8 @@ def observe(db, record, now, ticks, errors):
     stamp = now.astimezone(timezone.utc).isoformat()
     start = _regular_start(record, opening)
     old = db.execute("SELECT last_at FROM macro_polls WHERE account_id=? AND session=?", (key,day)).fetchone()
+    if not old or now > paper._timestamp(old[0]):
+        coverage.append(db, key, day, now, ticks, errors)
     last_poll = max(start, paper._timestamp(old[0])) if old else start
     if now - last_poll > paper.FRESHNESS + _MINUTE:
         _incident(db, key, day, now, "monitor_gap")
@@ -252,7 +254,7 @@ def _close(db, record, day, now, live_snapshot):
              paper._timestamp(p["created_at"]) <= end]
     hold = sum(decisions.get(s, 0) for s in ("research_hold", "strategy_hold"))
     blocked = [r for r in decisions if r not in {
-        "no_current_qwen_evidence", "no_new_evidence_versions", "next_news_review", "cloud_request",
+        "no_current_evidence", "no_current_qwen_evidence", "no_new_evidence_versions", "next_news_review", "cloud_request",
         "research_hold", "strategy_hold", "paper_plan_registered"}]
     if not row:
         outcome = "missed"
@@ -283,6 +285,7 @@ def _close(db, record, day, now, live_snapshot):
                   nav=account["nav"] if usable and not (issues or stale) else None,
                   cash=account["cash"] if usable and not issues else None,
                   positions=account["positions"].copy() if usable and not issues else None)
+    report["monitor"] = coverage.measure(db,key,day)
     db.execute("INSERT INTO macro_daily VALUES(?,?,?,?,?,?)",
                (key,day,outcome,report["closed_at"],*desk._pack(report)))
 
@@ -333,6 +336,7 @@ def snapshot(key, limit=30):
             incidents = [dict(r) for r in db.execute("""SELECT session,reason,symbol,first_at,last_at,occurrences
                          FROM macro_incidents WHERE account_id=? ORDER BY last_at DESC LIMIT ?""", (key,limit))]
             total = db.execute("SELECT COUNT(*) FROM macro_incidents WHERE account_id=?", (key,)).fetchone()[0]
-    return dict(entry_paused=bool(record.get("entry_paused")), pause_reason=record.get("entry_pause_reason"),
+        monitors = coverage.history(db,key,limit)
+    return dict(entry_paused=bool(record.get("entry_paused")), pause_reason=record.get("entry_pause_reason"), coverage=monitors,
                 last_tick=last_tick, latest=reports[0] if reports else None, reports=reports,
                 incident_count=total, incidents=incidents, research_today=_research(key,day,now))

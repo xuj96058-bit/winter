@@ -151,13 +151,50 @@ def _backup(root, now, data, issue):
               "No restore check recorded for today's backup. Review backups.")
 
 
-def _auto(root, now, data, issue):
+def _daily(root, now, data, issue):
+    """The daily news collector owns this schedule, independently of proposal generation."""
+    with _read(root, "news_schedule") as db:
+        settings = {k: json.loads(v) for k, v in db.execute(
+            """SELECT name,value FROM settings WHERE name IN
+               ('enabled','state','next_process_at','next_collection_at','last_error','collection_error')""")}
+    enabled = settings.get("enabled")
+    if type(enabled) is not bool:
+        raise ValueError("Missing daily news setting")
+    if not enabled:
+        data.update(daily_enabled=False, daily_state="paused")
+        return
+    state = settings.get("state", "queued")
+    if state not in ("queued", "collecting", "processing", "pending", "busy", "complete", "empty",
+                     "failed", "unavailable"):
+        raise ValueError("Unknown daily news state")
+    if state in ("failed", "unavailable") or settings.get("last_error") or settings.get("collection_error"):
+        state = "failed"
+        issue("daily_failed", "warning", "news", "每日新聞收集或整理未完成，請查看重試進度。",
+              "Daily news collection or processing was incomplete. Check retry progress.")
+    elif state not in ("collecting", "processing"):
+        due = min((_moment(settings[k]) for k in ("next_process_at", "next_collection_at")
+                   if settings.get(k)), default=None)
+        if due and (now - due).total_seconds() > 1200:
+            state = "stalled"
+            issue("daily_overdue", "warning", "news", "每日新聞整理已逾期超過 20 分鐘。",
+                  "Daily news processing is more than 20 minutes overdue.")
+    data.update(daily_enabled=True, daily_state=state)
+
+
+def _proposals(root, now, data, issue):
+    """Optional legacy news proposals. Never use these flags for the daily collector."""
+    if not within(root, STORES["intents"]).is_file():
+        return
     with _read(root, "intents") as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='auto_control'").fetchone():
+            return
         row = db.execute("""SELECT json_type(value,'$.enabled'),json_extract(value,'$.state'),
             json_extract(value,'$.next_due_at'),json_extract(value,'$.heartbeat_at'),
             nullif(json_extract(value,'$.last_error'),'') IS NOT NULL
             FROM auto_control WHERE id=1""").fetchone()
-    if not row or row[0] not in ("true", "false"):
+    if not row:
+        return
+    if row[0] not in ("true", "false"):
         raise ValueError("Missing news schedule")
     enabled, state, due, beat, failed = row
     data["auto_enabled"] = enabled == "true"
@@ -167,22 +204,22 @@ def _auto(root, now, data, issue):
     if not data["auto_enabled"]:
         return
     if failed or state == "failed":
-        issue("auto_failed", "error", "auto-run", "新聞自動研究未完成，請核對上輪紀錄。",
-              "Automatic news research failed. Review the last cycle.")
+        issue("auto_failed", "error", "auto-run", "新聞擬單未完成，請核對上輪紀錄。",
+              "News proposal generation failed. Review the last cycle.")
     elif state == "partial":
-        issue("auto_partial", "warning", "auto-run", "上輪新聞研究只完成部分工作，請查看行情及來源。",
-              "The last news cycle was incomplete. Review prices and sources.")
+        issue("auto_partial", "warning", "auto-run", "上輪新聞擬單只完成部分工作，請查看行情及來源。",
+              "The last news proposal cycle was incomplete. Review prices and sources.")
     # During a run the persisted due time is the start of this cycle, not the next one.
     if state == "running":
         if not beat or not -120 <= (now - _moment(beat)).total_seconds() <= 1200:
-            issue("auto_stalled", "error", "auto-run", "新聞研究未有近期進度，請核對本輪心跳。",
-                  "News research has no recent progress. Check the cycle heartbeat.")
+            issue("auto_stalled", "error", "auto-run", "新聞擬單未有近期進度，請核對本輪心跳。",
+                  "News proposals have no recent progress. Check the cycle heartbeat.")
     else:
         due = _moment(due)
         data["next_at"] = due.isoformat()
         if (now - due).total_seconds() > 1200:
-            issue("auto_overdue", "warning", "auto-run", "新聞自動研究已逾期超過 20 分鐘，請檢查排程。",
-                  "News research is more than 20 minutes overdue. Check the schedule.")
+            issue("auto_overdue", "warning", "auto-run", "新聞擬單已逾期超過 20 分鐘，請檢查排程。",
+                  "News proposals are more than 20 minutes overdue. Check the schedule.")
 
 
 _MACRO_ALERTS = {
@@ -250,7 +287,7 @@ def snapshot(now):
     data = dict(budget=dict(spent=None, reserved=None, available=None, limit=DAILY_LIMIT_USD, estimated=None),
                 supervisor=None, supervisor_at=None, workers_ok=None, workers_total=len(_WORKERS),
                 backup_at=None, backup_stores=None, auto_enabled=None, auto_state=None, next_at=None,
-                macro_state=None, macro_at=None, alerts=[])
+                daily_enabled=None, daily_state=None, macro_state=None, macro_at=None, alerts=[])
 
     def issue(code, level, target, zh, en):
         if not any(a["code"] == code for a in data["alerts"]):
@@ -261,7 +298,8 @@ def snapshot(now):
         (_supervisor, "supervisor", "automation", "獨立監察狀態", "Supervisor status"),
         (_workers, "workers", "automation", "自動化工作心跳", "Automation heartbeats"),
         (_backup, "backup", "automation", "本機備份驗證", "Local backup verification"),
-        (_auto, "auto", "auto-run", "新聞自動研究排程", "Automatic news schedule"),
+        (_daily, "daily", "news", "每日新聞整理排程", "Daily news processing schedule"),
+        (_proposals, "auto", "auto-run", "新聞擬單排程", "News proposal schedule"),
         (_macro, "macro", "execution", "宏觀模擬帳戶狀態", "Macro paper account status"),
     ):
         try:

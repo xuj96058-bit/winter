@@ -10,6 +10,9 @@ from .knowledge_chat import MAX_SOURCES
 
 
 def document_input(store, knowledge, chat_id, selected_sources, *, uploaded_ids, ready, busy, as_of):
+    if "agent_conversation_mode" in st.session_state:
+        from winter_agents.visual_research_upgrade import reading_shortcut
+        reading_shortcut()
     key = f"ew_doc_prompt_{chat_id}"
     pending = st.session_state.pop("ew_doc_submission", {})
     question = ""

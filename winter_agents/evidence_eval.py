@@ -14,7 +14,7 @@ import secrets
 import sqlite3
 from . import research_exam as exam
 
-ARMS={"qwen":"單一 Qwen","gpt":"單一 GPT","gpt_tools":"GPT 與計算工具",
+ARMS={"qwen":"歷史 Qwen","gpt":"單一 GPT","gpt_tools":"GPT 與計算工具",
       "team_base":"GPT 覆核（無筆記）","team_memory":"GPT 覆核（有方法筆記）","winter":"Winter 數值覆核流程"}
 RUBRIC={"事實與數字":25,"來源":20,"金融模型":15,"行業分析":15,"反證及風險":10,"證據缺口":10,"清晰度":5}
 OPEN_TASKS=[

@@ -129,7 +129,7 @@ def _write_week(week_end, api_key, focus, maximum, *, network, report=None):
     except (ValueError, OSError, sqlite3.Error) as exc:
         st.error(str(exc) if isinstance(exc, ValueError) else tr('週報無法保存，請核對本機儲存空間。', 'Could not save the weekly report. Check local storage.'))
     else:
-        st.session_state["weekly_receipt"] = tr(f"研報已保存，本機模型用量估算上限 US${ledger['estimated_upper_usd']:.4f}。", f"Report saved. Estimated maximum model cost: US${ledger['estimated_upper_usd']:.4f}.")
+        st.session_state["weekly_receipt"] = tr(f"研報已保存，雲端模型費用估算上限 US${ledger['estimated_upper_usd']:.4f}。", f"Report saved. Estimated maximum model cost: US${ledger['estimated_upper_usd']:.4f}.")
         _select_edition(updated["id"])
 
 

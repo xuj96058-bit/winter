@@ -8,3 +8,14 @@ engine/vendor/trading_skills/** -text
 
 # The stage-3 research protocol pins the exact SHA-256 of this file.
 engine/src/early_winter/scoring_v3.py text eol=lf
+
+# Research receipts include byte-level hashes of Python sources and the reference catalog.
+winter_agents/**/*.py text eol=lf
+winter_agents/*.py text eol=lf
+# The catalog and these older workers were originally signed with CRLF bytes.
+winter_agents/strategy_rsi/hf_iex.json -text whitespace=cr-at-eol
+winter_agents/qlib_worker_io.py -text whitespace=cr-at-eol
+winter_agents/qlib_portfolio_data.py -text whitespace=cr-at-eol
+winter_agents/vibe_factor_worker.py -text whitespace=cr-at-eol
+winter_agents/vibe_factors.py -text whitespace=cr-at-eol
+tests/fixtures/phase7-public-catalog.json.gz binary

@@ -83,12 +83,14 @@ class ReadOnlyPortfolio(TestCase):
             book.create(db,book.NEWS,"v1",1000.,OPEN)
         report = ceo.snapshot(NOW + timedelta(minutes=4))
         self.assertIn("stale_price",report["issues"])
-        self.assertEqual(report["capital"],21000.)
-        self.assertEqual(report["cash"],20498.)
+        self.assertEqual(report["capital"],20000.)
+        self.assertEqual(report["cash"],19498.)
         self.assertIsNone(report["pnl"])
         self.assertIsNone(report["nav"])
         self.assertIsNone(report["exposure"])
-        self.assertEqual(len(report["accounts"]),2)
+        self.assertEqual(len(report["accounts"]),1)
+        self.assertEqual(report["experiments"]["nav"],1000.)
+        self.assertNotIn("stale_price",report["experiments"]["issues"])
 
     def test_missing_mark_and_inconsistent_nav_are_not_inferred(self):
         row = self.signed()
@@ -114,9 +116,11 @@ class ReadOnlyPortfolio(TestCase):
         report = ceo.snapshot(NOW)
         self.assertIn("unsupported_currency",report["issues"])
         self.assertEqual(report["currency"],"USD")
-        self.assertEqual(report["capital"],1000.)
-        self.assertEqual(report["nav"],1000.)
-        self.assertEqual([r["kind"] for r in report["accounts"]],["news"])
+        self.assertIsNone(report["capital"])
+        self.assertIsNone(report["nav"])
+        self.assertEqual(report["accounts"],[])
+        self.assertEqual(report["experiments"]["nav"],1000.)
+        self.assertEqual([r["kind"] for r in report["experiments"]["accounts"]],["news"])
 
     def test_macro_verified_journal_and_common_closes_only(self):
         with patch.object(desk,"_now",return_value=OPEN):
@@ -139,14 +143,84 @@ class ReadOnlyPortfolio(TestCase):
         report = ceo.snapshot(NOW)
         self.assertEqual(before,(self.auto.read_bytes(),self.desk.read_bytes()))
         self.assertEqual(report["issues"],[])
-        self.assertEqual(report["curve"],[dict(day=d,nav=21000.) for d in ("2026-12-10","2026-12-11")])
+        self.assertEqual(report["curve"],[dict(day=d,nav=20000.) for d in ("2026-12-09","2026-12-10","2026-12-11")])
+        self.assertEqual(report["experiments"]["curve"],[dict(day=d,nav=1000.) for d in ("2026-12-10","2026-12-11")])
         self.assertEqual(report["accounts"][0]["name"],"Macro")
         with desk._conn(True) as db:
             db.execute("UPDATE macro_daily SET digest='corrupt' WHERE session='2026-12-10'")
         report = ceo.snapshot(NOW)
         self.assertIn("history_invalid",report["issues"])
         self.assertEqual(report["curve"],[])
-        self.assertEqual(report["nav"],21000.)
+        self.assertEqual(report["nav"],20000.)
+
+    def test_trader_totals_ignore_enabled_disabled_and_corrupt_news_ledgers(self):
+        self.insert(self.signed(),claimed=True)
+        self.insert(self.signed("duplicate"))
+        with patch.object(desk,"_now",return_value=OPEN):
+            macro = macro_paper.create("Macro")
+            macro_paper.start(macro["id"],macro["revision"],confirmed=True)
+        with book.connection(write=True) as db:
+            book.create(db,book.NEWS,"v1",20000.,OPEN)
+            book.create(db,"strategy:a","v2",7000.,OPEN)
+        for expected in ("active","disabled","invalid"):
+            if expected == "disabled":
+                with patch.object(book,"now",return_value=FRI):
+                    book.configure_news(False)
+            if expected == "invalid":
+                with closing(sqlite3.connect(self.auto)) as db, db:
+                    db.execute("UPDATE books SET digest='invalid' WHERE account=?",(book.NEWS,))
+            before = self.auto.read_bytes(), self.desk.read_bytes()
+            summary = ceo.snapshot(MON)
+            self.assertEqual((self.auto.read_bytes(),self.desk.read_bytes()),before)
+            self.assertCountEqual([r["kind"] for r in summary["accounts"]],["macro","ndxbots"])
+            self.assertEqual(summary["capital"],40000.)
+            self.assertEqual(summary["nav"],39998.)
+            self.assertEqual(summary["pnl"],-2.)
+            self.assertEqual(summary["exposure"],1500.)
+            self.assertNotIn("ledger_invalid",summary["issues"])
+            experiments = summary["experiments"]
+            strategy = experiments["accounts"][-1]
+            self.assertEqual(strategy["nav"],7000.)
+            if expected == "disabled":
+                self.assertEqual(experiments["accounts"],[strategy])
+                self.assertEqual(experiments["nav"],7000.)
+                continue
+            news = experiments["accounts"][0]
+            if expected == "invalid":
+                self.assertIn("ledger_invalid",experiments["issues"])
+                self.assertIsNone(experiments["nav"])
+            else:
+                self.assertEqual(news["state"],expected)
+                self.assertEqual(news["enabled"],expected=="active")
+                self.assertEqual(experiments["nav"],27000.)
+
+    def test_retired_news_is_history_only_unless_positions_or_pending_orders_remain(self):
+        with book.connection(write=True) as db:
+            book.create(db,book.NEWS,"v1",20000.,OPEN)
+        with patch.object(book,"now",return_value=FRI):
+            book.configure_news(False)
+        before = self.auto.read_bytes()
+        report = ceo.snapshot(NOW)
+        self.assertEqual(report["accounts"],[])
+        self.assertEqual(report["experiments"]["accounts"],[])
+        self.assertIsNone(report["experiments"]["capital"])
+        self.assertEqual(before,self.auto.read_bytes())
+        with book.connection(write=True) as db:
+            news = book.read(db,book.NEWS)
+            self.assertEqual(news["capital"],20000.)
+            self.assertFalse(news["enabled"])
+            news["pending"] = {"order": {"symbol":"AAPL"}}
+            book.save(db,news)
+        remaining, = ceo.snapshot(NOW)["experiments"]["accounts"]
+        self.assertEqual(remaining["pending_count"],1)
+        with book.connection(write=True) as db:
+            news = book.read(db,book.NEWS)
+            news["pending"].clear()
+            book.fill(db,news,"test","MSFT",1,100.,10.,NOW,reason="test",bar=book.iso(MON))
+            news["last_bar"]["MSFT"] = book.iso(MON)
+            book.save(db,news)
+        remaining, = ceo.snapshot(NOW)["experiments"]["accounts"]
+        self.assertEqual(remaining["positions"],{"MSFT":1})
 
     def test_factor_book_separates_receivable_from_gross_exposure(self):
         acct = desk.book.initial_forward(10000.,strategy_id="PS-f",previous_day="2026-12-08")
@@ -173,12 +247,12 @@ class ReadOnlyPortfolio(TestCase):
             b["marks"]["MSFT"] = 110.
             b["last_bar"]["MSFT"] = book.iso(MON)
             book.save(db,b)
-        report = ceo.snapshot(NOW)
+        report = ceo.snapshot(NOW)["experiments"]
         self.assertEqual(report["exposure"],1100.)
         self.assertEqual(report["pnl"],99.)
         self.assertEqual(report["accounts"][0]["as_of"],NOW.isoformat())
         with closing(sqlite3.connect(self.auto)) as db, db:
             db.execute("UPDATE journal SET body='{}' WHERE event='open'")
-        report = ceo.snapshot(NOW)
+        report = ceo.snapshot(NOW)["experiments"]
         self.assertIn("ledger_invalid",report["issues"])
         self.assertIsNone(report["nav"])

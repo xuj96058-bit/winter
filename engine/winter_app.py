@@ -23,6 +23,12 @@ from dotenv import load_dotenv
 
 from winter_agents.workbench_upgrade import ensure_dashboard_ui
 ensure_dashboard_ui()
+from winter_agents.visual_ocr_upgrade import ensure_visual_ui
+ensure_visual_ui()
+from winter_agents.visual_strategy_ui import refresh as refresh_strategy_ui
+refresh_strategy_ui()
+from winter_agents.intraday_upgrade import ensure_research_ui
+ensure_research_ui()
 
 from early_winter.workbench import data
 from early_winter.workbench.i18n import language_selector, output_language, tr
@@ -1095,8 +1101,8 @@ try:
                 with st.popover(tr("自動運行", "Schedule"), icon=":material/autoplay:"):
                     st.button(tr("查看運行狀態", "View status"), key="winter_auto_status", width="stretch",
                               on_click=navigate_main, args=(AUTO_RUN,), icon=":material/monitor_heart:")
-                    st.caption(tr("啟用時會先排入一輪研究，再依排程更新行情、分析新聞及建立擬單。",
-                                  "Enabling queues a research cycle, then schedules market updates, news analysis and draft orders."))
+                    st.caption(tr("在同一頁啟動新聞整理與所有交易員，並核對授權及限額。",
+                                  "Start news processing and all traders together and check approvals and limits."))
                     launch_control()
         if conversation_mode == "A5":
             from winter_agents.chat_ui import show_commander

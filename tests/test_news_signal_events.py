@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from winter_agents import news_signal_events as events, vibe_local_model, vibe_news
+from winter_agents import news_signal_events as events, model_tools, vibe_news
 
 
 def costco(title="Costco October 2026 monthly sales", excerpt=None, observed="2026-11-05T04:00:00Z"):
@@ -94,11 +94,11 @@ class VerifiedNewsEvents(unittest.TestCase):
     def test_local_model_output_is_audited_and_cannot_change_direction(self):
         r = costco()
         with patch.object(vibe_news, "_sources", return_value=([r], [], {})):
-            with patch.object(vibe_local_model, "annotate") as model:
+            with patch.object(model_tools, "annotate") as model:
                 model.return_value = dict(status="completed", model="test",
                                           labels=[dict(evidence_id=r["id"], topic="other")])
                 e = events.collect_events("2026-11-05", "2026-11-05", use_model=True)[0]
-                self.assertEqual((e["topic"], e["topic_origin"], e["direction"]), ("other", "offline_qwen_replay", "buy"))
+                self.assertEqual((e["topic"], e["topic_origin"], e["direction"]), ("other", "rules_replay", "buy"))
                 model.return_value = dict(status="unavailable", reason="weights_missing", labels=[])
                 e = events.collect_events("2026-11-05", "2026-11-05", use_model=True)[0]
                 self.assertEqual((e["model_status"], e["model_reason"], e["direction"]), ("unavailable", "weights_missing", "buy"))
@@ -107,7 +107,7 @@ class VerifiedNewsEvents(unittest.TestCase):
         r = costco()
         coverage = {}
         with patch.object(vibe_news, "_sources", return_value=([r], ["weekly_source_cache"], {"invalid": 2})):
-            with patch.object(vibe_local_model, "annotate") as model:
+            with patch.object(model_tools, "annotate") as model:
                 before = events.collect_events("2026-11-05", "2026-11-05", coverage=coverage, use_model=True,
                                                observed_until="2026-11-05T03:59:59Z")
                 self.assertEqual(before, [])
@@ -125,7 +125,7 @@ class VerifiedNewsEvents(unittest.TestCase):
 
     def test_model_cache_reuses_only_matching_successful_exact_evidence(self):
         rows = [costco(), nvidia()]
-        metadata = vibe_local_model.annotate([])
+        metadata = model_tools.annotate([])
         actual_batches = []
 
         def local_model(batch):
@@ -139,7 +139,7 @@ class VerifiedNewsEvents(unittest.TestCase):
             return events.collect_events("2026-11-01", "2026-11-30", use_model=True, known_topics=cache)
 
         with patch.object(vibe_news, "_sources", return_value=(rows, [], {})):
-            with patch.object(vibe_local_model, "annotate", side_effect=local_model):
+            with patch.object(model_tools, "annotate", side_effect=local_model):
                 first = run()
                 cache = {e["evidence_id"]: e for e in first}
                 self.assertEqual(run(cache), first)
@@ -154,12 +154,12 @@ class VerifiedNewsEvents(unittest.TestCase):
 
     def test_first_failed_batch_stops_inference_but_preserves_all_decisions(self):
         rows = [costco(), nvidia()]
-        with patch.object(vibe_news, "_sources", return_value=(rows, [], {})), patch.object(vibe_local_model, "MAX_ITEMS", 1):
+        with patch.object(vibe_news, "_sources", return_value=(rows, [], {})), patch.object(model_tools, "MAX_ITEMS", 1):
             baseline = events.collect_events("2026-11-01", "2026-11-30")
             for status, reason in (("failed", "busy"), ("failed", "timeout"), ("unavailable", "weights_missing")):
                 with self.subTest(reason=reason):
-                    with patch.object(vibe_local_model, "annotate", return_value=dict(
-                            model=vibe_local_model.MODEL_NAME, status=status, reason=reason, labels=[])) as model:
+                    with patch.object(model_tools, "annotate", return_value=dict(
+                            model=model_tools.MODEL_NAME, status=status, reason=reason, labels=[])) as model:
                         got = events.collect_events("2026-11-01", "2026-11-30", use_model=True)
                     self.assertEqual(model.call_count, 1)
                     self.assertEqual([(g["model_status"], g["model_reason"]) for g in got],

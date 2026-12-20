@@ -33,9 +33,7 @@ def reply(question,language,as_of=None):
         if _NEW.search(s) and not refs:
             if re.search(r"回顧|回顾|retrospective|雲端|云端|cloud|私人|private",s):
                 return t("助手只產生按當時可知資料的本機簡報。事後回顧請在新聞收集部另選。","The assistant creates local point-in-time briefs. Select retrospective review explicitly in News collection.")
-            from . import vibe_local_model
-            use_model=vibe_local_model.status()["available"]
-            report=daily.run(day,use_model=use_model) if day else daily.run_now(use_model=use_model)
+            report=daily.run(day,use_model=True) if day else daily.run_now(use_model=True)
         else:
             prefix=next(iter(refs),"")
             if day is None and re.search(r"今[日天]|today",s):
@@ -54,7 +52,7 @@ def reply(question,language,as_of=None):
         return t("未能讀取或建立研究簡報。","Could not open or create the research brief.")+" "+str(exc)[:200]
     n=len(report["evidence"])
     symbols=", ".join(c["symbol"] for c in report["candidates"])
-    locality=report["model"].get("status")
+    classified=report["model"].get("status") == "completed"
     lines=[t("研究截止（UTC） ", "Research cutoff (UTC) ")+report["as_of"],
            t(f"過去七日有 {n} 份可引用的公開資料。",f"{n} public sources were eligible in the past seven days.")]
     if report["mode"]=="retrospective":
@@ -62,7 +60,7 @@ def reply(question,language,as_of=None):
     if symbols:
         lines.append(t("原文提及的研究標的為 ", "Research subjects named by the sources: ")+symbols+
                      t("。這份名單用於查證原文。",". Review the cited evidence before drawing conclusions."))
-    lines.append(t("本機模型已分類。","Local model classification completed.") if locality=="completed"
+    lines.append(t("新聞主題已分類。","News topic classification completed.") if classified
                  else t("這份快報使用可核對的本機規則。","The brief uses auditable local rules."))
     lines.append(t("雲端費用 US$0。未發出交易指令。","Cloud cost US$0. No orders were sent."))
     answer="\n\n".join(lines)

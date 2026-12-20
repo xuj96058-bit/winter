@@ -230,7 +230,7 @@ def _buy_size(risk, price, atr, symbol, state, settings):
 
 
 def _managed_size(event, report, risk, price, atr, state, settings, related, as_of):
-    from . import news_risk_manager
+    from . import news_model_context, news_risk_manager
     from .equity_etfs import exposure_group
     cash, held, others = state
     nav = cash + others + held * price
@@ -246,7 +246,11 @@ def _managed_size(event, report, risk, price, atr, state, settings, related, as_
     choices = {}
     candidates = []
     exhausted = set()
-    for multiple in news_risk_manager.STOP_ATR_MULTIPLES:
+    # Fixed sizing has one policy stop. It must never switch to a tighter stop
+    # simply to admit an otherwise infeasible proposal.
+    fixed = news_model_context.provider() is None
+    multiples = (str(settings["atr_multiple"]),) if fixed else news_risk_manager.STOP_ATR_MULTIPLES
+    for multiple in multiples:
         stop = _stop(price, atr, Decimal(multiple))
         if not 0 < stop < price:
             continue
@@ -282,6 +286,8 @@ def _managed_size(event, report, risk, price, atr, state, settings, related, as_
                    gross_ceiling_pct=float(100 * settings["gross_cap_fraction"]),
                    loss_budget_pct=float(100 * settings["risk_fraction"]),
                    loss_budget_usd=float(nav * settings["risk_fraction"]), evidence_grade=report.get("evidence_grade"))
+    if fixed:
+        context["policy_atr_multiple"] = multiples[0]
     from .local_trading_desk import dispatch
     receipt = dispatch("Risk", "risk.size_news_position", {
         "symbol": event.get("symbol"), "evidence_id": event.get("evidence_id"), "as_of": as_of,
@@ -320,7 +326,7 @@ def evaluate_event(event, *, as_of, bars, portfolio=None, policy=None, manager=F
     portfolio specifies hypothetical free USD cash, whole shares held in this name and
     the market value of other investments or reservations. related_exposure identifies
     the subset of other investments in the same industry. manager=True invokes the
-    local risk manager and checks its target against portfolio and stop-loss limits.
+    risk manager and checks its target against portfolio and stop-loss limits.
     """
     event = event if isinstance(event, dict) else {}
     strategy = dict(version=VERSION, symbol=event.get("symbol"), action="hold", reason="unverified_event")
@@ -332,6 +338,15 @@ def evaluate_event(event, *, as_of, bars, portfolio=None, policy=None, manager=F
         cutoff = _timestamp(as_of)
         result["as_of"] = cutoff.isoformat()
         settings = _settings(policy, managed=manager)
+        if manager:
+            from . import news_model_context
+            if news_model_context.provider() is None:
+                # The discretionary manager's larger maximum is not a fixed-size target.
+                # Preserve the tighter of each existing fixed and caller-supplied limit.
+                defaults = _settings(None)
+                for key in ("risk_fraction", "stock_cap_fraction", "etf_cap_fraction", "gross_cap_fraction"):
+                    settings[key] = min(settings[key], defaults[key])
+                settings["cost_bps"] = max(settings["cost_bps"], defaults["cost_bps"])
         if not isinstance(event.get("evidence_id"), str) or not event["evidence_id"].strip():
             raise ValueError("missing_evidence")
         published = _timestamp(event["published_at"])

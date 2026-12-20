@@ -9,6 +9,7 @@ from early_winter.workbench.i18n import tr
 
 _STATES = {
     "active": ("已啟用", "Enabled"), "paused": ("已暫停", "Paused"),
+    "disabled": ("已停用", "Disabled"),
     "halted": ("風控暫停", "Risk halt"), "stopped": ("已終止", "Stopped"),
     "completed": ("已完成", "Completed"), "queued": ("排隊中", "Queued"),
     "running": ("進行中", "Running"), "failed": ("失敗", "Failed"),
@@ -40,7 +41,7 @@ def _state(code):
 
 def _name(row):
     if row.get("kind") == "news":
-        return tr("新聞模擬帳戶", "News paper account")
+        return tr("新聞策略實驗", "News experiment")
     if row.get("kind") == "strategy":
         return str(row.get("id") or "—").removeprefix("strategy:")
     return str(row.get("name") or row.get("id") or "—")
@@ -48,6 +49,13 @@ def _name(row):
 
 def _opening_label(row):
     state = _state(row.get("state"))
+    if row.get("enabled") is False and "ledger_invalid" not in (row.get("issues") or ()):
+        if row.get("positions"):
+            state = tr("已停用 · 尚有持倉", "Disabled · Positions remain")
+        elif row.get("pending_count"):
+            state = tr("已停用 · 尚有待處理委託", "Disabled · Orders remain")
+        else:
+            state = tr("已停用 · 歷史帳本", "Disabled · History")
     reason = next((tr(*text) for key, text in _ACCOUNT_ALERTS.items() if key in (row.get("issues") or ())), None)
     return f"{state} · {reason}" if reason and reason != state else state
 
@@ -57,12 +65,29 @@ def traders(a):
     head(tr("交易員損益", "Trader P&L"), tr("開戶至今 · USD", "Since opening · USD"))
     if not rows:
         if "no_accounts" in (a.get("issues") or ()) and "ledger_invalid" not in a["issues"]:
-            st.caption(tr("尚無可納入的美元模擬帳戶。", "No eligible USD paper accounts."))
+            st.caption(tr("尚無可納入的交易員帳戶。", "No eligible trader accounts."))
         else:
             st.caption(tr("無法核實帳戶資料。", "Account data could not be verified."))
         jump("execution", "traders-open", tr("查看模擬執行部", "Open paper execution"), type="tertiary")
         return
+    _account_rows(rows)
 
+
+def experiments(group):
+    rows = group.get("accounts") or []
+    if not rows and "ledger_invalid" not in group.get("issues", []):
+        return
+    with st.expander(tr("策略實驗 · 獨立記帳", "Strategy experiments · Separate ledgers")):
+        st.caption(tr("實驗帳本保留各自的本金和交易紀錄，不計入交易員人數、資產或損益。",
+                      "Each experiment keeps its own capital and history. Trader counts, assets and P&L exclude these ledgers."))
+        if rows:
+            _account_rows(rows, experiments=True)
+        else:
+            st.caption(tr("無法核實實驗帳本。", "Experiment ledgers could not be verified."))
+            jump("ledger", "experiment-open", tr("查看實驗帳本", "Open experiment ledgers"), type="tertiary")
+
+
+def _account_rows(rows, *, experiments=False):
     holdings = []
     for row in rows:
         name = escape(_name(row))
@@ -81,17 +106,18 @@ def traders(a):
                 f'</div>'
             )
             if row.get("id"):
-                label = tr("帳本", "Ledger") if row.get("kind") in ("strategy", "news") else tr("查看", "Open")
-                jump("account", "trader-" + row["id"], label, item=row, type="tertiary")
+                label = tr("帳本", "Ledger") if experiments else tr("查看", "Open")
+                prefix = "experiment-" if experiments else "trader-"
+                jump("account", prefix + row["id"], label, item=row, type="tertiary")
         for symbol, shares in sorted((row.get("positions") or {}).items()):
             holdings.append({tr("帳戶", "Account"): _name(row), tr("代號", "Symbol"): symbol,
                              tr("方向", "Side"): tr("空倉", "Short") if shares < 0 else tr("多倉", "Long"),
                              tr("股數", "Shares"): abs(shares), tr("估值時間", "As of"): as_of})
     if holdings:
-        with st.expander(tr("持倉明細", "Position details")):
+        with st.container() if experiments else st.expander(tr("持倉明細", "Position details")):
             st.dataframe(holdings, hide_index=True, width="stretch",
                          alt=tr("各模擬帳戶的持倉方向、股數和估值時間", "Position side, quantity and valuation time per paper account"))
-    elif all(row.get("positions") == {} and "ledger_invalid" not in (row.get("issues") or ()) for row in rows):
+    elif not experiments and all(row.get("positions") == {} and "ledger_invalid" not in (row.get("issues") or ()) for row in rows):
         st.caption(tr("目前沒有模擬持倉。", "No open paper positions."))
 
 
@@ -157,17 +183,19 @@ def operations(o, r):
     workers, total = o.get("workers_ok"), o.get("workers_total")
     unknown = tr("待確認", "Unconfirmed")
     heartbeat = f"{n(workers)} / {n(total)}" if workers is not None and total is not None else unknown
-    if o.get("auto_enabled") is False:
-        schedule = _state("manual")
-    elif o.get("auto_enabled") is True:
-        schedule = when(o["next_at"]) if o.get("next_at") else _state(o.get("auto_state"))
-    else:
-        schedule = "—"
+    schedule = unknown
+    if o.get("daily_enabled") is False:
+        schedule = _state("disabled")
+    elif o.get("daily_enabled") is True:
+        schedule = {
+            "collecting": tr("收集中", "Collecting"), "processing": tr("整理中", "Processing"),
+            "failed": tr("等待重試", "Retry pending"), "stalled": tr("已逾期", "Overdue"),
+        }.get(o.get("daily_state"), _state("active"))
     fields = [
         (tr("獨立監察", "Supervisor"), _state(o.get("supervisor")) if o.get("supervisor") else unknown),
         (tr("正常背景工作", "Healthy workers"), heartbeat),
         (tr("上次備份驗證", "Backup verified"), when(o.get("backup_at"))),
-        (tr("新聞研究排程", "News schedule"), schedule),
+        (tr("每日新聞整理", "Daily news processing"), schedule),
         (tr("今日 API 預留", "API reserved"), usd(budget.get("reserved"), precise=True)),
         (tr("已用額中的估算", "Estimated in spend"), usd(budget.get("estimated"), precise=True)),
     ]

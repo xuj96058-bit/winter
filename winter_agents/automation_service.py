@@ -25,7 +25,7 @@ def _store(db, row):
 
 
 def schedule_quant(mode, rounds):
-    if mode not in ("rules","local") or type(rounds) is not int or not 0 <= rounds <= 20:
+    if mode != "rules" or type(rounds) is not int or not 0 <= rounds <= 20:
         raise ValueError("invalid_local_only_job")
     with book.connection(write=True) as db:
         job = _job(db)
@@ -55,7 +55,7 @@ def _quant():
     error = None
     try:
         from . import quant_desk
-        report = quant_desk.cycle(mode=job["mode"])
+        report = quant_desk.cycle(mode="rules")  # older offline schedules cannot authorize API calls
     except Exception as exc:
         error = type(exc).__name__
     with book.connection(write=True) as db:

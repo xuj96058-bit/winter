@@ -24,7 +24,7 @@ def _create(st, root):
         if kind=="linked":
             st.caption("直接計算每日目標。原生控制組用當日 Nasdaq-100 與 S&P 500 股票池。"
                        "半倉與 v0.4 各按自己的帳本調倉，v0.4 沿用末次凍結的 h006。"
-                       "新聞組按公告事件與 ATR 風險規則計算，五部門組使用本機 Qwen 與獨立模擬持倉。")
+                       "新聞組按公告事件與 ATR 風險規則計算，五部門組使用固定規則 與獨立模擬持倉。")
             st.caption("須有近期公開新聞、完整行情及成分、融資資料。"
                        "無雲端付費、券商連線或真實下單。")
         symbols=[]
@@ -32,7 +32,7 @@ def _create(st, root):
             symbols=st.text_area("外部股票池，逗號或空格分隔",key="evf_symbols").upper().replace(","," ").split()
             st.caption("自動加入 QQQ、SPY。原生、v0.4、量化＋新聞和完整流程由每日目標檔提供，半倉按原生權重計算。")
         with st.form("evf_register"):
-            auto=kind=="linked" and st.checkbox("同步啟用每日自動採集（公開行情、本機 Qwen）",value=True,key="evf_linked_enable")
+            auto=kind=="linked" and st.checkbox("同步啟用每日自動採集（公開行情、固定規則）",value=True,key="evf_linked_enable")
             a,b=st.columns(2)
             capital=a.number_input("每組獨立本金 USD",100.,1e9,20000.,step=1000.)
             sessions=b.selectbox("交易日數",[63,126,252])
@@ -202,7 +202,7 @@ def render(st,root:Path):
                 checked=(automatic if linked else desk).verify(root,key,expected_head=out["head"])
                 st.success(f"已重現 {checked['events']} 筆收盤紀錄和 {checked['books']} 組每日帳本。")
                 if linked:
-                    st.caption("重播使用當時凍結的量化訊號與本機模型決策，未重新呼叫 Qwen。")
+                    st.caption("重播使用當時凍結的量化訊號與已保存的決策，不會呼叫模型。")
         if st.checkbox("準備匯出逐日證據、基本情境逐筆成交及歸因",key="evf_export"):
             import gzip
             st.download_button("下載壓縮研究紀錄",gzip.compress(desk.committee.encode(out),compresslevel=3),

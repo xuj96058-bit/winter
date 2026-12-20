@@ -28,7 +28,7 @@ _CHANNELS = {
     "ok": ("已檢查", "Checked"), "empty": ("暫無新資料", "No new items"),
     "not_configured": ("待設定來源連線", "Connection needed"), "shared_schedule": ("沿用新聞部排程", "News department schedule"),
     "shared_daily_news": ("沿用每日事件庫", "Daily event archive"), "unavailable": ("暫時無法連線", "Unavailable"),
-    "busy": ("等候本機模型", "Local model busy"), "pending": ("待處理", "Pending"),
+    "busy": ("稍後重試", "Retrying later"), "pending": ("待處理", "Pending"),
     "error": ("稍後重試", "Retry pending"), "paused": ("已暫停", "Paused"),
     "available": ("已取得資料", "Available"), "completed": ("已整理", "Processed"),
     "complete": ("已整理", "Processed"), "running": ("處理中", "Running"),
@@ -47,7 +47,8 @@ _REASONS = {
     "close_poll_missing": ("缺少收盤監察紀錄", "Closing check missing"),
     "reconciliation_failed": ("模擬帳本核對失敗", "Paper ledger mismatch"),
     "research_ledger_unavailable": ("研究帳本暫時無法讀取", "Research ledger unavailable"),
-    "awaiting_winter_session": ("等候已開啟的 Winter 雲端工作階段。", "Awaiting an open Winter cloud session."),
+    "awaiting_winter_session": ("等候有效的背景授權或分頁連線。", "Waiting for valid background access or a tab connection."),
+    "no_current_evidence": ("暫無近期且可追溯的新事件。", "Awaiting recent events with verified sources."),
     "no_current_qwen_evidence": ("暫無近期且可追溯的新事件。", "Awaiting recent events with verified sources."),
     "no_new_evidence_versions": ("已覆核目前可用的事件版本。", "All available event versions have been reviewed."),
     "next_news_review": ("等候下一輪新聞覆核。", "Awaiting the next news review."),
@@ -148,7 +149,8 @@ def _department_progress(account_id, account_state):
     news = macro_worker.news_status(account_id)
     if news:
         names = {"investat": "Investat", "yahoo": tr("雅虎財經", "Yahoo Finance"),
-                 "winter": tr("Winter 每日事件", "Winter daily events"), "qwen": tr("本機 Qwen", "Local Qwen")}
+                 "winter": tr("Winter 每日事件", "Winter daily events"), "evidence": tr("原文摘錄", "Source excerpts"),
+                 "qwen": tr("舊版原文摘錄", "Earlier source excerpts")}
         lines = []
         for src, item in news["channels"].items():
             line = f"{names.get(src, src)} · {_label(item.get('status'), _CHANNELS)}"
@@ -213,13 +215,29 @@ def _daily_review(key):
     st.caption(tr("按紐約交易日結算，收市 15 分鐘後封存。缺失的收盤估值留空。",
                   "Sealed 15 minutes after each New York close. Unverified closing values are blank."))
     if data["reports"]:
+        coverage = {r["session"]:r for r in data.get("coverage",[])}
         st.dataframe([{tr("交易日", "Session"): row["session"], tr("結果", "Outcome"): _label(row["outcome"], labels),
                        tr("已對帳", "Reconciled"): row["reconciled"], tr("收盤淨值", "NAV"): row["nav"],
                        tr("成交筆數", "Fills"): row["fill_count"], tr("費用", "Fees"): round(row["fees"], 2),
-                       tr("已實現損益", "Realized P&L"): round(row["realized_pnl"], 2)}
+                       tr("已實現損益", "Realized P&L"): round(row["realized_pnl"], 2),
+                       tr("末次監察","Last check"): coverage.get(row["session"],{}).get("last_ny"),
+                       tr("收市前尚餘分鐘","Minutes to close"): coverage.get(row["session"],{}).get("tail_min_ceil"),
+                       tr("可供前瞻比較","Comparison eligible"): coverage.get(row["session"],{}).get("forward_eligible")}
                       for row in data["reports"]], hide_index=True, alt=tr("宏觀每日對帳", "Daily macro ledger"))
         days = {r["session"]:r for r in data["reports"]}
         row = days[st.selectbox(tr("查看交易日", "Inspect session"), list(days), key="macro_review_day_" + key)]
+        with st.expander(tr("監察時段與收市核對", "Session coverage and closing checks")):
+            st.caption(tr("按紐約時間計算。每分鐘最多記一次，收市另計。舊紀錄只保留檢查次數和末次時間，不推算逐分鐘覆蓋。監察次數不代表行情完整。",
+                          "New York time. Each minute counts once, with a separate closing receipt. Older records have no minute evidence. Polls do not prove quote continuity."))
+            d=coverage.get(row["session"])
+            if d:
+                a,b,c=st.columns(3)
+                a.metric(tr("檢查次數","Checks"),d["checks"])
+                b.metric(tr("實測分鐘","Observed minutes"),f"{d['minutes']} / {d['expected']}" if d["exact"] else "—")
+                c.metric(tr("收市確認","Closing receipt"),("✓" if d["close_receipt"] else "✕") if d["exact"] else "—")
+            if (row.get("monitor") or {}).get("gaps"):
+                st.caption(tr("缺少監察的時段（不含終點）", "Missing intervals (end excluded)"))
+                st.text("  ·  ".join(f"{g['start']}–{g['end']}" for g in row["monitor"]["gaps"]))
         for code, count in row["decisions"].items():
             st.write(_label(code, _REASONS) + " × " + str(count))
         if row["issues"]:

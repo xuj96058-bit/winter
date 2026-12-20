@@ -55,26 +55,25 @@ def show_staged(route,report_id,cap,language,connection,active,*,research_model=
                 st.info(tr("這份來源組合已有派工紀錄。","This selection already has an assigned job."))
             else:
                 provider = assignment["options"].get("research_provider", "openai") if assignment else research_provider
-                local = provider == "local_qwen"
-                limit = assignment["options"]["max_usd"] if assignment else (0 if local else cap)
+                limit = assignment["options"]["max_usd"] if assignment else cap
                 model = assignment["options"].get("research_model", DEFAULT_RESEARCH_MODEL) if assignment else research_model
                 st.caption(tr(f"本次複核的研究模型為 {model}。", f"This review will use {model}."))
                 if route != "a1" or report_id:
                     st.info(tr("請在派工選擇投資分析部及自動研報版本。","Choose Investment analysis and Automatic report version."))
                 if provider != research_provider:
-                    st.info(tr("重送會沿用原來的研究模型，請選回該模型。", "Select the model from the original assignment to retry it."))
-                elif not local and not connection:
+                    st.info(tr("此歷史派工使用已停用的模型。請建立新的來源複核。", "The original provider has been retired. Start a new source review."))
+                elif not connection:
                     st.info(tr("如要送出，請先在本分頁設定研究連線。","Configure the research connection in this tab to submit."))
-                elif not local and limit < 0.1:
+                elif limit < 0.1:
                     st.info(tr("付費複核需要至少 US$0.10 的任務額度。", "A paid review needs a task limit of at least US$0.10."))
                 if st.button(tr(f"確認送交經理 · 本輪上限 US${limit:g}",f"Submit to manager · limit US${limit:g}"),
                         key="xr_confirm_"+key,disabled=bool(active or provider != research_provider
-                                                           or (not local and (not connection or limit < 0.1)) or route!="a1" or report_id)):
+                                                           or ((not connection or limit < 0.1)) or route!="a1" or report_id)):
                     api = _local_api()
                     draft = service.reserve(key,limit,language,
                               lambda title:api("/api/v1/conversations",{"title":title})["id"],
                               research_model=model, research_provider=provider,
-                              allow_paid=not local and bool(connection) and limit > 0)
+                              allow_paid=bool(connection) and limit > 0)
                     st.query_params["conversation"] = draft["conversation_id"]
                     chat_ui._send(draft["conversation_id"],draft,connection)
             if st.button(tr("收起待送問題","Dismiss staged question"),key="xr_clear"):

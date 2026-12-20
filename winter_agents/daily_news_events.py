@@ -1,4 +1,4 @@
-"""Incremental Qwen extraction from the public collector's immutable news versions."""
+"""Incremental source indexing from the public collector's immutable news versions."""
 from __future__ import annotations
 
 from contextlib import closing, nullcontext
@@ -312,13 +312,13 @@ def _correct_existing(db):
 
 
 def process_batch(*, db_path=None, tracked_symbols=(), max_chunks=2, source_ids=()):
-    """Do at most max_chunks local calls, checkpoint each one, and yield the GPU between calls."""
+    """Index at most max_chunks source chunks and checkpoint each one independently."""
     if type(max_chunks) is not int or not 1 <= max_chunks <= 128:
         raise ValueError("max_chunks must be in 1..128")
     if not Path(db_path or DEFAULT_DB).is_file():
         return dict(status="empty", reason="no_news_store", processed_chunks=0, finished_in_batch=0, inference_calls=0,
                     metadata_versions=0,failed_items=0, **status(db_path))
-    processed = finished = metadata = calls = failed = 0
+    processed = finished = metadata = failed = 0
     phase, reason = "", ""
     with closing(_open(db_path, write=True)) as db:
         db.executescript(_SCHEMA)
@@ -341,12 +341,11 @@ def process_batch(*, db_path=None, tracked_symbols=(), max_chunks=2, source_ids=
                 if answer:
                     metadata += 1
                 else:
-                    calls += 1
                     answer = extraction.extract_chunk(raw["title"], window[0])
                     if answer["status"] == "completed" and extraction.analyst_price_target(raw):
                         answer = dict(answer,event_type="analyst_target",facts=_apply_analyst_title(answer["facts"]))
                 if answer["status"] != "completed":
-                    reason = answer.get("reason", "local_model_unavailable")
+                    reason = answer.get("reason", "source_processing_failed")
                     phase = "busy" if reason == "busy" else "unavailable" if answer["status"] == "unavailable" else "failed"
                     if phase in {"busy","unavailable"}:
                         _release(db, row, reason, 5 if phase == "busy" else 90)
@@ -366,7 +365,7 @@ def process_batch(*, db_path=None, tracked_symbols=(), max_chunks=2, source_ids=
         if not phase or (phase=="failed" and processed):
             phase = "pending" if counts["pending_versions"] else "complete" if counts["completed_versions"] else "empty"
         return dict(status=phase, reason=reason or phase, processed_chunks=processed, finished_in_batch=finished,
-                    metadata_versions=metadata,inference_calls=calls,failed_items=failed,**counts)
+                    metadata_versions=metadata,inference_calls=0,failed_items=failed,**counts)
 
 
 def iter_event_versions(as_of, *, db_path=None, since=None, symbols=(), latest_only=True,

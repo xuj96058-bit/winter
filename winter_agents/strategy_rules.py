@@ -14,7 +14,8 @@ from .output_language import wording
 
 def available_symbols():
     cache = a1.PRIVATE / "sector_price_cache"
-    return sorted(p.stem for p in cache.glob("*.json") if re.fullmatch(r"[A-Z]{1,6}", p.stem))
+    from .strategy_market import panel_symbols
+    return sorted({p.stem for p in cache.glob("*.json") if re.fullmatch(r"[A-Z]{1,6}", p.stem)} | panel_symbols())
 
 
 def _number(value, low, high, *, integer=False):
@@ -54,12 +55,29 @@ def _condition(rule):
     return deepcopy(rule)
 
 
+PRICE_EXITS = frozenset({"stop_loss_pct", "take_profit_pct", "trailing_stop_pct"})
+RISK_EXITS = PRICE_EXITS | {"max_holding_days"}
+
+
 def validate_spec(spec):
     required = {"symbol", "entry", "exit", "frequency", "target_pct", "commission_bps", "slippage_bps"}
-    if not isinstance(spec, dict) or not required <= spec.keys() <= required | {"start_date", "end_date"}:
+    optional = RISK_EXITS | {"initial_cash", "benchmark", "start_date", "end_date", "split_date"}
+    if not isinstance(spec, dict) or not required <= spec.keys() <= required | optional:
         raise ValueError("策略欄位不完整或含未支援內容 / Invalid strategy fields")
-    if spec["symbol"] not in available_symbols():
+    symbols = available_symbols()
+    if spec["symbol"] not in symbols:
         raise ValueError("標的缺少本機日線 / No local daily prices for this instrument")
+    if "benchmark" in spec and spec["benchmark"] not in symbols:
+        raise ValueError("基準代號缺少本機日線 / No local daily prices for the requested benchmark")
+    for key in optional.intersection(spec) & (PRICE_EXITS | {"initial_cash"}):
+        value = spec[key]
+        limit = 100 if key in ("stop_loss_pct", "trailing_stop_pct") else float("inf")
+        if type(value) not in (float, int) or not 0 < value < limit:
+            raise ValueError(f"{key} 必須大於 0" + (" 且小於 100" if limit == 100 else "") +
+                             f" / {key} must be positive and finite" + (" and below 100" if limit == 100 else ""))
+    if "max_holding_days" in spec:
+        if type(spec["max_holding_days"]) is not int or spec["max_holding_days"] < 1:
+            raise ValueError("最長持有交易日須為正整數 / max_holding_days must be a positive integer")
     if spec["frequency"] not in ("daily", "weekly"):
         raise ValueError("請選擇每日或每週觀察 / Choose daily or weekly evaluation")
     _number(spec["target_pct"], 0.01, 100)
@@ -67,10 +85,14 @@ def validate_spec(spec):
         _number(spec[key], 0, 100)
     spec = deepcopy(spec)
     for key in ("entry", "exit"):
+        if key == "exit" and spec[key] == {"kind": "risk_only"}:
+            if not RISK_EXITS.intersection(spec):
+                raise ValueError("請提供至少一項風控出場條件 / A risk-only exit needs at least one risk limit")
+            continue
         spec[key] = _condition(spec[key])
         if spec["symbol"] == "SPY" and spec[key]["kind"] == "relative_return":
             raise ValueError("請選擇 SPY 以外的比較標的 / Select another instrument to compare against SPY")
-    for key in ("start_date", "end_date"):
+    for key in ("start_date", "end_date", "split_date"):
         if key in spec:
             v = spec[key]
             if not isinstance(v, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
@@ -78,11 +100,34 @@ def validate_spec(spec):
             date.fromisoformat(v)
     if spec.get("start_date", "") > spec.get("end_date", "9999-12-31"):
         raise ValueError("起始日在結束日之後 / The start date follows the end date")
+    if "split_date" in spec and not spec.get("start_date", "") < spec["split_date"] <= spec.get("end_date", "9999-12-31"):
+        raise ValueError("留出期首日必須在起始日之後，且不晚於結束日 / Invalid holdout split_date")
     return spec
 
 
 _DEFAULT = {"frequency": "daily", "target_pct": 20.0, "commission_bps": 5.0, "slippage_bps": 5.0}
-_SYMBOL = re.compile(r"(?<![a-z0-9_.])(?:us\.)?([a-z]{1,6})(?![a-z0-9_]|\.[a-z0-9])", re.I)
+_SYMBOL = re.compile(r"(?<![a-z0-9_.])(?:us\.|\$)?([a-z]{1,6})(?![a-z0-9_]|\.[a-z0-9])", re.I)
+_AMBIGUOUS_SYMBOLS = frozenset(
+    "A I IT ON OR AN AS AND ALL ARE HAS NOW FAST SO FOR IF BY IN AT TO IS COST DAY OUT "
+    "MA SMA EMA RSI ATR OPEN HIGH LOW CLOSE VOLUME BUY SELL".split())
+
+
+def _traded_symbol(match, available):
+    """Keep 'it crosses', MA(20), and lowest(low, 10) out of ticker detection."""
+    symbol = match[1].upper()
+    if symbol not in available:
+        return False
+    if symbol not in _AMBIGUOUS_SYMBOLS or match[0].lower().startswith(("us.", "$")):
+        return True
+    # Ambiguous names must be isolated tickers or explicitly introduced.
+    before = match.string[:match.start()].rstrip()
+    after = match.string[match.end():].lstrip()
+    if re.search(r"(?:\b(?:ticker|symbol|instrument)|標的|代號)\s*(?:[:=]|為|是)?\s*$", before):
+        return True
+    if after and after[0] not in ",;。.!、\n":
+        return False
+    return (not before or before[-1] in ",;。.!、\n" or
+            bool(re.search(r"回測$|\b(?:backtest|buy|sell)$", before)))
 _BUY = r"(?:買入|買進|買|入場|進場|建倉|開倉|做多|buy|enter(?: long)?|entry)"
 _SELL = r"(?:賣出|賣|出場|離場|平倉|清倉|退出|sell|exit(?: long)?)"
 _ACTION = re.compile(r"(?!(?:買入|買進|進場|入場)價|(?:buy|entry) price)" + f"({_BUY}|{_SELL})", re.I)
@@ -231,6 +276,8 @@ def _parse_condition(s, context):
 
 
 def _render_condition(rule, en):
+    if rule == {"kind": "risk_only"}:
+        return "Exit only on a risk limit" if en else "僅按風控條件出場"
     if rule["kind"] == "expression":
         from .rule_expression import describe_expression
         return describe_expression(rule["expr"], "en" if en else "zh-Hant") + f"\n\n`{rule['expr']}`"
@@ -262,20 +309,31 @@ def describe_spec(spec, output_language="zh-Hant"):
     weekly = spec["frequency"] == "weekly"
     cadence = (t("每完整交易週僅在最後一個交易日收市檢查當天條件", "Test only the last close of each completed trading week") if weekly else
                t("每個交易日收市檢查", "Test every session close"))
+    cash = f"{spec.get('initial_cash', 100000):,.2f}".removesuffix(".00")
+    extra = [t(zh, english) + f" {spec[key]:g}" + unit for key, zh, english, unit in (
+        ("stop_loss_pct", "止蝕", "Stop loss", "%"), ("take_profit_pct", "止盈", "Take profit", "%"),
+        ("trailing_stop_pct", "移動止蝕", "Trailing stop", "%"),
+        ("max_holding_days", "持有上限", "Maximum holding period", t(" 個交易日", " sessions"))) if key in spec]
+    if spec.get("benchmark"):
+        extra.append(t("對照基準 ", "Benchmark ") + spec["benchmark"])
+    if spec.get("split_date"):
+        extra.append(t("樣本外起日 ", "Holdout from ") + spec["split_date"])
     return "\n\n".join([
         t(f"**{spec['symbol']} 自訂策略草稿**", f"**{spec['symbol']} custom strategy draft**"),
         t("買入：", "Buy when: ") + _render_condition(spec["entry"], en),
         t("賣出：", "Sell when: ") + _render_condition(spec["exit"], en),
         cadence + t("，訊號在下一交易日開市執行。", ". Execute at the next session open."),
-        t(f"起始資金為 100,000 美元現金。空倉時買入至 {spec['target_pct']:g}% 目標倉位，持倉時賣出全部。指標以日線計算。",
-          f"Start with US$100,000 in cash. Enter only when flat at {spec['target_pct']:g}% allocation and sell the entire holding on exit. Indicators use daily closes."),
+        t(f"起始資金為 {cash} 美元現金。空倉時買入至 {spec['target_pct']:g}% 目標倉位，持倉時賣出全部。指標以日線計算。",
+          f"Start with US${cash} in cash. Enter only when flat at {spec['target_pct']:g}% allocation and sell the entire holding on exit. Indicators use daily closes."),
+        *([" · ".join(extra)] if extra else []),
         t(f"每邊佣金 {spec['commission_bps']:g} 基點，滑價 {spec['slippage_bps']:g} 基點。回測區間：{start} 至 {end}（須有足夠日線形成指標）。",
           f"Commission {spec['commission_bps']:g} bps and slippage {spec['slippage_bps']:g} bps per side. Test range: {start} to {end}, subject to indicator warm-up."),
         t("請核對條件，確認後才會開始本機回測。", "Review these conditions. The local backtest starts after your confirmation.")])
 
 
 def describe_condition(rule, output_language="zh-Hant"):
-    return _render_condition(_condition(rule), output_language == "en")
+    checked = rule if rule == {"kind": "risk_only"} else _condition(rule)
+    return _render_condition(checked, output_language == "en")
 
 
 def _invert_rule(rule, *, other_side):
@@ -425,14 +483,14 @@ def draft_strategy(text, *, previous=None, output_language="zh-Hant", initial_sy
     issues = []
     is_relative = bool(re.search(r"相對|跑[贏輸]|超額|(?:比|較)\s*spy|outperform|underperform|excess return|vs\.?\s*spy", raw))
     symbols = set(available_symbols())
-    used = {m[1].upper() for m in _SYMBOL.finditer(raw) if m[1].upper() in symbols}
+    used = {m[1].upper() for m in _SYMBOL.finditer(raw) if _traded_symbol(m, symbols)}
     subjects = used - ({"SPY"} if is_relative else set())
     if len(subjects) > 1:
         issues.append(t("每版只可選一個交易標的", "Choose one traded instrument per version"))
     elif subjects:
         symbol, = subjects
         partial["symbol"] = symbol
-        raw = _SYMBOL.sub(lambda m: " " if m[1].upper() == symbol else m[0], raw)
+        raw = _SYMBOL.sub(lambda m: " " if m[1].upper() == symbol and _traded_symbol(m, symbols) else m[0], raw)
     s = _settings(raw, partial, context, issues)
     # Parameter-only edits preserve both sides; a different family requires new clauses.
     amendment = _matches(r"\s*(?:請(?:幫我)?|幫我)?(?:(?:把|將)?(?:雙均線(?:的?週期)?|均線的?[週周]期|均線參數)?\s*(?:改成|改為|調整為)|change(?: (?:the )?periods)? to)"
@@ -552,7 +610,8 @@ def draft_strategy(text, *, previous=None, output_language="zh-Hant", initial_sy
             else:
                 lines.append(t("請修改上述參數，再核對草稿。", "Correct the parameter and review the updated draft."))
         if "symbol" in missing:
-            lines.append(t("請提供交易代號。本機可用：", "Choose a locally available ticker: ") + ", ".join(sorted(symbols)))
+            sample = sorted(symbols) if len(symbols) <= 32 else sorted(symbols.intersection({"AAPL","MSFT","NVDA","TSLA","SPY","QQQ","XLE","XLK"}))
+            lines.append(t("請提供交易代號。本機可用：", "Choose a locally available ticker: ") + ", ".join(sample))
         if "entry" in missing and not any(q["side"] == "entry" for q in questions):
             lines.append(t("買入要滿足甚麼條件？", "What condition triggers the entry?"))
         if "exit" in missing and not any(q["side"] == "exit" for q in questions):

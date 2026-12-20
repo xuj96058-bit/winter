@@ -277,7 +277,7 @@ def replay(start_date=DEFAULT_DAY, end_date=DEFAULT_DAY, capital=DEFAULT_CAPITAL
     if first > last or last > now.date() or (not lower and (last-first).days > 365):
         raise ValueError("請選擇已發生的日期，單次手動重播最多 366 天。")
     if type(use_model) is not bool or type(managed) is not bool:
-        raise ValueError("本機模型選項須為布林值。")
+        raise ValueError("新聞主題標記選項須為布林值。")
     if type(opening_shares) is not int or not 0 <= opening_shares <= 10000000:
         raise ValueError("期初持股須為非負整數，最多一千萬股。")
     from . import news_signal_market

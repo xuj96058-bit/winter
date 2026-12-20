@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from winter_agents import a1, vibe_daily as daily, vibe_daily_store as store, vibe_news_market as market
+from winter_agents import a1, model_tools, news_model_context, vibe_daily as daily, vibe_daily_store as store, vibe_news_market as market
 from winter_agents.coordinator import Coordinator
 
 
@@ -20,11 +20,23 @@ class DailyFlow(unittest.TestCase):
             return dict(evidence=self.rows,candidates=[dict(symbol="AAPL",sector_etf="XLK",
                     evidence_ids=[r["id"] for r in self.rows])],coverage={},upstream={})
         self.scan=self.enterContext(patch("winter_agents.vibe_news.scan",side_effect=archive))
-        self.label=self.enterContext(patch("winter_agents.vibe_local_model.annotate", side_effect=lambda rows:
-            dict(status="completed",model="test",labels=[dict(evidence_id=r["id"],topic="company") for r in rows])))
-        self.enterContext(patch("winter_agents.vibe_local_model.status",return_value=dict(available=True)))
+        self.label=self.enterContext(patch.object(model_tools, "annotate", wraps=model_tools.annotate))
+
+    def test_daily_classification_never_inherits_paid_research_or_requires_gpu(self):
+        paid = Mock()
+        paid.complete_fields.side_effect = AssertionError("Zero-budget brief used a paid model")
+        self.rows[0]["title"] = "企業公布年度業績"
+        self.rows[1]["title"] = "Fed rate cut"
+        with news_model_context.using(paid), patch.dict("sys.modules", {"torch":None, "transformers":None}):
+            brief = daily.run_now(use_model=True)
+            self.assertIs(news_model_context.provider(), paid)
+        self.assertEqual([item["topic"] for item in brief["model"]["labels"][:2]], ["earnings", "policy"])
+        self.assertEqual(brief["model"]["cloud_usd"], 0)
+        self.assertEqual(brief["cloud"]["spent_usd"], 0)
+        paid.complete_fields.assert_not_called()
 
     def test_current_snapshot_precedes_no_inputs_and_links_without_causality(self):
+        self.rows[0]["title"] = "Apple launches a new device"
         r=daily.run_now(use_model=True)
         self.assertEqual(r["model"]["classified_count"],12)
         self.assertEqual(self.label.call_count,2)

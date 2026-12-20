@@ -64,8 +64,6 @@ def _distribution(a, has_series, recorded=True):
     for i, row in enumerate(rows):
         amount = amounts[i] if _number(amounts[i]) else None
         name = row.get("name") or row.get("id") or "—"
-        if name == "news:forward":
-            name = tr("新聞策略","News strategy")
         color = _COLORS[i%len(_COLORS)] if usable else _NEUTRAL
         fraction = pct(amount,total) if usable else "—"
         legend.append(f"<div class='ceo-leg'><i style='background:{color}'></i>"
@@ -73,9 +71,9 @@ def _distribution(a, has_series, recorded=True):
                       f"<small>{fraction}</small></div>")
     issues = a.get("issues", [])
     count = str(len(rows)) if "ledger_invalid" not in issues and (rows or "no_accounts" in issues) else "—"
-    label = tr("模擬帳戶","Paper account" if count=="1" else "Paper accounts")
+    label = tr("交易員","Trader" if count=="1" else "Traders")
     if not rows:
-        legend.append(escape(tr("尚無可納入的美元模擬帳戶","No eligible USD paper accounts") if count=="0"
+        legend.append(escape(tr("尚無可納入的交易員帳戶","No eligible trader accounts") if count=="0"
                              else tr("暫時無法核對帳本","Ledger unavailable")))
     st.html(f"<div class='ceo-split'><div class='ceo-ring' style='background:conic-gradient({colors})'>"
             f"<div><b>{count}</b>{label}</div></div><div class='ceo-legend'>{''.join(legend)}</div></div>")
@@ -125,10 +123,10 @@ def trend(a, observed):
     sources = {"observed":_series(observed),"closed":_series(a.get("curve"))}
     options = [k for k,v in sources.items() if len(v)>=2]
     if not options:
-        head(tr("資金分布","Allocation"),tr("帳戶淨值 · USD","Account NAV · USD"))
+        head(tr("資金分布","Allocation"),tr("交易員淨值 · USD","Trader NAV · USD"))
         _distribution(a,False,bool(sources["observed"]))
         return
-    head(tr("資產概覽","Portfolio"),tr("模擬淨值 · USD","Paper NAV · USD"))
+    head(tr("資產概覽","Portfolio"),tr("交易員淨值 · USD","Trader NAV · USD"))
     labels = {"observed":tr("首頁觀測","Observations"),"closed":tr("共同日結","Common closes"),
               "allocation":tr("資金分布","Allocation")}
     modes = [*options,"allocation"]

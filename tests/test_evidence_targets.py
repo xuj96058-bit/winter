@@ -1,7 +1,6 @@
 """No network, real accounts, paid providers or model inference in this suite."""
 from __future__ import annotations
 
-from contextlib import nullcontext
 from datetime import datetime,timezone,timedelta
 from dataclasses import replace
 import json
@@ -16,7 +15,7 @@ import pandas as pd
 import runtime
 runtime.configure(preserve_test_env=True)
 from winter_agents import evidence_targets as linked, evidence_forward as f
-from winter_agents import news_model_context as context, vibe_local_model as model
+from winter_agents import model_tools as model
 from winter_agents import news_signal_channels
 from early_winter_news.feeds import Source,parse_feed
 
@@ -55,13 +54,12 @@ class Controls(unittest.TestCase):
             return original(sock,addr)
         self.enterContext(patch.object(socket.socket,"connect",loopback_only))
         for target in ("requests.sessions.Session.request","winter_agents.paid_calls.attempt_hooks",
-                       "winter_agents.department_paper.PaperExecution.submit","winter_agents.vibe_local_model._complete_prompt"):
+                       "winter_agents.department_paper.PaperExecution.submit","winter_agents.intent._post"):
             forbidden=Mock(side_effect=AssertionError("external action"))
             self.addCleanup(forbidden.assert_not_called)
             self.enterContext(patch(target,forbidden))
         self.mock_scan=self.enterContext(patch.object(linked.quant,"scan",side_effect=signal))
         self.mock_quote=self.enterContext(patch.object(linked,"_chart",side_effect=daily))
-        self.enterContext(patch.object(context,"inference_slot",side_effect=lambda x:nullcontext(True)))
         self.enterContext(patch.object(model,"status",return_value={"available":True}))
         self.enterContext(patch.object(model,"choose_fields",side_effect=choose))
         self.enterContext(patch.object(model,"route",side_effect=route))

@@ -1,4 +1,4 @@
-"""Regrade a saved experiment offline. Optional local inference only, never calls a paid endpoint."""
+"""Regrade a saved experiment offline. Never launches a model or calls a paid endpoint."""
 from __future__ import annotations
 
 import argparse
@@ -32,7 +32,7 @@ def extra_cases():
     return groups, docs
 
 
-def supplements(path, run=False):
+def supplements(path):
     groups, docs = extra_cases()
     reports = {}
     for name, cases in groups.items():
@@ -41,9 +41,6 @@ def supplements(path, run=False):
             inputs = {"q1":exam.public_input(c,docs)}
             key = exam.packet_key(inputs,"qwen")
             file = path/"qwen"/(key + ".json")
-            if not file.is_file() and run:
-                answer, receipt = exam.local_answer(inputs)
-                exam.store_result(path,"qwen",[c],inputs,answer,receipt)
             if not file.is_file():
                 continue
             packet = json.loads(file.read_text(encoding="utf8"))
@@ -101,20 +98,16 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--directory", type=Path, default=runtime.storage_root()/"data"/"research_exam"/exam.POLICY)
     p.add_argument("--output", type=Path)
-    p.add_argument("--run-qwen", action="store_true", help="Run missing local cases, one fresh context each")
     p.add_argument("--supplement", type=Path, help="Separate results folder for top-five retrieval and ETF cases")
     p.add_argument("--review-template", type=Path, help="Create a new blinded human-review CSV")
     p.add_argument("--reviewed", type=Path, help="Read the same CSV with keep, edit, reject or blank decisions")
     args = p.parse_args()
     if args.supplement and args.directory.resolve() == args.supplement.resolve():
         p.error("Keep the core and supplement responses separate")
-    if args.run_qwen:
-        for current,total in exam.local_run(args.directory):
-            print(f"Qwen {current}/{total}",flush=True)
     result = collect(args.directory)
     review_report(result,args.review_template,args.reviewed)
     if args.supplement:
-        result["supplement"] = supplements(args.supplement,args.run_qwen)
+        result["supplement"] = supplements(args.supplement)
     if args.output:
         args.output.write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding="utf-8")
     print(json.dumps(result["metrics"],indent=2))

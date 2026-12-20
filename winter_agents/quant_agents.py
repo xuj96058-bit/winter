@@ -32,13 +32,6 @@ def _ask(stage, facts, choices, mode, key, job):
     receipt = dict(stage=stage, input_sha256=committee.digest(packet), cost_usd=0., engine=mode)
     if mode == "rules":
         code = next(iter(choices))
-    elif mode == "local":
-        from . import vibe_local_model as local
-        result = local.choose_fields([dict(ref=stage, **packet)], instruction, {stage: list(choices)})
-        if result["status"] != "completed":
-            raise RuntimeError("Qwen 未完成評閱 · " + str(result["reason"])[:48])
-        code = result["choices"][stage]
-        receipt.update(model=local.MODEL_NAME, elapsed_ms=result["elapsed_ms"])
     elif mode == "cloud":
         code, cost = _cloud(stage, instruction, packet, key, job)
         receipt.update(model=MODEL, cost_usd=cost)

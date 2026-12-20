@@ -147,7 +147,7 @@ def run(group,batch,events,book,raw,day,at):
     if group=="news":
         target,decision=_propose(group,inputs,events,book,raw,day,at)
         return target,dict(evidence,**decision)
-    # An isolated coordinator preserves genuine A5 routing and local Qwen tool
+    # An isolated coordinator preserves genuine A5 routing and rule-based tool
     # choice without touching the user's account, proposal journal or cloud.
     with TemporaryDirectory(prefix="winter-control-") as folder, news_model_context.using(None), \
             closing(Coordinator(Path(folder),start_worker=False,daily_limit_usd=0)) as coordinator:

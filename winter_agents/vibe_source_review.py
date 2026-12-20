@@ -188,19 +188,13 @@ def assignment(key):
 def reserve(key, cap, language, create_chat, *, research_model=None, research_provider="openai", allow_paid=False):
     """Keep retries bound to the same confirmed chat, model and spending cap."""
     p = load(key)
-    local = research_provider == "local_qwen"
-    if (research_provider not in ("openai", "local_qwen") or type(cap) not in (float,int)
-            or not (cap == 0 if local else 0.1 <= cap <= 15) or language not in ("en","zh-Hant")):
+    if (research_provider != "openai" or type(cap) not in (float,int)
+            or not 0.1 <= cap <= 15 or language not in ("en","zh-Hant")):
         raise ValueError("Invalid A1 spending cap or output language.")
     with _db(True) as c:
         if prior := _assignment(c,key): return prior
-        options = dict(research_mode="investment_research",allow_paid=allow_paid is True and not local,max_usd=cap,output_language=language)
-        if local:
-            from .vibe_local_model import MODEL_NAME
-            if research_model not in (None, MODEL_NAME):
-                raise ValueError("Unsupported local research_model.")
-            options.update(allow_paid=False, research_provider="local_qwen", research_model=MODEL_NAME)
-        elif research_model is not None:
+        options = dict(research_mode="investment_research",allow_paid=allow_paid is True,max_usd=cap,output_language=language)
+        if research_model is not None:
             from early_winter.workbench.research_api import RATES
             if research_model not in RATES:
                 raise ValueError("Unsupported research_model.")

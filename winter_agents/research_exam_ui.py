@@ -73,7 +73,7 @@ def show_exam():
         except (ValueError,KeyError,TypeError,OSError):
             st.error(tr("資料或實驗版本不符，未合併成績。", "Incompatible results or evidence. Scores were not pooled."))
             return
-        labels = {"qwen":"Qwen", "sol":"Sol", "team_no_memory":tr("覆核 · 無記憶", "Review · no memory"),
+        labels = {"qwen":tr("Qwen 歷史答卷","Archived Qwen"), "sol":"Sol", "team_no_memory":tr("覆核 · 無記憶", "Review · no memory"),
                   "team":tr("覆核 · 方法記憶", "Review · memory")}
         rows = [{tr("組別","Arm"):labels[k], tr("已作答","Completed"):m["completed"],
                  tr("答案正確","Correct"):m["correct"],tr("答案及引用全對","Fully supported"):m["strict"],

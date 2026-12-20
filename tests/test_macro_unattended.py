@@ -6,7 +6,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from early_winter_news import news_store
-from winter_agents import background_mandate, daily_news_events_extract, forward_monitor
+from winter_agents import background_mandate, forward_monitor
 from winter_agents import macro_news, macro_paper as paper, macro_research as research
 from winter_agents import macro_research_model, macro_review, macro_worker, vibe_paper_desk as desk
 
@@ -28,7 +28,6 @@ class MacroUnattended(TestCase):
         self.stub(macro_news, "_investat", return_value=({"status":"not_configured"}, 120))
         self.stub(macro_news, "_yahoo", side_effect=self.wire)
         self.stub(macro_news.daily, "process_batch", return_value={"processed_chunks":0,"inference_calls":0})
-        self.stub(daily_news_events_extract.qwen, "choose_fields", side_effect=self.labels)
         self.stub(research, "_connections", new={})
         self.stub(research, "_rejected", new=set())
         self.grant = self.stub(background_mandate, "connection", return_value=("gpt-6.2-sol","fixture-macro-credential"))
@@ -50,10 +49,6 @@ class MacroUnattended(TestCase):
                        content_scope="attributed_summary", published_at=(self.now-timedelta(minutes=3)).isoformat())
         store.ingest([article], queue_notifications=False)
         return {"status":"ok","added":1}, 1800
-
-    @staticmethod
-    def labels(messages, instruction, options):
-        return {"status":"completed","choices":{m["ref"]:"macro" if m["ref"]=="kind" else "event" for m in messages}}
 
     def response(self, payload, credential):
         import json
@@ -78,6 +73,27 @@ class MacroUnattended(TestCase):
         forward_monitor.run_once(strategy_kind="macro_news")
         forward_monitor.run_once(strategy_kind="macro_research")
         return research.status(self.key)
+
+    def test_missing_shared_ledger_cannot_send_even_with_a_valid_grant(self):
+        import os
+        with patch.dict(os.environ, WINTER_BUDGET_DB=""):
+            self.assertEqual(self.begin()["state"],"waiting_budget")
+        self.send.assert_not_called()
+        self.assertFalse(desk.get(self.key)["macro_plans"])
+
+    def test_zero_budget_collects_sources_but_only_authorized_research_can_create_a_plan(self):
+        with patch.object(research.research_budget, "task_limit", return_value=0):
+            self.assertEqual(self.begin()["state"], "waiting_budget")
+        self.send.assert_not_called()
+        self.assertFalse(desk.get(self.key)["macro_plans"])
+        source, = macro_news.evidence(macro_worker.NEWS_DB, as_of=self.now)
+        self.assertEqual(source["quote"], "Output for 2026-12-07 was unchanged.")
+        self.now += timedelta(minutes=6)
+        result = self.begin()
+        self.assertEqual(result["state"], "plan_ready")
+        self.assertEqual(self.send.call_count, 2)
+        self.assertEqual(result["reports"][0]["evidence"][0]["id"], source["id"])
+        self.assertFalse(desk.get(self.key)["journal"])
 
     def shift(self, day):
         self.now = self.now.replace(day=day,hour=14,minute=30)

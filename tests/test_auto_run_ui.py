@@ -8,6 +8,7 @@ from streamlit.testing.v1 import AppTest
 from winter_agents import auto_run_ui as ui
 
 APP = Path(__file__).resolve().parents[1] / "engine" / "winter_app.py"
+DAILY_NEWS = "/api/v1/research/daily-news"
 
 
 class AutoRunView(unittest.TestCase):
@@ -27,15 +28,23 @@ class AutoRunView(unittest.TestCase):
                                        "routes": {"verify_increase": 1}},
                           "counts": {"events": 1, "signals": 1, "intents": 1, "blocked": 0, "no_action": 0}
                       }}
+        self.daily = {"enabled": False, "state": "paused", "worker_online": True}
         self.writes = []
+
         def api(path, payload=None, **kwargs):
-            if path in (ui.API, ui.API + "/run"):
+            if payload is not None:
+                self.writes.append((path, deepcopy(payload)))
+            if path == "/api/health":
+                return {"service": "winter-commander", "status": "ready", "paper_automation": 1,
+                        "daily_news_worker": True, "forward_workers": {
+                            worker: {"online": True, "delayed": False, "error": None}
+                            for worker in ("ndxbots", "vibe_factor", "macro", "macro_news", "macro_research")
+                        }}
+            if path == DAILY_NEWS:
                 if payload is not None:
-                    self.writes.append((path, payload))
-                    if path == ui.API:
-                        self.state.update(enabled=payload["enabled"], state="completed" if payload["enabled"] else "manual")
-                    else:
-                        self.state["state"] = "queued"
+                    self.daily.update(enabled=payload["enabled"], state="queued" if payload["enabled"] else "paused")
+                return deepcopy(self.daily)
+            if path == ui.API:
                 return deepcopy(self.state)
             if path == "/api/v1/news-signal-replay":
                 return {"runs": [], "schedule": {}}
@@ -74,23 +83,23 @@ class AutoRunView(unittest.TestCase):
         page.sidebar.button(key="workspace-destination-自動運行").click().run()
         self.assertFalse(page.exception)
         self.assertEqual(page.title[0].value, "自動運行")
-        self.assertTrue(page.button(key="auto_run_cycle").disabled)
+        self.assertFalse(any(button.key in ("auto_change_mode", "auto_run_cycle") for button in page.button))
         self.assertIn("2026-12-03", [item.value for item in page.metric])
         self.assertEqual(len(page.dataframe[0].value), 2)
         self.assertTrue(any("2026-10" in str(row) for row in page.dataframe[1].value.values))
         self.assertEqual(self.writes, [])
-        page.button(key="auto_change_mode").click().run()
-        self.assertEqual(self.writes, [(ui.API, {"enabled": True})])
-        page.button(key="auto_run_cycle").click().run()
-        self.assertEqual(self.writes[-1], (ui.API + "/run", {}))
-        self.assertTrue(page.button(key="auto_run_cycle").disabled)
-        page.button(key="auto_change_mode").click().run()
-        self.assertEqual(self.writes[-1], (ui.API, {"enabled": False}))
-        self.assertFalse(page.exception)
+
         page.sidebar.button(key="workspace-destination-Agent 對話").click().run()
         page.button(key="winter_auto_launcher").click().run()
+        self.assertFalse(page.exception)
         self.assertEqual(page.title[0].value, "自動運行")
-        self.assertEqual(self.writes[-1], (ui.API, {"enabled": True}))
+        self.assertEqual(self.writes, [])
+
+        for _ in range(2):
+            page.button(key="auto_start_all").click().run()
+            self.assertFalse(page.exception)
+            self.assertTrue(self.daily["enabled"])
+            self.assertEqual(self.writes, [(DAILY_NEWS, {"enabled": True})])
 
     def test_execution_prefers_latest_run_with_proposals(self):
         state = dict(start_date="2026-12-01", end_date="2026-12-05", capital=100000, records=[],

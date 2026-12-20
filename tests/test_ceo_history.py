@@ -10,7 +10,7 @@ from threading import Barrier
 from unittest import TestCase
 from unittest.mock import patch
 
-from winter_agents import ceo_accounts as accounts, ceo_history as history
+from winter_agents import ceo_accounts as accounts, ceo_history as history, macro_paper
 
 
 START = datetime(2026,12,14,15,59,tzinfo=timezone.utc)
@@ -21,9 +21,17 @@ class PortfolioObservations(TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(patch.object(history,"storage_root",return_value=self.root))
-        self.enterContext(patch.object(accounts.desk,"_db",return_value=self.root/"unused.sqlite3"))
+        self.enterContext(patch.object(accounts.desk,"_db",return_value=self.root/"desks.sqlite3"))
         self.enterContext(patch.object(accounts.book,"path",return_value=self.root/"paper.sqlite3"))
         self.opened = START - timedelta(days=3)
+        factor = accounts.desk.book.initial_forward(10000.,strategy_id="PS-test",previous_day="2026-12-10")
+        record = dict(id="factor",factor_id="XLE",mode="forward_paper",state="active",account=factor,
+                      candidate=dict(id="PS-test"),authorized_at=self.opened.isoformat(),journal=[])
+        with accounts.desk._conn(True) as db:
+            db.execute("INSERT INTO desks VALUES(?,?,?,?)",("factor",None,*accounts.desk._pack(record)))
+        with patch.object(accounts.desk,"_now",return_value=self.opened):
+            macro = macro_paper.create("Macro")
+            macro_paper.start(macro["id"],macro["revision"],confirmed=True)
         with accounts.book.connection(write=True) as db:
             accounts.book.create(db,accounts.book.NEWS,"v",20000.,self.opened)
             accounts.book.create(db,"strategy:a","v",10000.,self.opened)
@@ -74,13 +82,14 @@ class PortfolioObservations(TestCase):
 
     def test_invalid_or_stale_inputs_never_create_the_database(self):
         valid = self.sample(START)
+        self.assertEqual(history.observe(valid["experiments"],START),[])
         for field,value in (("issues",["ledger_invalid"]),("issues",["unsupported_currency"]),
                             ("issues",["missing_price"]),("issues",["stale_price"]),
                             ("currency","HKD"),("accounts",[]),("nav",None),("nav",float("nan")),
                             ("capital",0.),("pnl",500.),("cash",0.),("exposure",30.)):
             data = dict(valid,**{field:value})
             self.assertEqual(history.observe(data,START),[])
-        for key,value in (("id","strategy:a"),("currency","HKD"),("issues",["monitor_error"]),
+        for key,value in (("id","factor"),("kind","news"),("currency","HKD"),("issues",["monitor_error"]),
                           ("as_of",None),("nav",float("inf")),("exposure",-1.)):
             data = deepcopy(valid)
             data["accounts"][0][key]=value

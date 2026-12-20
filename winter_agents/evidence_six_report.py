@@ -21,7 +21,9 @@ def sealed_file(root):
     return six.spool(root)/"validation-audit-v1.json"
 
 def local_hashes(root,cases):
-    from .vibe_local_model import MODEL_NAME,MODEL_SHA
+    # Historical reference identifiers only. No local inference engine or weights.
+    MODEL_NAME = "Qwen3.5-9B Q4_K_M"
+    MODEL_SHA = "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
     folder=six.spool(root)/"qwen"
     if {p.stem for p in folder.glob("*.json")}!=set(cases):raise ValueError("local coverage")
     out={}

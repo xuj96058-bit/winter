@@ -271,7 +271,7 @@ def controls(st,root):
         cap=min(MAX_NEW,budget.task_limit(),budget.daily_budget_summary()["available_usd"])
         sess=st.session_state.get("market-six-session")
         done=bool(sess and sess.state["complete"]==150)
-        st.caption(f"單項合計最多 US$3，受每日餘額限制。現時額度上界 US${cap:.2f}。本機 Qwen 獨立執行。")
+        st.caption(f"單項合計最多 US$3，受每日餘額限制。現時額度上界 US${cap:.2f}。Qwen 欄僅供歷史答卷比對。")
         if st.button("執行或續跑 150 題雲端對照",key="ev-six-run",type="primary",
                      disabled=not ready or bool(sess and sess.active) or done or cap<=0):
             sess=Session()

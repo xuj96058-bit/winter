@@ -98,7 +98,7 @@ def linked(brief_id):
 
 
 def review_topic(brief_id, evidence_id, topic):
-    from .vibe_local_model import TOPICS
+    from .model_tools import TOPICS
     brief = load(brief_id)
     if ((topic is not None and topic not in TOPICS)
             or not any(l["evidence_id"]==evidence_id for l in brief["model"].get("labels",[]))):

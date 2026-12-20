@@ -1840,7 +1840,6 @@ def run_investment_research(question, *, model, yahoo=None, knowledge_db=None, r
         records_dir=records, as_of=as_of, memory_search=memory_search, model=model, output_language=output_language,
         on_analyst_dispatch=on_analyst_dispatch)
     runtime.question = question
-    local_model = getattr(model, "provider", None) == "local_qwen"
     runtime.news_handoff = news_handoff
     runtime.daily_source_reader = daily_source_reader
     if news_handoff and news_handoff.get("origin") == "daily_news":
@@ -1951,7 +1950,7 @@ def run_investment_research(question, *, model, yahoo=None, knowledge_db=None, r
                 if closing:
                     allowed = {"submit_conclusion", "finish_incomplete"} if substantive else {"finish_incomplete"}
                     if (correction_pending and not repair_fields and step + 1 < max_steps
-                            and count + 1 < max_tool_calls and (final_reserve or local_model and budget_plan)
+                            and count + 1 < max_tool_calls and final_reserve
                             and quote["requests_left"] > 1):
                         allowed.update({"query_yahoo", "read_memory", "read_evidence", "read_evidence_fields", "read_daily_source",
                                         "record_research_notes", "read_research_notes", "prepare_conclusion"})
@@ -1999,13 +1998,7 @@ def run_investment_research(question, *, model, yahoo=None, knowledge_db=None, r
             from .workbench.research_api import BudgetExceeded
             from .investment_agent_model import InvestmentAgentModelError
             diagnostic = exc.transport_diagnostic if isinstance(exc, InvestmentAgentModelError) else None
-            if local_model and isinstance(exc, BudgetExceeded):
-                result["reason"] = runtime.text("本機研究已達推論次數或時間上限。", "The local inference call or time limit was reached.")
-            elif local_model and isinstance(exc, InvestmentAgentModelError):
-                code = exc.code if isinstance(exc.code, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,60}", exc.code) else "local_inference_error"
-                result["reason"] = runtime.text(f"本機 Qwen 推論未完成（{code}）。",
-                                                f"The local Qwen inference did not complete ({code}).")
-            elif isinstance(exc, BudgetExceeded):
+            if isinstance(exc, BudgetExceeded):
                 result["reason"] = runtime.text("已達本輪費用上限，研究尚未完成。",
                                                 "The research budget was exhausted before a conclusion was ready.")
             elif diagnostic:

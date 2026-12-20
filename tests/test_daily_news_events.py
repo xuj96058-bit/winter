@@ -28,13 +28,20 @@ class DailyNewsEventsTests(unittest.TestCase):
             vibe_news_versions.capture(store.connection,[item],stamp)
             store.ingest([item])
 
-    @staticmethod
-    def choices(messages, _, options):
-        return dict(status="completed", choices={m["ref"]: "earnings" if m["ref"] == "kind" else "revenue" for m in messages})
-
     def run_batch(self, **kwargs):
-        with patch.object(extract.qwen, "choose_fields", side_effect=self.choices):
-            return daily.process_batch(db_path=self.path, **kwargs)
+        return daily.process_batch(db_path=self.path, **kwargs)
+
+    def test_exact_bilingual_source_spans_no_inference_or_duplicate_boilerplate(self):
+        quote = "營收達 HK$1,234.50 億，按年上升 8.5%。"
+        body = f"訂閱本報。\n{quote}\n{quote}\n現金流下跌 7%。\nSubscribe for more."
+        self.put("NVIDIA 公布第三季業績", body)
+        self.assertEqual(self.run_batch()["inference_calls"], 0)
+        item, = self.rows()
+        self.assertEqual(item["event_type"], "earnings")
+        self.assertEqual([f["label"] for f in item["facts"]], ["earnings", "revenue", "cash_flow"])
+        fact = item["facts"][1]
+        self.assertEqual((fact["quote"], fact["offset"]), (quote, body.index(quote)))
+        self.assertEqual(fact["values"], ["HK$1,234.50 億", "8.5%"])
 
     def rows(self, **kwargs):
         return list(daily.iter_event_versions(datetime.now(timezone.utc), db_path=self.path, **kwargs))
@@ -47,9 +54,9 @@ class DailyNewsEventsTests(unittest.TestCase):
         self.assertEqual(first["processed_chunks"],1)
         self.assertEqual(first["pending_versions"],1)
         self.assertEqual(self.rows(),[])
-        with patch.object(extract.qwen,"choose_fields",return_value={"status":"failed","reason":"busy"}):
+        with patch.object(extract,"extract_chunk",return_value={"status":"failed","reason":"busy"}):
             self.assertEqual(daily.process_batch(db_path=self.path)["status"],"busy")
-        # Simulate a later scheduler tick after the GPU returns.
+        # Simulate a later scheduler tick after a temporary interruption.
         with NewsStore(self.path) as store, store.connection:
             store.connection.execute("UPDATE daily_news_versions SET retry_at=NULL")
         finished = self.run_batch(max_chunks=20)
@@ -118,12 +125,7 @@ class DailyNewsEventsTests(unittest.TestCase):
                                url="https://nvidianews.nvidia.com/outlook",published_at=self.cut.isoformat(),
                                content_scope="summary",summary=one)])
         self.put(two,two,source="cnbc_earnings")
-        def guidance(messages,rules,options):
-            result = self.choices(messages,rules,options)
-            result["choices"]["kind"] = "guidance"
-            return result
-        with patch.object(extract.qwen,"choose_fields",side_effect=guidance):
-            stats = daily.process_batch(db_path=self.path)
+        stats = daily.process_batch(db_path=self.path)
         self.assertEqual(stats["finished_in_batch"],2)
         rows = self.rows()
         self.assertEqual(len({s["url"] for s in rows}),2)
@@ -141,7 +143,7 @@ class DailyNewsEventsTests(unittest.TestCase):
                    url="https://www.sec.gov/Archives/edgar/data/1018724/000110465926134848/file.htm")
         with NewsStore(self.path) as store:
             store.ingest([raw])
-        with patch.object(extract,"extract_chunk",side_effect=AssertionError("metadata called GPU")):
+        with patch.object(extract,"extract_chunk",side_effect=AssertionError("metadata called text extraction")):
             saved = daily.process_batch(db_path=self.path)
         self.assertEqual((saved["inference_calls"],saved["metadata_versions"]),(0,1))
         event, = self.rows()
@@ -165,18 +167,19 @@ class DailyNewsEventsTests(unittest.TestCase):
         self.assertEqual(today["event_type"],"analyst_target")
         self.assertEqual(today["facts"][0]["label"],"analyst_target")
         past, = daily.iter_event_versions(before,db_path=self.path)
-        self.assertEqual(past["event_type"],"earnings")
+        self.assertEqual(past["event_type"],"guidance")
         self.assertNotIn("corrected_at",past)
 
     def test_timed_out_item_yields_to_another_and_uses_durable_backoff(self):
         self.put("NVIDIA big earnings","Revenue rose.",slug="a")
         self.put("NVIDIA prior earnings","Revenue rose last year.",slug="b")
         seq = iter([True,False])
-        def model(messages,rules,options):
-            return dict(status="failed",reason="timeout") if next(seq) else self.choices(messages,rules,options)
-        with patch.object(extract.qwen,"choose_fields",side_effect=model):
+        original = extract.extract_chunk
+        def interrupted(title, parts):
+            return dict(status="failed",reason="timeout") if next(seq) else original(title, parts)
+        with patch.object(extract,"extract_chunk",side_effect=interrupted):
             result = daily.process_batch(db_path=self.path,max_chunks=2)
-        self.assertEqual((result["failed_items"],result["completed_versions"],result["inference_calls"]),(1,1,2))
+        self.assertEqual((result["failed_items"],result["completed_versions"],result["inference_calls"]),(1,1,0))
         with NewsStore(self.path) as store:
             fail = store.connection.execute("SELECT retry_at FROM daily_news_versions WHERE last_error='timeout'").fetchone()
             self.assertGreater(datetime.fromisoformat(fail[0]),datetime.now(timezone.utc)+timedelta(minutes=9))

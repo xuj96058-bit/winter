@@ -120,8 +120,8 @@ def sync_connection():
 
 
 _CONFIG_ACTIONS = {
-    "consent": ("未授權背景付費研究。可在此分頁的「設定 → 模型與預算」啟用。",
-                "Paid background research is off. Enable it in this tab under Settings → Models and budget."),
+    "consent": ("此分頁未授權付費研究。可在模擬交易執行部的「無人值守管理 → 背景研究」管理背景授權。",
+                "Paid research in this tab is off. Manage background access in Simulated Execution → Manage automation → Research."),
     "key": ("在此分頁開啟「設定 → 模型與預算」，輸入 OpenAI API Key。",
             "Enter an OpenAI API key in this tab under Settings → Models and budget."),
     "news_key": ("模型金鑰欄位收到 Investat 新聞憑證。請在「設定 → 模型與預算」輸入 OpenAI API Key，Investat 憑證請填在新聞連線設定。",
@@ -146,6 +146,15 @@ _LOCAL_ERRORS = {
 
 
 def show_connection():
+    from . import background_mandate
+    grant = background_mandate.status()
+    active = grant.get("state") == "authorized"
+    if active:
+        model = grant["model"]
+        st.caption(tr(f"宏觀背景研究 · {model} · 永久授權，關閉分頁後仍有效。",
+                      f"Background macro research · {model} · Authorized until revoked, even with this tab closed.")
+                   if grant.get("permanent") else tr(f"宏觀背景研究 · {model} · 限時授權有效。",
+                                                    f"Background macro research · {model} · Time-limited access active."))
     settings = st.session_state.get("macro_cloud_settings")
     if settings is None:
         st.caption(tr("等待此分頁讀取模型連線設定。", "Waiting for this tab to load its model settings."))
@@ -155,7 +164,7 @@ def show_connection():
     key_status = tr("已提供金鑰", "Key present") if has_key else tr("缺少金鑰", "Key missing")
     st.caption(tr("此分頁的研究連線", "Research connection in this tab") + f" · {provider} · {model} · {key_status}")
     registration = st.session_state.get("macro_cloud_registration")
-    if issue:
+    if issue and not (active and issue in ("consent", "key", "provider")):
         st.warning(tr(*_CONFIG_ACTIONS[issue]))
     if registration in _LOCAL_ERRORS:
         st.warning(tr(*_LOCAL_ERRORS[registration]))

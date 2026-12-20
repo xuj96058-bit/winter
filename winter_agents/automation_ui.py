@@ -168,10 +168,20 @@ def _cloud():
     available.metric(tr("今天可用","Available today"), f"US$ {daily['available_usd']:.2f}")
     limit.metric(tr("每日上限","Daily limit"), f"US$ {daily['daily_limit_usd']:.2f}")
     if status["state"] != "off":
-        st.write(_label(status["state"])+" · "+status.get("model","—")+" · "+tr("到期（香港）","Expires (HK)")+" "+_time(status.get("until")))
+        duration = (tr("永久，直至撤銷", "Until revoked") if status.get("permanent") else
+                    tr("到期（香港）","Expires (HK)")+" "+_time(status.get("until")))
+        st.write(_label(status["state"])+" · "+status.get("model","—")+" · "+duration)
+        if status["state"] == "authorized":
+            st.caption(tr("關閉分頁後仍可研究。每天香港時間零時重設共用額度，餘額不足會暫停付費請求。",
+                          "Background research continues with the tab closed. The shared budget resets at midnight Hong Kong time. Insufficient funds pause paid requests."))
         if st.button(tr("撤銷背景授權","Revoke background access"),key="auto-cloud-off"):
             mandate.revoke()
             _saved()
+        if status["state"] == "authorized" and not status.get("permanent"):
+            if st.button(tr("將這份授權改為永久，沿用相同預算", "Keep this access until revoked at the same limits"),
+                         key="auto-cloud-permanent"):
+                mandate.extend_until_revoked(confirmed=True, expected=status)
+                _saved()
     else:
         st.caption(tr("未啟用背景付費研究。", "Paid background research is off."))
     if os.name != "nt":
@@ -180,41 +190,29 @@ def _cloud():
     provider, model, key, valid, _ = connection_values()
     from .macro_research import SUPPORTED_MODELS
     if not (provider=="openai" and valid and key and model in SUPPORTED_MODELS):
+        if status["state"] == "authorized":
+            return
         st.info(tr("如需關閉分頁後繼續付費研究，請先在「設定 → 模型與預算」設定支援的雲端模型。",
                    "To continue paid research after closing the tab, configure a supported cloud model in Settings → Models and budget."))
         return
-    with st.form("persistent-macro-consent",clear_on_submit=True):
+    permanent = st.toggle(tr("永久授權，直至手動撤銷","Keep access until revoked"),
+                          value=bool(status.get("permanent")), key="auto-cloud-duration")
+    with st.form("persistent-macro-consent-"+str(permanent),clear_on_submit=True):
         st.write(tr("目前模型","Selected model")+" · "+model)
-        hours=st.number_input(tr("授權時數","Hours"),1,720,24)
-        yes=st.checkbox(tr("同意以本機 Windows 使用者加密保存目前金鑰，並允許在期限內自動付費研究。",
-                           "Protect this key with my Windows account and allow paid macro research until expiry."))
+        hours = mandate.UNTIL_REVOKED if permanent else st.number_input(tr("授權時數","Hours"),1,720,24)
+        yes=st.checkbox(tr("同意以 Windows 使用者加密保存金鑰，按所選期限和共用預算自動進行付費宏觀研究。",
+                           "Protect this key with my Windows account and allow paid macro research for the selected duration within the shared budget."))
         st.caption(tr("撤銷只阻止後續背景請求。已送出的請求和另外授權的分頁不受影響。",
                       "Revocation blocks future background requests. It does not cancel sent requests or separate tab consent."))
-        if st.form_submit_button(tr("儲存限時授權","Grant limited access")):
-            mandate.grant(model,key,int(hours),confirmed=yes,provider=provider,news_key=st.session_state.get("ew_news_investat_token"))
+        if st.form_submit_button(tr("儲存永久授權","Grant until revoked") if permanent else tr("儲存限時授權","Grant limited access")):
+            mandate.grant(model,key,hours,confirmed=yes,provider=provider,news_key=st.session_state.get("ew_news_investat_token"))
             _saved()
 
 
 def _policies(state):
-    st.subheader(tr("新聞模擬帳戶","News paper account"))
-    st.caption(tr("只接收啟用後的新自動擬單。須同時開啟每日新聞自動研究。撤銷後撤回未成交擬單，保留已持倉的止盈止損監察。",
-                  "Only new proposals from automatic daily research qualify. Revocation cancels open tickets but preserves protection on held positions."))
-    row=next((b for b in state["books"] if b["account"]==book.NEWS),None)
-    if row and row["enabled"]:
-        st.write(tr("已啟用","Enabled")+" · "+_time(row["since"]))
-        if st.button(tr("停用新聞擬單交接","Disable news handoff")):
-            book.configure_news(False)
-            _saved()
-    else:
-        with st.form("news-account",clear_on_submit=True):
-            capital=st.number_input(tr("虛擬本金 USD","Virtual capital USD"),100.,1e8,float(row["capital"]) if row else 20000.,disabled=bool(row))
-            cap=st.number_input(tr("單一持倉上限 %","Position cap %"),1.,50.,float(row["max_position_pct"]) if row else 20.,disabled=bool(row))
-            drawdown=st.number_input(tr("暫停新倉的回撤 %","Drawdown limit %"),1.,100.,float(row["max_drawdown_pct"]) if row else 15.,disabled=bool(row))
-            yes=st.checkbox(tr("授權新聞策略自動模擬成交","Authorize news paper fills"),key="auto-news-yes")
-            if st.form_submit_button(tr("開啟本機新聞模擬","Enable local news simulation")):
-                book.configure_news(True,confirmed=yes,capital=capital,cap=cap,drawdown=drawdown)
-                _saved()
-    st.subheader(tr("交易員逐戶授權","Agent mandates"))
+    st.subheader(tr("交易員限額與授權","Trader limits and approvals"))
+    st.caption(tr("在自動運行頁一次啟動全部交易員。這裡只調整個別交易員的新委託上限，宏觀交易員使用背景研究授權。",
+                  "Start everyone on the automation page. Edit individual order limits here. Macro uses background research access."))
     rows=[r for r in desk.realtime_records() if r.get("strategy_kind","vibe_factor") in ("ndxbots","vibe_factor")
           and r["mode"]=="forward_paper"]
     if not rows:
@@ -237,10 +235,10 @@ def _policies(state):
     with st.form("grant-"+key,clear_on_submit=True):
         st.caption(tr("只適用之後新建的本機委託。超出授權的委託仍須人手確認，包含平倉。","New local orders only. Orders outside the mandate still require confirmation, including exits."))
         days=st.number_input(tr("有效日數","Valid days"),1,90,7)
-        amount=st.number_input(tr("每筆金額上限 USD","Maximum per order USD"),1.,1000000.,1000.)
+        amount=st.number_input(tr("每筆金額上限 USD","Maximum per order USD"),1.,1000000.,float(m["max_usd"]) if m else 1000.)
         short=False
         if r.get("strategy_kind")=="ndxbots":
-            short=st.checkbox(tr("亦允許自動模擬沽空","Also allow automatic paper shorts"))
+            short=st.checkbox(tr("亦允許自動模擬沽空","Also allow automatic paper shorts"), value=bool(m and m["allow_short"]))
         yes=st.checkbox(tr("確認此帳戶的自動模擬授權","Confirm this local account mandate"),key="consent-"+key)
         if st.form_submit_button(tr("儲存帳戶授權","Save mandate")):
             paper_mandates.configure(key,r["revision"],enabled=True,confirmed=yes,days=days,max_usd=amount,allow_short=short)
@@ -263,8 +261,8 @@ def _quant(state):
             _saved()
         return
     with st.form("auto-quant"):
-        mode=st.segmented_control(tr("模式","Mode"),["rules","local"],default="rules",required=True,
-                                  format_func=lambda v:"Qwen" if v=="local" else tr("固定規則","Rules"))
+        mode="rules"
+        st.caption(tr("背景量化研究使用固定規則，不會產生 API 費用。","Background quantitative research uses fixed rules without API charges."))
         n=st.number_input(tr("輪數","Rounds"),1,20,1)
         if st.form_submit_button(tr("排入背景研究","Queue research")):
             automation_service.schedule_quant(mode,n)
@@ -272,14 +270,26 @@ def _quant(state):
 
 
 def _ledger(state):
-    st.subheader(tr("新聞及策略模擬帳本","News and strategy paper ledgers"))
+    st.subheader(tr("策略實驗與歷史帳本","Experiments and archived ledgers"))
     if not state["books"]:
         st.info(tr("尚未開立新聞或策略帳戶。既有交易員的持倉及日結可在實時測試查看。",
                    "No news or strategy accounts yet. Open real-time testing for existing agents."))
         return
     for b in state["books"]:
         with st.container(border=True):
-            st.write(b["account"])
+            if b["account"] == book.NEWS:
+                st.markdown(tr("**新聞策略** · 獨立記帳", "**News strategy** · Separate ledger"))
+                if b["enabled"]:
+                    if st.button(tr("停用新聞獨立成交", "Disable separate news fills"), key="archive-news"):
+                        book.configure_news(False)
+                        _saved()
+                elif not b["positions"] and not b["pending"]:
+                    st.caption(tr("已停用，歷史餘額不計入交易員資產。", "Disabled. Historical balances are excluded from trader equity."))
+                    continue
+                else:
+                    st.caption(tr("停止新倉，保留現有持倉保護。", "New entries disabled. Existing positions remain protected."))
+            else:
+                st.text(b["account"])
             with st.container(horizontal=True):
                 st.metric(tr("淨值 USD","NAV USD"),f"{b['nav']:,.2f}")
                 st.metric(tr("現金 USD","Cash USD"),f"{b['cash']:,.2f}")
@@ -298,15 +308,20 @@ def _ledger(state):
 
 
 def show():
-    st.subheader(tr("無人值守管理","Automation"))
-    st.caption(tr("只限本機模擬。所有新增交易授權預設關閉。時間以香港時間顯示。",
-                  "Local simulation only. New trading permissions start off. All display times are Hong Kong time."))
+    from .ceo_links import go
+    with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
+        st.subheader(tr("進階設定與監察","Advanced settings and monitoring"), anchor=False)
+        st.button(tr("前往一鍵啟動", "Open start controls"), key="auto-batch-link", on_click=go,
+                  args=("auto-run",), icon=":material/play_arrow:")
+    st.caption(tr("只限本機模擬。時間以香港時間顯示。", "Local simulation only. Times shown in Hong Kong time."))
     if st.session_state.pop("paper_feedback",False):
         st.success(tr("設定已儲存。","Saved."))
-    tabs=dict(status=tr("運行狀態","Health"),cloud=tr("背景研究","Research"),agents=tr("模擬授權","Mandates"),
-              strategy=tr("策略審批","Strategy review"),ledger=tr("帳本","Ledger"))
-    current=st.segmented_control(tr("管理項目","Section"),list(tabs),key="auto-section",required=True,label_visibility="collapsed",
-                                 default="status",format_func=tabs.get)
+    tabs=dict(status=tr("運行狀態","Health"),cloud=tr("背景研究","Research"),agents=tr("交易員限額","Order limits"),
+              strategy=tr("策略審批","Strategy review"),ledger=tr("歷史帳本","Ledgers"))
+    if st.session_state.get("auto-section") not in tabs:
+        st.session_state["auto-section"] = "status"
+    current=st.segmented_control(tr("管理項目","Section"),list(tabs),key="auto-section",required=True,
+                                 label_visibility="collapsed",format_func=tabs.get)
     try:
         if current=="status":
             _monitor()

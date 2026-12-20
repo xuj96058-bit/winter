@@ -10,7 +10,9 @@ import sqlite3
 from .workbench.knowledge_excerpt import select_excerpt
 from .workbench.knowledge_retrieval import normalize, query_terms
 
-FORMATS = ("pdf", "epub", "txt", "md", "csv", "xlsx", "xls")
+IMAGE_TYPES = ("png", "jpg", "jpeg", "webp")
+VISUAL_TYPES = ("pptx", *IMAGE_TYPES)
+FORMATS = ("pdf", "epub", "txt", "md", "csv", "xlsx", "xls", *VISUAL_TYPES)
 MAX_FILES = 8
 _EXPLICIT = re.compile(r"附件|檔案|文件|文檔|档案|文档|上傳|上传|attach|document|uploaded|these files", re.I)
 
@@ -26,13 +28,32 @@ def prepare(uploads):
     if len(uploads) > MAX_FILES:
         raise ValueError("一次最多八份文件。 / Attach at most eight files at a time.")
     documents = []
+    image_bytes = 0
     for upload in uploads:
         name = PurePosixPath(upload.name.replace("\\", "/")).name
-        if not name or len(name) > 255:
+        if not name or len(name) > 255 or any(ord(c) < 32 for c in name):
             raise ValueError("文件名稱無效。 / Invalid filename.")
         if getattr(upload, "size", 0) > MAX_FILE_BYTES:
             raise ValueError("每份附件上限為 20 MiB。 / Each attachment is limited to 20 MiB.")
         body = upload.getvalue()
+        kind = Path(name).suffix.lower().lstrip(".")
+        if kind in IMAGE_TYPES:
+            from memory_training.knowledge_images import MAX_TOTAL_IMAGE_BYTES, validate_images
+            image_bytes += len(body)
+            if image_bytes > MAX_TOTAL_IMAGE_BYTES:
+                raise ValueError("本次圖片合計不可超過 20 MiB。 / Images must total at most 20 MiB.")
+            image, = validate_images([dict(filename=name, data=body)])
+            sections = [dict(locator="原圖", text=f"{name} · {image['width']} × {image['height']}")]
+            documents.append((name, sha256(body).hexdigest(), body, sections))
+            continue
+        if kind == "pptx":
+            from .slide_reader import read_slides
+            slides = read_slides(body, text_only=True)
+            sections = [dict(locator=f"第 {s['page']} 頁 · 投影片",
+                             text=s["text"] or f"投影片 {s['page']} · 無內嵌文字")
+                        for s in slides]
+            documents.append((name, sha256(body).hexdigest(), body, sections))
+            continue
         if Path(name).suffix.lower() in (".csv", ".xls", ".xlsx"):
             if not body or len(body) > 4 * 1024 * 1024:
                 raise ValueError("交易表格附件須在 4 MiB 以內。 / Execution tables must be within 4 MiB.")
@@ -45,7 +66,9 @@ def prepare(uploads):
             documents.append((name, sha256(body).hexdigest(), body, sections))
             continue
         try:
-            parsed = extract_document(name, body)
+            # Keep the original bytes of image-only PDFs. The strategy reader
+            # runs local OCR only for requested pages, outside the upload path.
+            parsed = extract_document(name, body, allow_image_only_pdf=True)
         except ValueError as exc:
             raise ValueError(f"{name} · {exc}") from exc
         documents.append((name, sha256(body).hexdigest(), body, parsed["sections"]))
@@ -154,11 +177,12 @@ def resolve(store_path, conversation_id, ref, *, cutoff=None):
     return current
 
 
-def list_files(store_path, conversation_id):
+def list_files(store_path, conversation_id, *, include_uploaded_at=False):
     if not store_path or not conversation_id or not _path(store_path).is_file():
         return []
     with _read(_path(store_path)) as db:
-        return db.execute("SELECT digest,filename FROM attachments WHERE cid=? ORDER BY uploaded_at DESC,filename",
+        columns = "digest,filename,uploaded_at" if include_uploaded_at else "digest,filename"
+        return db.execute(f"SELECT {columns} FROM attachments WHERE cid=? ORDER BY uploaded_at DESC,filename",
                           (conversation_id,)).fetchall()
 
 
@@ -168,3 +192,20 @@ def read_original(store_path, conversation_id, digest):
     if not row or sha256(row[0]).hexdigest() != digest:
         raise ValueError("附件已無法讀取。 / The attachment is unavailable.")
     return row[0]
+
+
+def index_visual_text(store_path, conversation_id, digest, page, ordinal, text):
+    """Append a distinct, stable OCR passage without renumbering prior citations."""
+    if not text.strip():
+        return
+    locator = f"第 {page} 頁 · 圖 {ordinal} · OCR" if page else "原圖 · OCR"
+    with closing(sqlite3.connect(_path(store_path), timeout=10)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        args = (conversation_id, digest)
+        if not db.execute("SELECT 1 FROM attachments WHERE cid=? AND digest=?", args).fetchone():
+            raise ValueError("找不到本次對話的附件。")
+        if not db.execute("SELECT 1 FROM passages WHERE cid=? AND digest=? AND locator=?",
+                          (*args, locator)).fetchone():
+            db.execute("""INSERT INTO passages (cid,digest,section,locator,content)
+                          SELECT ?,?,coalesce(max(section),0)+1,?,? FROM passages WHERE cid=? AND digest=?""",
+                       (*args, locator, text.strip()[:50000], *args))

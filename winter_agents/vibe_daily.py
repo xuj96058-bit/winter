@@ -6,13 +6,13 @@ from uuid import uuid4
 import json
 import re
 
-from . import a1, vibe_daily_store as store
+from . import a1, model_tools, news_model_context, vibe_daily_store as store
 from .vibe_daily_store import history, load, linked, review_topic, reviewed
 
 
 HK = timezone(timedelta(hours=8))
 WINDOW = 7
-MODEL_LIMIT = 8
+MODEL_LIMIT = model_tools.MAX_ITEMS
 
 
 def _now():
@@ -55,7 +55,7 @@ def set_settings(enabled, *, feed_enabled=False, model_enabled=False):
 
 
 def status():
-    from . import vibe_local_model, vibe_news, news_signal_auto
+    from . import vibe_news, news_signal_auto
     cfg = settings()
     master = news_signal_auto.status()
     if master["enabled"]:
@@ -63,29 +63,31 @@ def status():
                    last_result=(master.get("last_cycle") or {}).get("brief_id"))
     latest = vibe_news.catalog().get("latest_available_at")
     now = _now()
+    with news_model_context.using(model_tools):
+        classifier = model_tools.status()
     return dict(cfg, today=now.astimezone(HK).date().isoformat(), latest_due=_last_due(now).isoformat(),
                 next_day=(_last_due(now)+timedelta(days=1)).isoformat(),cutoff_hour=8,
-                model=vibe_local_model.status(), cloud_budget_usd=0, latest_available_at=latest)
+                model=classifier, cloud_budget_usd=0, latest_available_at=latest)
 
 
 def _model(rows, want):
-    from . import vibe_local_model
     if not want or not rows:
         return dict(status="no_evidence" if want else "not_requested", model="", labels=[])
-    # Only public excerpts enter local inference. Private portfolios and URLs are never needed.
+    # Old model_enabled preferences only opt into free topic labels. Never inherit a paid research context.
     items = [{k: str(r.get(k) or "") for k in ("id","title","publisher","excerpt")} for r in rows]
     labels, offered = [], 0
     for i in range(0,len(items),MODEL_LIMIT):
         batch = items[i:i+MODEL_LIMIT]
         offered += len(batch)
-        outcome = vibe_local_model.annotate(batch)
+        with news_model_context.using(model_tools):
+            outcome = model_tools.annotate(batch)
         if outcome.get("status") not in {"completed","unavailable","failed"}:
             outcome=dict(status="failed",model="",reason="Invalid model response")
         if outcome["status"]!="completed":
             break
         current=outcome.get("labels",[])
         if ([l.get("evidence_id") for l in current]!=[r["id"] for r in batch]
-                or any(l.get("topic") not in {"earnings","company","macro","policy","industry","market","other"} for l in current)):
+                or any(l.get("topic") not in model_tools.TOPICS for l in current)):
             outcome=dict(status="failed",model="",reason="Invalid model labels")
             break
         labels.extend(current)
@@ -218,7 +220,8 @@ def _tick_once():
     feed = cfg.get("last_feed") or {}
     if cfg["enabled"] and cfg["feed_enabled"] and any(s.get("status") == "ok" for s in feed.get("sources", [])):
         from .news_signal_replay import after_collection
-        after_collection(feed.get("checked_at"), use_model=cfg["model_enabled"])
+        with news_model_context.using(model_tools):
+            after_collection(feed.get("checked_at"), use_model=cfg["model_enabled"])
     return reports
 
 

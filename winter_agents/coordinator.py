@@ -25,7 +25,6 @@ from . import announcement_workflow, assistant_research, coordinator_routing, co
 from . import assistant_conversation
 from .intent import MODEL as DEFAULT_RESEARCH_MODEL, ROUTER_RESERVE_USD, IntentIdentityMismatch, IntentUnavailable, classify_intent
 from .output_language import source_quote, wording
-from .vibe_local_model import MODEL_NAME as LOCAL_RESEARCH_MODEL
 
 
 _SCHEMA = """
@@ -357,10 +356,6 @@ def _research_options(options, question, as_of, today, route):
         return dict(options)
     archive = options.get("report_id") or options.get("week_end") or _ARCHIVE_QUERY.search(question) or (as_of and as_of != today)
     options = dict(options)
-    if options.get("research_provider") == "local_qwen":
-        options.setdefault("research_mode", "archive" if archive else "investment_research")
-        options.setdefault("allow_paid", False)
-        return options
     paid_allowed = research_budget.is_paid_allowed(options)
     options.setdefault("allow_paid", paid_allowed)
     default_mode = "archive" if (archive or not paid_allowed) else "investment_research"
@@ -580,15 +575,30 @@ class Coordinator:
         if request_id is not None and (not isinstance(request_id, str) or not request_id):
             raise ValueError("request_id 必須是非空字串。")
         options = options or {}
+        visual = "visual_files" in options
+        visual_cloud = options.get("visual_cloud") is True
+        if "visual_cloud" in options and not visual:
+            raise ValueError("請選擇本題要研究的圖文附件。")
+        if visual:
+            from . import visual_chat
+            if as_of is not None:
+                raise ValueError("本機讀圖不支援歷史時間設定。")
+            visual_chat.validate(options, route, getattr(self.workbench_sources, "knowledge_db", None),
+                                 conversation_id)
+            strategy_api_key = None
+            if not visual_cloud:
+                research_api_key = None
+            elif not isinstance(research_api_key, str) or not research_api_key.strip():
+                raise ValueError("請連接 OpenAI 後再使用雲端圖文研究。")
+        if type(options.get("lab_cloud",False)) is not bool:
+            raise ValueError("雲端研究授權須由助手的單題選項提供。")
+        if "strategy_pdf" in options and (route not in ("auto", "a3") or not isinstance(options["strategy_pdf"], str)
+                or not re.fullmatch("[a-f0-9]{64}", options["strategy_pdf"])):
+            raise ValueError("請在助手對話中選取已上傳的 PDF。")
         provider = options.get("research_provider", "openai")
-        if provider not in ("openai", "local_qwen"):
-            raise ValueError("Unsupported research_provider.")
-        if provider == "local_qwen":
-            if options.get("research_model", LOCAL_RESEARCH_MODEL) != LOCAL_RESEARCH_MODEL:
-                raise ValueError("The selected research_model does not belong to local_qwen.")
-            if options.get("research_mode") == "weekly_research":
-                raise ValueError("Archived weekly redrafting uses the configured OpenAI model.")
-        elif "research_model" in options:
+        if provider != "openai":
+            raise ValueError("Unsupported research_provider. Only OpenAI API is supported.")
+        if "research_model" in options:
             from early_winter.workbench.research_api import RATES
             if not isinstance(options["research_model"], str) or options["research_model"] not in RATES:
                 raise ValueError("Unsupported research_model.")
@@ -602,7 +612,8 @@ class Coordinator:
                 raise ValueError(t("回測目標倉位須大於 0 且不超過 100%。", "Backtest target allocation must be greater than 0 and at most 100%."))
         if any(k in options for k in ("api_key", "research_api_key", "strategy_api_key")):
             raise ValueError("研究連線不能寫入任務選項。")
-        if set(options) & {"report_context", "source_report", "report_revision_id"}:
+        if set(options) & {"report_context", "source_report", "report_revision_id",
+                           "visual_source_job_id", "visual_revision_cloud", "recovered_edit_id"}:
             raise ValueError(t("請選擇這段對話內的研報，助手會讀取已保存的版本。",
                                "Select a report in this conversation. The assistant reads its saved revision."))
         requested_options = _dump(options)
@@ -633,7 +644,7 @@ class Coordinator:
                         or (requested_date is not None and existing["as_of"] != requested_date)):
                     raise ValueError("此 request_id 已用於內容不同的請求。")
                 return self._replay_submission(db, existing, language, research_api_key=research_api_key)
-            if "research_provider" not in options and "research_model" not in options:
+            if not visual and "research_provider" not in options and "research_model" not in options:
                 reference = options.get("continue_result_id") or options.get("report_job_id")
                 if reference is not None and not isinstance(reference, str):
                     raise ValueError("Invalid result reference.")
@@ -643,30 +654,28 @@ class Coordinator:
                         (conversation_id, reference, reference)).fetchone()
                 if previous:
                     previous_options = json.loads(previous["options"])
-                    provider = previous_options.get("research_provider", "openai")
-                    if reference and previous_options.get("research_model"):
+                    # An archived offline job is readable, but never confers a model or a paid grant.
+                    if (reference and previous_options.get("research_provider", "openai") == "openai"
+                            and previous_options.get("research_model")):
                         options = dict(options, research_model=previous_options["research_model"])
-            local_research = provider == "local_qwen"
-            if local_research:
-                options = dict(options, research_provider=provider, research_model=LOCAL_RESEARCH_MODEL,
-                               allow_paid=False, max_usd=0.0)
-                research_api_key = strategy_api_key = None
-            governed = options.get("autonomous_research") is True or db.execute("SELECT 1 FROM research_settings WHERE id=1").fetchone()
+            governed = visual_cloud or options.get("autonomous_research") is True or db.execute("SELECT 1 FROM research_settings WHERE id=1").fetchone()
             if governed:
                 limit = research_budget.current_limit(db)
                 if "max_usd" in options:
                     limit = min(limit, research_budget.checked(options["max_usd"]))
-                if options.get("autonomous_research"):
+                if visual_cloud or options.get("autonomous_research"):
                     spoken = research_budget.requested_limit(question)
                     if spoken is not None:
                         limit = min(limit, spoken)
                 options = dict(options, max_usd=limit, task_budget_usd=limit)
                 if limit == 0:
+                    if visual_cloud:
+                        raise ValueError("本題的研究預算是零，未送出雲端圖文研究。")
                     options["allow_paid"] = False
             continuation = options.get("continue_result_id")
             archive_id = options.get("continue_archive_id")
             archive = None
-            if (not local_research and route == "auto" and options.get("autonomous_research") and not (continuation or archive_id or pinned_id)):
+            if (route == "auto" and options.get("autonomous_research") and not (continuation or archive_id or pinned_id)):
                 from . import department_research_tools
                 options = department_research_tools.editorial_week_options(question, options, as_of=requested_date)
             if archive_id is not None:
@@ -718,8 +727,33 @@ class Coordinator:
             from . import costco_research
             inputs = {k: v for k, v in options.items() if k not in (
                 "task_budget_usd", "autonomous_research", "continue_result_id", "continue_archive_id", "research_provider")}
-            disclosure = None if continuation or archive or local_research else announcement_workflow.dispatch(db, conversation_id, question, route, inputs, requested_date)
-            comparison = disclosure or (None if pinned_id else factor_idea_dialog.dispatch(db, conversation_id, question, route, inputs, as_of=requested_date))
+            from . import strategy_intake, lab_request, visual_strategy
+            if visual:
+                intake = dict(source="rule", intent="visual_reading")
+            else:
+                intake = (visual_strategy.dispatch(db, conversation_id, question, route, options, requested_date)
+                          or lab_request.dispatch(question, route, options)
+                          or strategy_intake.dispatch(db, conversation_id, question, route, options, requested_date,
+                                                     blocked=bool(_ORDER_REQUEST.search(question) and not _QUANT.search(question))))
+                if intake and intake.get("visual_source_job_id"):
+                    options = visual_strategy.authorize(intake, options, question, research_api_key)
+                    strategy_api_key = None
+            if options.get("lab_cloud") is True:
+                if (not intake or intake["intent"]!="lab_research" or not lab_request.requested(question)
+                        or options.get("autonomous_research") is not True
+                        or options.get("allow_paid") is not True or not options.get("research_model")
+                        or not research_api_key or options.get("task_budget_usd",0)<=0
+                        or (options.get("strategy_pdf") and not re.search(lab_request.LAB,question,re.I))):
+                    raise ValueError("雲端研究需要本題明確授權、設定頁的 OpenAI 連線及可用預算。PDF 請寫「自主研究」。")
+                options = dict(options,research_provider="openai")
+                strategy_api_key = None
+            if options.get("strategy_pdf") and not intake:
+                raise ValueError("PDF 策略只支援歷史研究，請取消其他派工或下單要求。")
+            disclosure = None if intake or continuation or archive else announcement_workflow.dispatch(db, conversation_id, question, route, inputs, requested_date)
+            comparison = intake or disclosure or (None if pinned_id else factor_idea_dialog.dispatch(db, conversation_id, question, route, inputs, as_of=requested_date))
+            if intake and not (options.get("lab_cloud") or visual_cloud or options.get("visual_revision_cloud")):
+                options = dict(options, allow_paid=False)
+                research_api_key = strategy_api_key = None
             if (comparison is None and continuation_row and continuation_row["route"] == "chat"
                     and selected_route == "chat" and _artifact_query(question)
                     and not re.search(r"\b(?:QC|VF|FL|FD|BR|job)-[a-z0-9-]+", question, re.I)):
@@ -727,8 +761,8 @@ class Coordinator:
                                   reference_job_id=continuation)
             if comparison is None and not options.get("report_id"):
                 comparison = vibe_paper_dialog.dispatch(question, route, options)
-            if (coordinator_routing.allow_legacy_special_route(options, "costco_acceptance")
-                    and not local_research and route == "auto" and options.get("autonomous_research") and not pinned_id and not _ORDER_REQUEST.search(question)
+            if (not intake and coordinator_routing.allow_legacy_special_route(options, "costco_acceptance")
+                    and route == "auto" and options.get("autonomous_research") and not pinned_id and not _ORDER_REQUEST.search(question)
                     and costco_research.dispatch(question)):
                 comparison = dict(source="rule", intent="costco_acceptance", costco_mode="view" if costco_research.viewing(question) else "run")
                 disclosure = None
@@ -794,10 +828,10 @@ class Coordinator:
                 if custom["intent"] == "department_tool":
                     selected_route = {"research":"a1", "strategy":"a3", "risk":"risk", "execution":"execution", "news":"news"}[custom["tool"]["department"]]
                 else:
-                    selected_route = {"strategy_confirm": "a3", "scenario_lookup": "chat", "strategy_draft": "strategy_draft",
+                    selected_route = {"lab_research":"a3","strategy_confirm": "a3", "scenario_lookup": "chat", "strategy_draft": "strategy_draft",
                                       announcement_workflow.INTENT: "a1", "blend_research": "strategy_draft", "archive_lookup":"chat", "qqq_cash":"a3",
                                       "costco_acceptance":"a1", "report_command":"a1",
-                                      "sources": "chat", "result": "chat"}[custom["intent"]]
+                                      "visual_reading": "chat", "sources": "chat", "result": "chat"}[custom["intent"]]
                 routing = custom
                 if custom["intent"] == "strategy_confirm":
                     automated = db.execute(_JOBS_WITH_DISPATCH + """ WHERE j.id=? AND json_extract(j.options,'$.autonomous_research')=1
@@ -831,7 +865,7 @@ class Coordinator:
                 routing["archive_revision"] = archive["revision"]
             pinned = None
             strategy_source = None
-            if custom and not disclosure and not custom.get("scenario_comparison") and custom["intent"] in ("strategy_draft", "strategy_confirm"):
+            if custom and not intake and not disclosure and not custom.get("scenario_comparison") and custom["intent"] in ("strategy_draft", "strategy_confirm"):
                 selected_report = continuation if continuation_row and json.loads(continuation_row["result"]).get("a1") and conversion else pinned_id
                 strategy_source = report_strategy.bind(db, conversation_id, custom, selected_report, conversion, language,
                                                        _project_artifact)
@@ -872,6 +906,9 @@ class Coordinator:
             )
             job = _job_dict(db.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone())
             if research_api_key and (routing.get("source") == "pending" or
+                    options.get("visual_revision_cloud") is True or
+                    (routing.get("intent") == "visual_reading" and visual_cloud) or
+                    (routing.get("intent")=="lab_research" and options.get("lab_cloud") is True) or
                     (selected_route in ("a1", "a1_a3") and options.get("allow_paid") is True
                      and options.get("research_mode") in ("investment_research", "weekly_research"))):
                 # The worker sees this only after the SQLite transaction commits.
@@ -1333,15 +1370,12 @@ class Coordinator:
                 if routing.get("model"):
                     reply["requested_model"] = routing["model"]
                 return reply
-            from . import local_chat
-            try:
-                answer = local_chat.answer(question, output_language=language, history=history)
-            except (OSError, ValueError, TimeoutError):
-                answer = None
-            if answer:
-                return assistant_conversation.artifact(answer, "local_chat", assistant_conversation.MODEL_NAME)
-            unavailable = t("這次未取得本機 Qwen 的回答。請稍後重送這個問題。",
-                            "Local Qwen could not return an answer this time. Please resend the question in a moment.")
+            if job["options"].get("allow_paid") is True:
+                unavailable = t("本次未取得雲端回答。請核對連線、預算及本題用量，系統未自動重送。",
+                                "The cloud API could not return an answer. Check the connection, budget and usage. There was no automatic retry.")
+            else:
+                unavailable = t("這個問題需要雲端模型。請在「設定 → 模型與預算」確認 OpenAI 連線，並勾選本題使用付費模型。文件 OCR、查詢已存結果和回測仍可使用。",
+                                "This question requires cloud generation. Connect OpenAI in Settings → Models and budget and enable paid use for this question. OCR, saved results and backtests remain available.")
             return dict(assistant_conversation.artifact(unavailable, "assistant_rules"), status="incomplete")
         wants_source = intent == "sources" if intent else bool(_SOURCE_QUESTION.search(question))
         wants_backtest = bool(_QUANT.search(question)) and not wants_source
@@ -1631,11 +1665,44 @@ class Coordinator:
             detail_fields = {**(details or {}), **extra}
             with self._db(write=True) as db:
                 self._ensure_owner(db, job["id"], token)
+                if stage == "lab_handoff" and (job["routing"].get("intent") == "lab_research" or lab_doc):
+                    self._envelope(db,trace_id=job["trace_id"],sender=detail_fields["sender"],
+                                   recipient=detail_fields["receiver"],method="research.handoff",kind="event",
+                                   status="ok",correlation_id=request["msg_id"],
+                                   payload=dict(job_id=job["id"],note=detail_fields["note"],
+                                                output_language=job["options"].get("output_language","zh-Hant")))
                 db.execute(
                     "INSERT INTO events (job_id, agent, stage, message, details, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                     (job["id"], agent, str(stage), str(message or stage), _dump(detail_fields), _now()),
                 )
 
+        lab_doc = (result.get("strategy_draft") or {}).get("lab_document")
+        if job["routing"].get("intent") == "visual_reading":
+            from . import visual_chat
+            if step == "chat" and job["options"].get("visual_cloud") is True:
+                from . import visual_research
+                return visual_research.read(job, getattr(self.workbench_sources, "knowledge_db", None),
+                                            progress, self._research_keys.get(job["id"]), self.db_path,
+                                            self._daily_limit_usd)
+            if step != "chat" or job["options"].get("allow_paid") is not False:
+                raise ValueError("本機讀圖不會派工或呼叫付費模型。")
+            return visual_chat.read(job, getattr(self.workbench_sources, "knowledge_db", None), progress)
+        if job["routing"].get("intent") == "lab_research" or lab_doc:
+            from . import lab_research
+            if step == "risk":
+                return lab_research.review(result["a3"])
+            if step in ("a1","a3"):
+                if lab_doc and result["strategy_draft"].get("lab_question"):
+                    job = dict(job, question=result["strategy_draft"]["lab_question"])
+                def cloud_connection():
+                    from .lab_cloud import Cloud
+                    if job["routing"].get("intent")!="lab_research" or job["options"].get("lab_cloud") is not True:
+                        raise ValueError("尚未授權本題雲端研究。")
+                    return Cloud(job,self._research_keys.get(job["id"]),self.db_path,self._daily_limit_usd)
+                return lab_research.run(job, getattr(self.workbench_sources,"knowledge_db",None),
+                                        self.data_root,progress,lab_doc,plan=result.get("a1"),stage=step,
+                                        cloud_factory=cloud_connection)
+            raise ValueError("歷史研究不可派往其他交易流程。")
         if job["routing"].get("intent") == "department_tool":
             stage_job = dict(job, department_input_references=references, department_state_root=self.data_root,
                              attachment_store=getattr(self.workbench_sources, "knowledge_db", None))
@@ -1659,6 +1726,10 @@ class Coordinator:
         if step == "clarification":
             return announcement_workflow.question_for(job, result)
         if step == "strategy_draft":
+            if job["routing"].get("visual_source_job_id"):
+                from . import visual_strategy
+                return visual_strategy.prepare(job, self.db_path, self._research_keys.pop(job["id"], None),
+                                               self._daily_limit_usd)
             parent = job["routing"].get("previous_draft_id")
             with self._db() as db:
                 previous = strategy_drafts.read_draft(db, job["conversation_id"], parent, with_sources=True) if parent else None
@@ -1666,6 +1737,9 @@ class Coordinator:
                     job["report_context"] = report_strategy.context(db, job, _project_artifact)
             if job["routing"].get("intent") == announcement_workflow.INTENT:
                 job = dict(job, as_of=report_strategy._market_day(job["report_context"]["as_of"]))
+            if job["routing"].get("local_strategy"):
+                from . import strategy_intake
+                return strategy_intake.prepare(job, previous, getattr(self.workbench_sources, "knowledge_db", None))
             return strategy_drafts.prepare(job, previous, workflow=self.workflow, api_key=self._strategy_keys.pop(job["id"], None),
                                            strategy_assistant=self._strategy_assistant)
         research_draft = (result.get("strategy_draft") if assistant_research.wants_validation(job) else None)
@@ -1696,6 +1770,9 @@ class Coordinator:
                         draft["as_of"] != report_strategy._market_day(source["as_of"])):
                     raise ValueError(t("策略草案與已固定的版本不相符。", "The strategy draft differs from the frozen version."))
                 job = dict(job, as_of=draft["as_of"])
+            if draft.get("rotation"):
+                from . import strategy_rotation
+                return strategy_rotation.run(draft, job["options"].get("output_language", "zh-Hant"))
             if draft.get("draft_source") == "qlib_scenarios":
                 if draft["spec"].get("kind") != scenario_chat_rules.METHOD:
                     raise ValueError(t("組合草案格式無效。", "Invalid comparison draft."))
@@ -1708,9 +1785,15 @@ class Coordinator:
                                               draft_job_id=draft["draft_job_id"], progress=progress,
                                               output_language=job["options"].get("output_language", "zh-Hant"),
                                               **({"autonomous": True} if research_draft else {}))
-            return run_custom_backtest(draft["spec"], as_of=job["as_of"], draft_job_id=draft["draft_job_id"],
-                                       output_language=job["options"].get("output_language", "zh-Hant"), progress=progress,
-                                       **provenance, **({"autonomous": True} if research_draft else {}))
+            report = run_custom_backtest(draft["spec"], as_of=job["as_of"], draft_job_id=draft["draft_job_id"],
+                                         output_language=job["options"].get("output_language", "zh-Hant"), progress=progress,
+                                         **provenance, **({"autonomous": True} if research_draft else {}))
+            if draft.get("document"):
+                from . import a1
+                report["document"] = draft["document"]
+                report["revision_id"] = a1._digest({k: v for k,v in report.items() if k not in ("revision_id", "id")})
+                report["id"] = "A3-" + report["revision_id"][:20]
+            return report
         if step == "risk" and result.get("a3") and assistant_research.wants_validation(job):
             if result["a3"].get("type") == "qlib_comparison":
                 stored = self.workflow.get_scenario_comparison(result["a3"]["comparison_id"])
@@ -1776,7 +1859,7 @@ class Coordinator:
                 else:
                     key = None
             elif (job["options"].get("research_mode") == "investment_research"
-                    and job["options"].get("research_provider") != "local_qwen"
+                    and job["options"].get("research_provider", "openai") == "openai"
                     and job["options"].get("allow_paid") is not True):
                 raise ValueError(t("本輪已停用模型費用，Earlywinter 完整投資研判尚未執行。", "Model spending is disabled for this turn. Investment research was not run."))
             if key and research_budget.is_paid_allowed(job["options"]):
@@ -1792,6 +1875,9 @@ class Coordinator:
         return artifact
 
     def _stage_references(self, job, payload, step):
+        if (job["routing"].get("use_document") or job["routing"].get("visual_source_job_id")
+                or job["routing"].get("intent") == "lab_research"):
+            return []  # The strategy cites only the exact document and pages that supplied rules.
         search = getattr(self.workbench_sources, "department_references", None)
         if not callable(search) or step in ("clarification", "chat"):
             return []
@@ -1809,7 +1895,9 @@ class Coordinator:
     @staticmethod
     def _budget_stage(job, step):
         opts = job["options"]
-        if "task_budget_usd" not in opts or job["routing"].get("intent") in ("department_tool", "blend_research", "report_command"):
+        if job["routing"].get("visual_source_job_id"):
+            return False  # The revision makes its own single, scoped ledger reservation.
+        if "task_budget_usd" not in opts or job["routing"].get("intent") in ("department_tool", "blend_research", "report_command","lab_research"):
             return False
         if job["routing"].get("intent") == "costco_acceptance":
             return step == "a1" and job["routing"]["costco_mode"] == "run" and opts.get("allow_paid") is True
@@ -1821,14 +1909,16 @@ class Coordinator:
     def _daily_budget_stage(job, step):
         """Every paid coordinator stage must pass through the shared HK daily US$5 ledger."""
         opts = job["options"]
+        if job["routing"].get("visual_source_job_id"):
+            return False
         if not research_budget.is_paid_allowed(opts):
             return False
-        if job["routing"].get("intent") in ("department_tool", "blend_research", "report_command"):
+        if job["routing"].get("intent") in ("department_tool", "blend_research", "report_command","lab_research"):
             return False
         if job["routing"].get("intent") == "costco_acceptance":
             return step == "a1" and job["routing"].get("costco_mode") == "run"
         if step == "a1":
-            return opts.get("research_provider") != "local_qwen" and opts.get("research_mode") in (
+            return opts.get("research_provider", "openai") == "openai" and opts.get("research_mode") in (
                 "investment_research", "weekly_research"
             )
         return step == "strategy_draft"
@@ -1877,8 +1967,12 @@ class Coordinator:
                 job = dict(job, archive_record=archive)
             disclosure = job["routing"].get("intent") == announcement_workflow.INTENT
             steps = ("news", "a1", "strategy_draft", "clarification") if disclosure else _STEPS[job["route"]]
-            tool_job = job["routing"].get("intent") in ("department_tool", "costco_acceptance", "report_command")
-            autonomous = assistant_research.wants_validation(job) and not tool_job
+            lab_job = job["routing"].get("intent") == "lab_research"
+            if lab_job:
+                steps = ("a1","a3")
+            tool_job = lab_job or job["routing"].get("intent") in ("department_tool", "costco_acceptance", "report_command")
+            autonomous = (assistant_research.wants_validation(job) and not tool_job
+                          and not job["routing"].get("visual_source_job_id")) or lab_job
             if autonomous and disclosure:
                 steps = (*steps, "a3", "risk")
             if autonomous and not disclosure:
@@ -1886,7 +1980,7 @@ class Coordinator:
                     steps = (*steps, "a3")
                 if "a3" in steps:
                     steps = (*steps, "risk")
-            prior_news = self._previous_news(job) if not disclosure and ("news" in steps or "a1" in steps) else None
+            prior_news = self._previous_news(job) if not disclosure and not lab_job and ("news" in steps or "a1" in steps) else None
             if (not disclosure and not tool_job and "a1" in steps and department_queries.research_uses_news(job["question"], job["options"])
                     and (self.news_journal is not None or self.workbench_sources is not None)
                     and not prior_news and "a1" not in result):
@@ -1895,6 +1989,8 @@ class Coordinator:
                 if disclosure and step not in ("a3", "risk") and step != announcement_workflow.next_step(job, result):
                     continue
                 prior_a1 = result.get("a1") or {}
+                if lab_job and prior_a1.get("type") == "historical_data_gap":
+                    break
                 if step == "a3" and autonomous:
                     if disclosure and not result.get("strategy_draft"):
                         continue
@@ -1902,7 +1998,8 @@ class Coordinator:
                         continue
                     if job["route"] == "a1" and not disclosure and not assistant_research.validate_report(prior_a1):
                         continue
-                if step == "risk" and autonomous and job["route"] != "risk" and "a3" not in result:
+                if step == "risk" and autonomous and job["route"] != "risk" and (
+                        "a3" not in result or result["a3"].get("type") == "historical_data_gap"):
                     continue
                 if not disclosure and prior_a1.get("source_mode") == "investment_research" and prior_a1.get("status") == "incomplete":
                     break
@@ -2034,7 +2131,7 @@ class Coordinator:
                     raise ValueError(t("此階段已有費用保留，先前請求的結果待核對。", "An earlier request has a pending budget reservation."))
                 minimum = 0.05 if job["options"].get("research_mode") == "weekly_research" else 0.10
                 offline = (not tool_job and step == "a1" and job["options"].get("autonomous_research")
-                           and job["options"].get("research_provider") != "local_qwen"
+                           and job["options"].get("research_provider", "openai") == "openai"
                            and job["options"].get("research_mode") in ("investment_research", "weekly_research")
                            and (job["options"].get("allow_paid") is False or (daily_funds and ceiling < minimum)
                                 or (self._runners["a1"] is None and not self._research_keys.get(job["id"]) and not _environment_connection())))
@@ -2060,7 +2157,7 @@ class Coordinator:
                     if daily_res is None:
                         ceiling = 0.0
                         if (not tool_job and step == "a1" and job["options"].get("autonomous_research")
-                                and job["options"].get("research_provider") != "local_qwen"
+                                and job["options"].get("research_provider", "openai") == "openai"
                                 and job["options"].get("research_mode") in ("investment_research", "weekly_research")):
                             offline = True
                         elif step == "strategy_draft" or job["routing"].get("intent") == "costco_acceptance":
@@ -2089,17 +2186,24 @@ class Coordinator:
                     with covered_stage(daily_res["reservation_id"] if daily_res else None):
                         artifact = self._run_stage(stage_job, step, result, token, request, references)
                 except ValueError as exc:
-                    if not offline or step != "a1":
+                    if step == "a3" and job["routing"].get("local_strategy"):
+                        message = t("**回測未執行**\n\n", "**Backtest not run**\n\n") + str(exc) + t(
+                            "\n\n可在這段對話修改回測期間、基準或策略條件後重試。",
+                            "\n\nAdjust dates, benchmark or rules in this conversation to retry.")
+                        artifact = dict(type="historical_data_gap", status="incomplete", markdown=message, summary=message,
+                                        execution_authorized=False)
+                    elif not offline or step != "a1":
                         if daily_res is not None:
                             research_budget.settle_paid_call(
                                 self.db_path, daily_res["reservation_id"], actual_usd=None, conservative_estimate=True
                             )
                             daily_res = None
                         raise
-                    title = t("本機研究資料", "Local research coverage")
-                    note = t("現有資料不足以完成這項分析。", "The available records are insufficient for the analysis.")
-                    artifact = dict(type="report", title=title, summary=note, markdown=note, status="insufficient_evidence",
-                                    source_mode="archive", as_of=job["as_of"], evidence=[], evidence_ids=[], limitation=str(exc))
+                    else:
+                        title = t("本機研究資料", "Local research coverage")
+                        note = t("現有資料不足以完成這項分析。", "The available records are insufficient for the analysis.")
+                        artifact = dict(type="report", title=title, summary=note, markdown=note, status="insufficient_evidence",
+                                        source_mode="archive", as_of=job["as_of"], evidence=[], evidence_ids=[], limitation=str(exc))
                 except Exception:
                     if daily_res is not None:
                         research_budget.settle_paid_call(

@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from early_winter_news.news_store import NewsStore
-from winter_agents import daily_news_events_extract as extraction, macro_news as macro, vibe_news_versions
+from winter_agents import macro_news as macro, vibe_news_versions
 
 
 class MacroNewsTests(unittest.TestCase):
@@ -24,25 +24,20 @@ class MacroNewsTests(unittest.TestCase):
                              title="US credit conditions", summary="Spreads widened by 12 basis points.",
                              content="", content_scope="summary", url="", external_id="r22", published_at=self.published)
 
-    @staticmethod
-    def labels(messages, instruction, options):
-        return dict(status="completed", choices={m["ref"]: "macro" if m["ref"] == "kind" else "event" for m in messages})
-
     def seed(self, article):
         with NewsStore(self.db) as store:
             store.ingest([article], queue_notifications=False)
 
     def refresh(self):
-        with patch.object(extraction.qwen, "choose_fields", side_effect=self.labels), \
-             patch.object(macro, "_investat", return_value=({"status":"not_configured","added":0}, 120)), \
+        with patch.object(macro, "_investat", return_value=({"status":"not_configured","added":0}, 120)), \
              patch.object(macro, "_yahoo", return_value=({"status":"empty","added":0}, 1800)):
             return macro.refresh(self.db)
 
     def advance(self):
         with NewsStore(self.db) as store, store.connection:
-            store.connection.execute("UPDATE macro_news_tasks SET next_at='' WHERE task='qwen'")
+            store.connection.execute("UPDATE macro_news_tasks SET next_at='' WHERE task='evidence'")
 
-    def test_all_channels_use_verifiable_local_qwen_evidence(self):
+    def test_all_channels_use_verifiable_source_evidence(self):
         official = dict(source_id="fed_monetary", source_name="Federal Reserve", source_kind="official",
                         title="Federal Reserve policy statement", summary="The committee held its target rate.",
                         content="", url="https://www.federalreserve.gov/newsevents/f1.htm", published_at=self.published)
@@ -59,6 +54,7 @@ class MacroNewsTests(unittest.TestCase):
         self.assertEqual(macro.evidence(self.db, as_of=before), [])
         records = macro.evidence(self.db)
         self.assertEqual({r["provider"] for r in records}, {"investat", "yahoo", "winter"})
+        self.assertEqual({r["event_type"] for r in records}, {"macro"})
         self.assertEqual({r["quote"] for r in records}, {item["summary"] for item in (official,self.investat,yahoo)})
         self.assertEqual(next(r["url"] for r in records if r["provider"]=="investat"), "investat:r22")
         self.assertEqual(records, macro.evidence(self.db))
@@ -80,18 +76,16 @@ class MacroNewsTests(unittest.TestCase):
                 self.assertTrue(check.called)
             writer.commit()
 
-    def test_revisions_retention_and_missing_gpu(self):
+    def test_revisions_retention_independent_of_gpu_and_cloud(self):
         self.seed(self.investat)
         self.refresh()
         original, = macro.evidence(self.db)
         self.seed(dict(self.investat, summary="Spreads narrowed by 5 basis points."))
         self.assertFalse(macro.evidence(self.db))  # a known correction invalidates the old excerpt
         self.advance()
-        with patch.object(extraction.qwen, "choose_fields", return_value={"status":"failed","reason":"busy"}):
-            self.assertEqual(macro.refresh(self.db)["qwen"]["status"], "busy")
-        self.assertFalse(macro.evidence(self.db))
-        self.advance()
-        self.refresh()
+        with patch.dict("sys.modules", {"torch": None, "transformers": None, "openai": None,
+                                        "winter_agents.vibe_local_model": None, "winter_agents.model_tools": None}):
+            self.assertEqual(self.refresh()["evidence"]["status"], "completed")
         corrected, = macro.evidence(self.db)
         self.assertEqual(corrected["quote"],"Spreads narrowed by 5 basis points.")
         self.assertNotEqual(corrected["id"],original["id"])
@@ -106,8 +100,7 @@ class MacroNewsTests(unittest.TestCase):
                      original_published_at=self.published)
         with patch("early_winter.yahoo_mcp.fetch_yahoo_news",
                    return_value={"status":"ok","sources":[fresh,fresh,dict(fresh,original_published_at=None)]}) as yf, \
-             patch.object(macro,"_investat",return_value=({"status":"not_configured","added":0}, 120)), \
-             patch.object(extraction.qwen, "choose_fields", side_effect=self.labels):
+             patch.object(macro,"_investat",return_value=({"status":"not_configured","added":0}, 120)):
             receipt = macro.refresh(self.db)
             self.assertEqual(receipt["yahoo"]["added"],1)
             macro.refresh(self.db)

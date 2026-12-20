@@ -75,7 +75,16 @@ class MacroConnectionDiagnostics(unittest.TestCase):
     def test_active_schedule_and_key_do_not_grant_permission(self):
         del self.page.session_state["macro_paid_allowed"]
         self.page.session_state["ai_api_key"] = self.fixture
-        self.assertIn("Paid background research is off", self.render())
+        self.assertIn("Paid research in this tab is off", self.render())
+        self.http.assert_not_called()
+
+    def test_background_mandate_is_independent_of_this_tab(self):
+        del self.page.session_state["macro_paid_allowed"]
+        with patch("winter_agents.background_mandate.status",
+                   return_value=dict(state="authorized",model="gpt-6.2-sol",permanent=True,until=None)):
+            messages = self.render()
+        self.assertIn("Authorized until revoked", messages)
+        self.assertNotIn("Paid research in this tab is off",messages)
         self.http.assert_not_called()
 
     def test_health_and_registration_acknowledgements_and_revoke(self):
@@ -134,7 +143,7 @@ class MacroConnectionDiagnostics(unittest.TestCase):
         self.enterContext(patch.object(macro_agent_ui.macro_worker, "news_status", return_value={}))
         latest = self.enterContext(patch.object(macro_agent_ui.macro_research, "status", return_value={
             "state": "waiting_cloud", "reason": "awaiting_winter_session", "reports": []}))
-        self.assertIn("Awaiting an open", self.render())
+        self.assertIn("Waiting for valid background access or a tab connection", self.render())
         latest.return_value = dict(state="waiting_cloud", reason="provider_http_401",
                                    updated_at="2026-12-07T11:03:00+00:00", next_at="2026-12-07T11:08:00+00:00",
                                    reports=[{"created_at": "2026-12-07T11:02:00+00:00", "idea": {"symbol": "TLT"}}])

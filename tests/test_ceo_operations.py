@@ -165,6 +165,31 @@ class Operations(TestCase):
         self.assertIsNone(view["next_at"])
         self.assertNotIn("auto_overdue", codes)
 
+    def test_daily_news_is_independent_of_retired_proposal_schedule(self):
+        daily = self.store("news_schedule","CREATE TABLE settings(name PRIMARY KEY,value);")
+        for k, v in dict(enabled=True,state="complete",next_process_at=self.iso(120),
+                         next_collection_at=self.iso(180),last_batch="PRIVATE_DIAGNOSTIC").items():
+            daily.execute("INSERT INTO settings VALUES(?,?)",(k,json.dumps(v)))
+        before = list(daily.iterdump())
+        view, codes = self.view()
+        self.assertTrue(view["daily_enabled"])
+        self.assertNotIn("auto_unknown",codes)
+        db = self.store("intents","CREATE TABLE auto_control(id PRIMARY KEY,value);")
+        db.execute("INSERT INTO auto_control VALUES(1,?)",(json.dumps(dict(
+            enabled=False,state="manual",next_due_at=self.iso(-1500),last_error="PRIVATE_DIAGNOSTIC")),))
+        view, codes = self.view()
+        self.assertTrue(view["daily_enabled"])
+        self.assertEqual(view["daily_state"],"complete")
+        self.assertFalse(view["auto_enabled"])
+        self.assertFalse(any(code.startswith("auto_") for code in codes))
+        self.assertEqual(before,list(daily.iterdump()))
+        daily.execute("UPDATE settings SET value=? WHERE name='next_process_at'",(json.dumps(self.iso(-1201)),))
+        self.assertIn("daily_overdue",self.view()[1])
+        daily.execute("UPDATE settings SET value='false' WHERE name='enabled'")
+        view, codes = self.view()
+        self.assertFalse(view["daily_enabled"])
+        self.assertNotIn("daily_overdue",codes)
+
     def test_macro_status_only_for_current_verified_accounts(self):
         desk = self.store("paper", """CREATE TABLE realtime_accounts(desk_id PRIMARY KEY);
             CREATE TABLE desks(id PRIMARY KEY,body,digest);

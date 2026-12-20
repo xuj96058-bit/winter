@@ -91,6 +91,8 @@ def _warmup(method, spec):
             rule = spec[side]
             if rule["kind"] == "expression":
                 _, warmup = _parse(rule["expr"])
+            elif rule["kind"] == "risk_only":
+                warmup = 0
             else:
                 warmup, _ = _condition(rule, [], [], [])
             ready.append(warmup)
@@ -139,7 +141,17 @@ def datasets(strategy_id, record):
                 # Raw volume is verified on the common post-split basis only.
                 days = tuple(d for d in days if d >= "2025-12-05")
         options.append(_dataset("sector_daily", "11 隻板塊 ETF · 長期日線", "11 sector ETFs · long daily archive", days, warmup))
-    symbols = {spec["symbol"], "SPY"} if single else set(sector.SYMBOLS)
+    symbols = {spec["symbol"], spec.get("benchmark", "SPY")} if single else set(sector.SYMBOLS)
+    if method == "custom_rules_v1":
+        from .strategy_market import history, panel_symbols
+        if any(spec[k]["kind"] == "relative_return" or "spy_close" in spec[k].get("expr", "") for k in ("entry", "exit")):
+            symbols.add("SPY")
+        if symbols.intersection(panel_symbols()) or spec.get("start_date") and sector.SNAPSHOT.is_dir():
+            sessions = [set(history(s, "9999-12-31", start=spec.get("start_date"))[0]) for s in sorted(symbols)]
+            label = " / ".join(sorted(symbols))
+            item = _dataset("price_cache", label + " · 本機日線", label + " · local daily bars",
+                            sorted(set.intersection(*sessions)), warmup)
+            return [item] if item else []
     paths = [a1.PRIVATE / "sector_price_cache" / (s + ".json") for s in sorted(symbols)]
     if all(p.is_file() for p in paths):
         days = sorted(set.intersection(*(set(_calendar(p)) for p in paths)))
@@ -173,6 +185,7 @@ def _single(method, spec, strategy_id, settings):
     if method == "custom_rules_v1":
         from .custom_backtest import run_custom_backtest
         current = dict(spec, commission_bps=fee, slippage_bps=slip, start_date=start, end_date=end)
+        current.pop("split_date", None)  # This form requests one continuous, full-only window.
         result = run_custom_backtest(current, as_of=end, draft_job_id=strategy_id, initial_cash=cash, full_only=True)
         return result["full"], result["history_sources"]
     if str(a1.ENGINE / "src") not in sys.path:

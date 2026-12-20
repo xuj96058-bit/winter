@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from early_winter.workbench import chat
 from early_winter.workbench.research_api import provider_response_identity
-from . import vibe_local_model as qwen
+from . import model_tools
 
 
 ENDPOINT = "https://api.openai.com/v1/responses"
@@ -75,9 +75,9 @@ class SolNewsModel:
     MODEL_SHA = None
     ENGINE_NAME = "OpenAI Responses API"
     model_identity = "openai:gpt-6.2-sol"
-    MAX_ITEMS = qwen.MAX_ITEMS
-    WORKFLOW_POLICY = qwen.WORKFLOW_POLICY
-    ROUTES = qwen.ROUTES
+    MAX_ITEMS = model_tools.MAX_ITEMS
+    WORKFLOW_POLICY = model_tools.WORKFLOW_POLICY
+    ROUTES = model_tools.ROUTES
 
     def __init__(self, api_key, run_directory, *, transport=None):
         if not isinstance(api_key, str) or not api_key or any(c.isspace() for c in api_key):
@@ -239,10 +239,10 @@ class SolNewsModel:
                     choices=picks, elapsed_ms=receipt["elapsed_ms"], provider_receipt=receipt)
 
     def route(self, evidence):
-        ids,messages = qwen._evidence(evidence,300)
+        ids,messages = model_tools._evidence(evidence,300)
         base = dict(model=self.MODEL_NAME, engine=self.ENGINE_NAME, weights_sha256=None,label_policy=self.WORKFLOW_POLICY)
         if not ids:
             return dict(base,status="skipped",reason="no_evidence",labels=[])
-        labels = qwen._route(messages,constrain=self.complete_fields)
+        labels = model_tools._route(messages,constrain=self.complete_fields)
         return dict(base,status="completed",reason="ok",provider_receipt=self.last_receipt.copy(),
                     labels=[dict(evidence_id=eid,route=labels[m["ref"]]) for eid,m in zip(ids,messages,strict=True)])

@@ -142,7 +142,7 @@ def _record_view(records):
              (tr("本機主題標註", "Local topic annotation"), _code(event.get("model_status"))),
              (tr("標註詳情", "Annotation details"), _code(event.get("model_reason")) if event.get("model_status") in ("failed", "unavailable") else None),
              (tr("模型主題", "Model topic"), _code(event.get("topic"))),
-             (tr("Qwen 工作指派", "Qwen routing action"), _code(event.get("workflow_action"))),
+             (tr("新聞工作指派", "News routing action"), _code(event.get("workflow_action"))),
              (tr("指派狀態", "Routing status"), _code(event.get("workflow_status"))),
              (tr("指派依據", "Routing reason"), _code(event.get("workflow_reason"))),
              (tr("關聯資料編號", "Related evidence IDs"), " · ".join(event.get("related_evidence_ids") or [])),
@@ -244,7 +244,7 @@ def _code(value):
               "request_evidence": ("需要補證", "Request evidence"), "monitor": ("繼續觀察", "Monitor"),
               "outside_72h": ("超過 72 小時", "Outside 72 hours"), "expired": ("已逾時", "Expired"),
               "pending_retry": ("等候重試", "Pending retry"),
-              "local_model_unavailable": ("本機模型未完成分析", "Local model analysis incomplete"),
+              "local_model_unavailable": ("歷史模型未完成分析", "Historical model analysis incomplete"),
               "model_requested_observation_or_conflicting_direction": ("模型要求觀察或與數字方向有分歧", "Model requested observation or disagreed with the verified direction"),
               "no_qualified_event": ("沒有符合策略條件的公告", "No qualifying announcement"),
               "ambiguous_release_period": ("公告月份未能核實", "Ambiguous reporting period"),
@@ -293,8 +293,8 @@ def show_replay():
     from .investment_research import STOCK_SYMBOLS
     from .news_sector_strategy import UNIVERSE
     from .equity_etfs import THEMATIC_PARENTS
-    st.caption(tr("新版核對公司披露的季度營收和 Costco 月度銷售。策略部決定方向及止盈，本地 Qwen 風控經理決定股數和止損。每週 ETF 選擇可在自動運行中查看。",
-                  "Managed replay checks issuer revenue and Costco monthly sales. Strategy sets direction and take-profit. The local Qwen risk manager sets size and stop. Automatic mode includes the weekly ETF decisions."))
+    st.caption(tr("新版核對公司披露的季度營收和 Costco 月度銷售。策略部決定方向及止盈，風控經理決定股數和止損。每週 ETF 選擇可在自動運行中查看。",
+                  "Managed replay checks issuer revenue and Costco monthly sales. Strategy sets direction and take-profit. The risk manager sets size and stop. Automatic mode includes the weekly ETF decisions."))
     managed = st.toggle(tr("使用新版投資分析及風控經理", "Use managed research and sizing"), value=True,
                         key="managed_research_replay")
     now = datetime.now(timezone.utc).date()
@@ -308,9 +308,9 @@ def show_replay():
             options = sorted((*STOCK_SYMBOLS, *UNIVERSE, *THEMATIC_PARENTS)) if managed else ["COST", "AAPL", "NVDA"]
             ticker = st.selectbox(tr("起始持倉標的", "Opening holding symbol"), options)
             shares = st.number_input(tr("起始持股數", "Opening shares"), min_value=0, max_value=10000000, value=0, step=1)
-        model = st.checkbox(tr("用本機 Qwen 補充新聞主題", "Add local Qwen topic labels"), value=True, disabled=managed,
-                            help=tr("本機 GPU 分批處理新聞。交易方向由公告規則計算。",
-                                    "The local GPU processes news in batches. Announcement rules determine the signal direction."))
+        model = st.checkbox(tr("按規則補充新聞主題", "Add rule-based topic labels"), value=True, disabled=managed,
+                            help=tr("按規則分批標記新聞主題。交易方向由公告規則計算。",
+                                    "Rules label the news in batches. Announcement rules determine the signal direction."))
         submit = st.form_submit_button(tr("重播歷史新聞", "Replay archived news"), type="primary")
     if submit:
         if start > end:

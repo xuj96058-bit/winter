@@ -151,6 +151,9 @@ def _paper(db, now, issue, tables, active_macro):
             issue("execution_blocked", "執行計劃未完整完成，請核對當日紀錄。")
         if record.get("strategy_kind") == "macro":
             active_macro.add(key)
+            from .macro_coverage import warnings
+            for code, reason in warnings(db, key, now, tables, record):
+                issue(code, reason)
             if "macro_daily" in tables:
                 last = db.execute("SELECT outcome FROM macro_daily WHERE account_id=? ORDER BY session DESC LIMIT 1",
                                   (key,)).fetchone()

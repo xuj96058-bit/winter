@@ -32,10 +32,26 @@ class PaperBridge(TestCase):
         auto.set_enabled(True)
 
     def prepare(self):
+        from types import SimpleNamespace
+        from winter_agents import news_model_context
         book.configure_news(True,confirmed=True)
-        cycle = auto.tick()["last_cycle"]
+        # Exercise the original managed limits with an explicitly scoped provider.
+        # The fixture already supplies a constrained risk verdict and synthetic route.
+        provider = SimpleNamespace(MODEL_NAME="fixture", MODEL_SHA=None,
+            route=lambda items: dict(self.base.model(items),provider_receipt={"fixture":True}))
+        with news_model_context.using(provider):
+            cycle = auto.tick()["last_cycle"]
         self.assertEqual(cycle["counts"]["intents"],1)
         return cycle["run_id"]
+
+    def test_offline_fixed_ceiling_cannot_be_raised_to_fit_one_share(self):
+        book.configure_news(True,confirmed=True)
+        cycle = auto.tick()["last_cycle"]
+        record, = ledger.get_run(cycle["run_id"])["records"]
+        self.assertGreater(record["risk"]["entry_price"],book.current_news()["capital"] * .05)
+        self.assertIsNone(record["intent"])
+        self.assertEqual(record["risk"]["reason"],"zero_risk_capacity")
+        self.assertIn("single_position",record["risk"]["limit_reasons"])
 
     def advance(self, minute, price):
         start = self.opening+minute*timedelta(minutes=1)
@@ -233,6 +249,97 @@ class ControlPlane(TestCase):
         self.file.write_bytes(self.file.read_bytes()[:40])
         self.assertIsNone(consent.connection())
         consent.revoke()
+        self.assertEqual(consent.status()["state"],"off")
+
+    @skipUnless(os.name=="nt","Windows DPAPI")
+    def test_until_revoked_is_explicit_encrypted_and_scoped(self):
+        self.enterContext(patch.object(macro_research,"_connections",{}))
+        for duration in (None,"",0,False,"permanent"):
+            with self.assertRaises(ValueError):
+                consent.grant(self.model,self.key,duration,confirmed=True)
+        with self.assertRaises(ValueError):
+            consent.grant(self.model,self.key,consent.UNTIL_REVOKED)
+        old=consent.grant(self.model,self.key,2,confirmed=True)
+        self.assertFalse(old["permanent"])
+        for expected, approved in ((old,False),(dict(old,model="another"),True)):
+            with self.assertRaises(ValueError):
+                consent.extend_until_revoked(confirmed=approved,expected=expected)
+        self.assertEqual(consent.status(),old)
+        updated=consent.extend_until_revoked(confirmed=True,expected=old)
+        self.assertEqual(updated,dict(old,permanent=True,until=None))
+        self.assertNotIn(self.key,str(updated))
+        self.assertNotIn(self.key.encode(),self.file.read_bytes())
+        self.base+=timedelta(days=3650)
+        self.assertEqual(consent.status(),updated)
+        self.assertIsNone(macro_research._connection())
+        self.assertEqual(macro_research._connection(allow_background=True),(self.model,self.key))
+        with patch.object(consent.research_budget,"DAILY_LIMIT_USD",5.01):
+            self.assertEqual(consent.status()["state"],"budget_changed")
+            self.assertIsNone(consent.connection())
+        with patch.object(consent,"_identity",return_value="different installation"):
+            self.assertIsNone(consent.connection())
+        self.cap.return_value=1.1
+        self.assertIsNone(consent.connection())
+        self.cap.return_value=1.
+        consent.revoke()
+        self.assertIsNone(macro_research._connection(allow_background=True))
+        with self.assertRaises(ValueError):
+            consent.extend_until_revoked(confirmed=True,expected=updated)
+
+    @skipUnless(os.name=="nt","Windows DPAPI")
+    def test_expired_or_malformed_limited_consent_never_becomes_permanent(self):
+        import json
+        previous=consent.grant(self.model,self.key,1,confirmed=True)
+        self.base+=timedelta(hours=2)
+        self.assertEqual(consent.status()["state"],"expired")
+        with self.assertRaises(ValueError):
+            consent.extend_until_revoked(confirmed=True,expected=previous)
+        doc=json.loads(consent._crypt(self.file.read_bytes(),False))
+        doc["until"]=None
+        self.file.write_bytes(consent._crypt(json.dumps(doc).encode(),True))
+        self.assertEqual(consent.status()["state"],"unavailable")
+        self.assertIsNone(consent.connection())
+
+    @skipUnless(os.name=="nt","Windows DPAPI")
+    def test_permanent_macro_calls_obey_shared_daily_budget_and_midnight(self):
+        from early_winter.workbench import chat
+        from winter_agents import macro_research_model
+        b=consent.research_budget
+        path=self.root/"budget.sqlite3"
+        self.enterContext(patch.dict(os.environ,WINTER_BUDGET_DB=str(path)))
+        self.enterContext(patch.object(b,"_utc_now",side_effect=lambda now=None: now or self.base))
+        self.base=self.base.replace(hour=15,minute=58)
+        view=consent.grant(self.model,self.key,consent.UNTIL_REVOKED,confirmed=True)
+        for i,amount in enumerate((3.,2.)):
+            res=b.reserve_paid_call(path,job_id=str(i),stage="other",requested_usd=amount,job_limit_usd=3.)
+            b.mark_call_in_flight(path,res["reservation_id"])
+            b.settle_paid_call(path,res["reservation_id"],actual_usd=amount)
+        payload=dict(model=self.model,input="example",max_output_tokens=100,
+                     tool_choice={"name":"submit_macro_research"})
+        with patch.object(chat,"_send_json",side_effect=TimeoutError("no network")) as transport:
+            with self.assertRaises(chat.ChatError) as problem:
+                macro_research_model.send(payload,self.key)
+            self.assertTrue(problem.exception.budget_blocked)
+            transport.assert_not_called()
+            self.base+=timedelta(minutes=3)
+            self.assertEqual(consent.status(),view)
+            with self.assertRaises(TimeoutError):
+                macro_research_model.send(payload,self.key)
+            transport.assert_called_once()
+
+    @skipUnless(os.name=="nt","Windows DPAPI")
+    def test_admin_offers_conversion_and_revocation_without_tab_key(self):
+        from streamlit.testing.v1 import AppTest
+        self.enterContext(patch("early_winter.workbench.settings.connection_values",
+                                 return_value=("openai","","",False,False)))
+        old=consent.grant(self.model,self.key,1,confirmed=True)
+        page=AppTest.from_string("from winter_agents.automation_ui import _cloud\n_cloud()").run()
+        self.assertEqual(consent.status(),old)
+        page.button(key="auto-cloud-permanent").click().run()
+        self.assertFalse(page.exception or page.error)
+        self.assertTrue(consent.status()["permanent"])
+        page.button(key="auto-cloud-off").click().run()
+        self.assertFalse(page.exception or page.error)
         self.assertEqual(consent.status()["state"],"off")
 
     def test_research_budgeted_local_rounds_and_interruption(self):

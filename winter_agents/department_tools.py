@@ -7,6 +7,7 @@ import unicodedata
 
 
 TASKS = (
+    ("market_hub", "research", r"(?:金融)?數據中心|(?:金融)?数据中心|\bmarket\s+hub\b"),
     ("journal", "execution", r"交易日[誌志]|影子(?:策略|規則|规则)|trade journal|shadow (?:strategy|rule)"),
     ("paper_performance", "execution", r"模[擬拟](?:交易|盤|盘|帳戶|账户|帳本|账本).{0,12}(?:表現|表现|績效|绩效|持倉|持仓|成交紀錄|成交记录|對帳結果|对账结果)|(?:paper (?:trading|account|ledger)).{0,20}(?:performance|holdings|fills|reconciliation)"),
     ("lookthrough", "risk", r"穿透持股|穿透(?:風險|曝險|敞口)|ETF\s*穿透|間接持股|间接持股|look[- ]through exposure"),
@@ -181,6 +182,9 @@ def _calculate(action, text, job, language):
     day = date.fromisoformat(job["as_of"][:10]).isoformat()
     inputs = _json_inputs(text)
     digest = None
+    if action == "market_hub":
+        from .market_hub.questions import calculate
+        return calculate(text, inputs, job, t)
     if action == "etf_scenario":
         from early_winter.analyst_finance import run as calculate_finance
         from .analyst_finance_report import section
