@@ -173,8 +173,8 @@ def _review(doc, entries):
     st.write(t("研究員選擇新假設，反方另選壓力測試。兩次獨立請求可用相同模型。數據、程式、回測及統計由本機檢查，委員會按固定門檻裁決。追加研究只作探索。",
                "A researcher selects a hypothesis and a separate critic picks a stress. Two requests may share one model. Local code and fixed gates decide. Adaptive results are exploratory."))
     kind=_select("quant-research-target")
-    mode=st.radio(t("本輪方法","Mode"),["rules","local","cloud"],horizontal=True,
-                  format_func={"rules":t("固定規則","Rules"),"local":"Qwen","cloud":"OpenAI"}.get,key="quant-engine")
+    mode=st.radio(t("本輪方法","Mode"),["rules","cloud"],horizontal=True,
+                  format_func={"rules":t("固定規則","Rules"),"cloud":"OpenAI"}.get,key="quant-engine")
     ready=True
     key=None
     if mode=="cloud":
@@ -249,7 +249,8 @@ def _loop(entries):
                "While open, this view runs up to 24 factors and one untried hypothesis per minute. Stops when exhausted, pauses away. No cloud calls or holdout access."))
     if not st.session_state.get("quant-left"):
         with st.form("quant-local-rounds"):
-            mode=st.radio(t("研究方法","Research mode"),["rules","local"],format_func=lambda v:"Qwen" if v=="local" else t("固定規則","Rules"))
+            mode="rules"
+            st.caption(t("自動循環使用固定規則。雲端評閱可在單輪研究選用。","Automatic rounds use fixed rules. Cloud review is available for individual rounds."))
             n=st.number_input(t("輪數上限","Maximum rounds"),1,20,1,step=1)
             if st.form_submit_button(t("啟動本機循環","Start local rounds")):
                 st.session_state.update({"quant-left":int(n),"quant-auto-mode":mode})
@@ -264,6 +265,8 @@ def _loop(entries):
 
 
 def show():
+    from .intraday_upgrade import ensure_research_ui
+    ensure_research_ui()
     st.subheader(t("量化研究室","Quantitative research lab"))
     if st.toggle(t("投研驗證中心","Research validation"),key="ev-quant-open"):
         import runtime

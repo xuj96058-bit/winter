@@ -1,0 +1,4 @@
+# Windows CPython 3.14 x64 • numpy supplied by Winter runtime
+lightgbm==4.7.0 --hash=sha256:f42d1e5b32b6f170e606d7c689c6165671da98d7bf37f1addec2623efc8740c9
+scipy==1.18.1 --hash=sha256:78a0d7c918e74a232394117160e7e3db503377572a45bcef8826e4ab8a35feba
+xgboost==3.4.1 --hash=sha256:2d30fa513673101f542fdcbd18f30c8f96c064046f798635ac08663e9969f81b

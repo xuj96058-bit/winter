@@ -52,7 +52,8 @@ def _verified(snapshot, now):
     fields = ("capital","nav","cash","pnl","exposure")
     for row in snapshot["accounts"]:
         key = row["id"]
-        if (not isinstance(key,str) or not key or key in membership or row["currency"] != "USD"
+        if (row["kind"] not in ("ndxbots", "macro", "vibe_factor")
+                or not isinstance(key,str) or not key or key in membership or row["currency"] != "USD"
                 or not set(row["issues"]) <= _ALLOWED):
             raise ValueError("account_unverified")
         opened, priced = _utc(row["opened_at"]), _utc(row["as_of"])

@@ -1,9 +1,9 @@
-from contextlib import nullcontext
+from datetime import date, timedelta
 from decimal import Decimal
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from winter_agents import news_risk_manager as manager, news_signal_risk as risk
+from winter_agents import news_model_context as context, news_risk_manager as manager, news_signal_risk as risk
 
 
 class ManagedSizingTests(TestCase):
@@ -16,14 +16,22 @@ class ManagedSizingTests(TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.bars, _ = risk.load_price_history("COST")
+        # A pinned $1,000 close and $20 true range exercise the real ATR and
+        # fee calculations without relying on a personal market-data archive.
+        days = [date(2026, 11, 4) - timedelta(days=i) for i in range(22)]
+        closes = {d.isoformat(): d.isoformat() + "T21:00:00Z" for d in days if d.weekday() < 5}
+        cls.bars = risk.market.SessionPrices(
+            {d: dict(low=990, high=1010, close=1000, symbol="COST") for d in closes},
+            dict(start=min(closes), through=max(closes), closes=closes))
 
     def setUp(self):
         self.report_builder = self.enterContext(patch("winter_agents.investment_research.build_report",
                                                      return_value=self.report))
-        self.ready = self.enterContext(patch.object(manager.model, "status", return_value={"available": True}))
-        self.enterContext(patch.object(manager.model, "_machine_slot", side_effect=lambda: nullcontext(True)))
-        self.inference = self.enterContext(patch.object(manager.model, "_constrained"))
+        self.provider = Mock(MODEL_NAME="test-provider", MODEL_SHA=None, last_receipt={"estimated_usd": .001})
+        self.enterContext(context.using(self.provider))
+        self.ready = self.provider.status
+        self.ready.return_value = {"available": True}
+        self.inference = self.provider._constrained
 
     def decide(self, allocation, stop="1.5", *, event=None, **kwargs):
         self.inference.return_value = {"capacity_pct": allocation, "stop_atr_multiple": stop, "main_reason": "limited_evidence"}
@@ -39,6 +47,8 @@ class ManagedSizingTests(TestCase):
         self.assertEqual(larger["manager"]["capacity_pct"], 80)
         self.assertIn("manager_target", larger["limit_reasons"])
         self.assertEqual(larger["manager"]["evidence_ids"], ["verified"])
+        self.assertEqual(larger["manager"]["provider_receipt"], self.provider.last_receipt)
+        self.assertNotIn("policy_atr_multiple", larger["manager"]["inputs"])
 
     def test_stop_choice_changes_loss_and_quantity_but_the_strategy_owns_profit_target(self):
         tight = self.decide("100", "1.0")
@@ -123,7 +133,44 @@ class ManagedSizingTests(TestCase):
             result = self.decide(answer)
             self.assertEqual((result["quantity"], result["status"], result["reason"]), (0, "pending", "risk_manager_unavailable"))
         self.assertEqual(self.decide("50", "1e7")["status"], "pending")
-        self.ready.return_value = {"available": False, "reason": "runtime_missing_or_unverified"}
+        self.ready.return_value = {"available": False, "reason": "provider_unavailable"}
         self.inference.reset_mock()
         self.assertEqual(self.decide("12")["reason"], "risk_manager_unavailable")
         self.inference.assert_not_called()
+
+    def test_fixed_sizing_reuses_existing_limits_and_stricter_overrides(self):
+        with context.using(None):
+            reference = risk.evaluate_event(self.event, as_of=self.cutoff, bars=self.bars)["risk"]
+            fixed = self.decide("1", policy=risk.MANAGED_POLICY)
+            for key in ("quantity", "stop_loss", "take_profit", "indicative_risk_usd", "estimated_cash_required"):
+                self.assertEqual(fixed[key], reference[key])
+            self.assertEqual(fixed["manager"]["model"], manager.model.MODEL_NAME)
+            self.assertNotIn("provider_receipt", fixed["manager"])
+            self.assertEqual(fixed["manager"]["cloud_usd"], 0)
+            stricter = self.decide("1", policy={"stock_cap_fraction": .02, "atr_multiple": 2.0})
+            self.assertEqual(stricter["quantity"], 2)
+            self.assertEqual(stricter["stop_loss"], 960)
+            sold = self.decide("1", event=self.event | dict(direction="sell", observed_pct=-12.6),
+                               portfolio=dict(cash=70000, held_shares=10))
+            self.assertEqual(sold["quantity"], 10)
+            self.assertEqual(sold["manager"]["final_weight_pct"], 0)
+            blocked = self.decide("1", portfolio=dict(cash=94000, held_shares=6))
+            self.assertEqual((blocked["quantity"], blocked["reason"]), (0, "zero_risk_capacity"))
+        self.inference.assert_not_called()
+
+    def test_provider_failure_or_missing_receipt_cannot_trigger_fixed_sizing(self):
+        self.provider.last_receipt = {}
+        self.assertEqual(self.decide("50")["status"], "pending")
+        self.inference.side_effect = RuntimeError("private diagnostic")
+        answer = self.decide("50")
+        self.assertEqual((answer["quantity"], answer["status"]), (0, "pending"))
+        self.assertNotIn("private diagnostic", str(answer))
+
+    def test_rules_cannot_pick_an_arbitrary_stop_or_use_invalid_capacity(self):
+        fixed = dict(side="buy", policy_atr_multiple="1.5")
+        with context.using(None):
+            for bad in ([], [dict(atr_multiple="1.0", capacity_shares=3)],
+                        [dict(atr_multiple="1.5", capacity_shares=0)], [dict(atr_multiple="1.5", capacity_shares=True)]):
+                result = manager.review(self.report, dict(fixed, feasible_stops=bad))
+                self.assertEqual(result["status"], "unavailable")
+                self.assertNotIn("capacity_pct", result)

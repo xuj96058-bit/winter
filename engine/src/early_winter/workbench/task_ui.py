@@ -174,6 +174,9 @@ def _task_detail(knowledge, identifier, *, provider_id, model, api_key, ready):
 def render_research_tasks(knowledge, *, provider_id, model, api_key, ready,
                           news_db_path=None, chat_store=None):
     """Render task input/history; only button handlers can schedule work."""
+    if "agent_conversation_mode" in st.session_state:
+        from winter_agents.visual_research_upgrade import reading_shortcut
+        reading_shortcut()
     runner = _runner()
     st.caption(tr("提出研究目標，讓 Earlywinter 選擇工具查資料、補證、檢查方法，並保存研究草稿。", "Set a research objective. Earlywinter will choose tools, gather evidence, check methods and save a draft."))
     tasks = runner.list_tasks(knowledge)

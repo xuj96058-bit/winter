@@ -151,40 +151,43 @@ def _issuer_event(row):
 
 
 def _annotate(observations, events, known_topics):
-    from . import vibe_local_model
+    from . import model_tools
 
     pending = []
     # Empty input returns the adapter's active policy metadata before any model
     # availability check or inference. Its policy version belongs to the adapter.
-    policy = vibe_local_model.annotate([])["label_policy"] if known_topics and events else None
+    policy = model_tools.annotate([])["label_policy"] if known_topics and events else None
     model_fields = ("model_status", "model", "model_reason", "model_sha256", "label_policy", "topic", "topic_origin")
     evidence_fields = ("evidence_id", "source_sha256", "title", "excerpt", "publisher", "url")
     for row, event in zip(observations, events):
         previous = known_topics.get(row["id"]) if known_topics else None
         if (isinstance(previous, dict) and all(previous.get(k) == event[k] for k in evidence_fields)
                 and previous.get("model_status") == "completed" and previous.get("model_reason") == "ok"
-                and previous.get("model") == vibe_local_model.MODEL_NAME
-                and previous.get("model_sha256") == vibe_local_model.MODEL_SHA
-                and previous.get("topic_origin") == "offline_qwen_replay" and previous.get("label_policy") == policy
-                and previous.get("topic") in vibe_local_model.TOPICS):
+                and previous.get("model") == model_tools.MODEL_NAME
+                and previous.get("model_sha256") == model_tools.MODEL_SHA
+                and previous.get("topic_origin") == "rules_replay" and previous.get("label_policy") == policy
+                and previous.get("topic") in model_tools.TOPICS):
             event.update({key: previous[key] for key in model_fields})
         else:
             pending.append((row, event))
-    for start in range(0, len(pending), vibe_local_model.MAX_ITEMS):
-        selected = pending[start:start + vibe_local_model.MAX_ITEMS]
+    for start in range(0, len(pending), model_tools.MAX_ITEMS):
+        selected = pending[start:start + model_tools.MAX_ITEMS]
         batch = [row for row, event in selected]
-        result = vibe_local_model.annotate(batch)
+        result = model_tools.annotate(batch)
         status = result.get("status", "failed")
         labels = result.get("labels", [])
         if status == "completed" and (
                 [v.get("evidence_id") for v in labels] != [v["id"] for v in batch] or
-                any(v.get("topic") not in vibe_local_model.TOPICS for v in labels)):
+                any(v.get("topic") not in model_tools.TOPICS for v in labels)):
             status = "invalid_labels"
         for index, (_, event) in enumerate(selected):
             event.update(model_status=status, model=result.get("model"), model_reason=result.get("reason"),
                          model_sha256=result.get("weights_sha256"), label_policy=result.get("label_policy"),
                          topic=labels[index]["topic"] if status == "completed" else None,
-                         topic_origin="offline_qwen_replay" if status == "completed" else "none")
+                         topic_origin=("provider_replay" if result.get("provider_receipt") else "rules_replay")
+                                      if status == "completed" else "none")
+            if status == "completed" and result.get("provider_receipt"):
+                event["provider_receipt"] = result["provider_receipt"]
         if status != "completed":
             reason = status if status == "invalid_labels" else result.get("reason") or status
             for _, event in pending[start + len(selected):]:

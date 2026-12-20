@@ -156,8 +156,8 @@ def show_daily_events():
     progress = state.get("processing") or {}
     st.subheader(tr("每日新聞事件", "Daily news events"), anchor=False)
     hour = state["daily_hour_hk"]
-    st.caption(tr(f"每日 {hour:02d}:00（香港時間）收集。Winter 運行時會補做錯過的工作，本機 Qwen 分批整理。",
-                  f"Collects daily at {hour:02d}:00 Hong Kong time. While running, Winter catches up and processes items in batches with local Qwen."))
+    st.caption(tr(f"每日 {hour:02d}:00（香港時間）收集。Winter 運行時會補做錯過的工作，按規則分批摘錄新聞原文，無需模型費用。",
+                  f"Collects daily at {hour:02d}:00 Hong Kong time. While running, Winter catches up and indexes source passages in batches without model charges."))
     with st.container(horizontal=True):
         if st.button(tr("暫停每日整理", "Pause daily processing") if state["enabled"]
                      else tr("啟用每日整理", "Enable daily processing"), key="daily_news_toggle"):

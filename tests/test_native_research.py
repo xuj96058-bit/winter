@@ -32,58 +32,17 @@ class NativeInvestmentTests(unittest.TestCase):
     def run_task(self):
         return native.run_native_research(self.task, lambda message: None)
 
-    def test_local_mode_uses_only_qwen_for_lead_and_nested_analyst(self):
-        self.task["options"].update(research_provider="local_qwen", research_model=native.QWEN_MODEL, allow_paid=False)
-        self.task["question"] = "請分析製造商的估值。（本輪研究預算 US$2.50）"
-        operations = iter([
-            ("query_yahoo", {"tool": "get_company_info", "arguments_json": '{"symbol":"AAA"}'}),
-            ("consult_analyst", {"analyst_id": "buffett", "scope": "company", "subject": "AAA",
-                                 "question": "評估這項估值", "evidence_ids": ["E1"]}),
-            ("finish_incomplete", {"reason": "測試資料未提供現金流。"}),
-        ])
-        calls = []
-        class LocalChannel:
-            provider, model = "local_qwen", native.QWEN_MODEL
-
-            def __call__(self, *, messages, tools, tool_choice):
-                calls.append(tool_choice)
-                if tool_choice == "none":
-                    return {"text": "{}"}
-                name, args = next(operations)
-                return {"calls": [{"name": name, "arguments": args, "call_id": name}]}
-
-        quote = {"status": "ok", "captured_at": datetime.now(native._HK).isoformat(),
-                 "data": {"symbol": "AAA", "quoteType": "EQUITY", "longBusinessSummary": "Manufacturing."}}
-        with patch("winter_agents.qwen_research_model.QwenResearchModel", return_value=LocalChannel()) as local, \
-                patch("winter_agents.qwen_research_model.read_local_usage",
-                      side_effect=lambda _: {"estimated_upper_usd": 0.0, "requests": len(calls)}), \
-                patch("early_winter.workbench.providers.provider_environment_key") as environment_key, \
-                patch("early_winter.investment_agent_model.ResponsesInvestmentAgentModel") as cloud, \
-                patch("early_winter.yahoo_mcp.YahooFinanceMCP.call", return_value=quote), \
-                patch("early_winter.investment_agent.search_investment_memory",
-                      return_value={"status": "ok", "memories": [], "receipts": []}):
-            ref = self.run_task()
-            self.assertEqual(ref, self.run_task())
-            self.assertEqual(calls, ["auto", "auto", "none", "auto"])
-            cloud.assert_not_called()
-            environment_key.assert_not_called()
-            local.assert_called_once()
-            self.assertEqual(local.call_args.kwargs["max_requests"], 40)
-            self.assertEqual(local.call_args.kwargs["timeout_seconds"], 1800)
-            self.assertEqual(ref["research_provider"], "local_qwen")
-            self.assertEqual(ref["costs"]["max_usd"], 0)
-            self.assertEqual(ref["status"], "incomplete")
-            projected = native.project_native_artifact(ref)
-            self.assertIn("測試資料未提供現金流", projected["markdown"])
-            self.assertIn("雲端模型費用 US$0.00", projected["markdown"])
-            self.assertFalse((self.runs / ref["native_run_id"] / "budget.json").exists())
-            self.task["options"].update(research_provider="openai", research_model=native.MODEL, allow_paid=True)
-            with self.assertRaisesRegex(ValueError, "同一個深度研究"):
-                self.run_task()
-            cloud.assert_not_called()
+    def test_archived_language_model_cannot_be_reused_or_converted_to_paid(self):
+        for allow in (True, False):
+            self.task["options"].update(research_provider="local_qwen", research_model=native._ARCHIVED_MODEL, allow_paid=allow)
+            with patch("early_winter.investment_agent.run_investment_research") as agent:
+                with self.assertRaisesRegex(ValueError, "Unsupported research model"):
+                    self.run_task()
+                agent.assert_not_called()
+        self.assertFalse(self.runs.exists())
 
     def test_conflicting_provider_and_model_are_never_rerouted(self):
-        self.task["options"].update(research_provider="openai", research_model=native.QWEN_MODEL)
+        self.task["options"].update(research_provider="openai", research_model=native._ARCHIVED_MODEL)
         with self.assertRaisesRegex(ValueError, "Unsupported research model"):
             self.run_task()
         self.task["options"].update(research_provider="local_qwen", research_model=native.MODEL)
@@ -110,7 +69,7 @@ class NativeInvestmentTests(unittest.TestCase):
         self.assertEqual(visible["status"], "incomplete")
         self.assertEqual(visible["evidence_ids"], ["issuer-1"])
         self.assertIn("Issuer revenue increased.", visible["markdown"])
-        for model, provider in ((native.QWEN_MODEL, "Qwen"), (native.MODEL, "OpenAI")):
+        for model, provider in ((native._ARCHIVED_MODEL, "Qwen"), (native.MODEL, "OpenAI")):
             for language, provenance in (("zh-Hant", "Winter 另依本機保存的公司公告篩選"),
                                          ("en", "Winter independently screened archived issuer disclosures")):
                 with self.subTest(model=model, language=language):

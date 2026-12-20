@@ -29,7 +29,7 @@ def _version():
         "half_centered_policy.py","training_v4.py","policies.py","runner.py"))
     paths.extend(Path(__file__).with_name(name+".py") for name in (
         "ndxbots_market","news_signal_events","news_signal_dispatch","news_risk_manager","news_signal_risk",
-        "investment_research","local_trading_desk","vibe_local_model","vibe_news","vibe_news_versions",
+        "investment_research","local_trading_desk","model_tools","vibe_news","vibe_news_versions",
         "news_model_context","news_signal_market","equity_etfs"))
     paths.extend(sorted((root/"vendor/ndxbots/src/ndxbots").rglob("*.py")))
     return f.committee.digest([f._version(),*[sha256(p.read_bytes().replace(b"\r\n",b"\n")).hexdigest() for p in paths]])
@@ -55,7 +55,7 @@ def register(root,*,sessions=63,capital=20000.,rates=None):
                   rule=dict(v04=quant.V04,source="stage4-diagnosed-20261025",
                             selected_sha256=quant.SELECTION_SHA,forward_choice="last primary",
                             native="NDXBots",half="fixed 0.5 multiplier",news="reported earnings with ATR",
-                            full="local Qwen five-department review",preclose_minutes=FREEZE_MINUTES),
+                            full="rule-based five-department review",preclose_minutes=FREEZE_MINUTES),
                   days=days,capital=capital,sessions=sessions,groups=list(GROUPS),
                   rates=f.costs.settings(rates),scenarios=f.costs.SCENARIOS,primary="QQQ",
                   benchmarks={s:dict(target={s:1.},entry=days[1],rule="buy_and_hold") for s in f.BENCH},

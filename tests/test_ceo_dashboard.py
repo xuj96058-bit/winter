@@ -137,6 +137,39 @@ class DashboardTests(TestCase):
         self.assertNotIn("<script>danger",body)
         self.assertNotIn("<img src=x>",body)
 
+    def test_disabled_experiment_is_separate_from_trader_kpis_and_has_a_ledger_link(self):
+        import streamlit as st
+        self.accounts["experiments"] = dict(issues=["ledger_invalid"], accounts=[
+            dict(id="strategy:test",kind="strategy",state="disabled",enabled=False,positions={},
+                 nav=20000.,capital=20000.,pnl=0.,issues=[])])
+        with patch.object(st,"html",wraps=st.html) as render:
+            app = self.start()
+        body = [str(c.args[0]) for c in render.call_args_list]
+        split = next(s for s in body if "class='ceo-split'" in s)
+        self.assertIn("<b>1</b>交易員",split)
+        self.assertNotIn("新聞",split)
+        self.assertNotIn("20,000",split)
+        self.assertTrue(any("策略實驗" in x.label for x in app.expander))
+        self.assertTrue(any("已停用 · 歷史帳本" in s for s in body))
+        self.assertTrue(app.button(key="ceo-experiment-strategy:test"))
+        self.assertTrue(app.button(key="ceo-alert-error-experiment-ledger_invalid"))
+        self.assertIn("1 個交易員帳戶",app.button(key="ceo-dept-execution").label)
+        app.selectbox(key="lang").set_value("English").run()
+        self.assertFalse(app.exception)
+        self.assertTrue(any("Strategy experiments" in x.label for x in app.expander))
+
+    def test_daily_news_stays_enabled_without_a_proposal_book_or_projected_experiment(self):
+        import streamlit as st
+        self.ops.update(daily_enabled=True,daily_state="complete",auto_enabled=False,auto_state="manual")
+        self.accounts.update(experiments={"accounts":[],"issues":["no_accounts","no_curve"]})
+        with patch.object(st,"html",wraps=st.html) as render:
+            app = self.start()
+        body = " ".join(str(c.args[0]) for c in render.call_args_list)
+        self.assertIn("每日新聞整理</small><b>已啟用",body)
+        self.assertNotIn("新聞研究排程",body)
+        self.assertNotIn("新聞策略實驗",body)
+        self.assertFalse(any("策略實驗" in x.label for x in app.expander))
+
     def test_partial_coverage_is_not_an_empty_ledger_or_an_empty_day(self):
         import streamlit as st
         self.snap.return_value = dict(accounts=[],issues=["no_accounts","ledger_invalid"])

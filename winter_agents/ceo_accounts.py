@@ -1,4 +1,4 @@
-"""Read-only portfolio across Winter's forward simulation ledgers.
+"""Read-only trader portfolio and separately valued strategy experiments.
 
 USD figures only. P&L is measured from the opening capital of each current
 account. Portfolio history uses only common, independently recorded NY closes.
@@ -196,10 +196,19 @@ def _book_accounts(db):
     for key, in db.execute("SELECT account FROM books ORDER BY account"):
         if key != book.NEWS and not key.startswith("strategy:"):
             continue
-        account = book.read(db, key)
         kind = "news" if key == book.NEWS else "strategy"
-        state = "halted" if account["halt"] else "active" if account["enabled"] else "paused"
-        yield _row(key, key, kind, state, account["created"]), account, None
+        try:
+            account = book.read(db, key)
+            state = "halted" if account["halt"] else "active" if account["enabled"] else "disabled"
+            row = _row(key, key, kind, state, account["created"])
+            row["enabled"] = account["enabled"]
+            _require(isinstance(account["pending"], dict))
+            row["pending_count"] = len(account["pending"])
+        except _ERRORS:
+            # Preserve the other experiments even if a single book fails verification.
+            row = _row(key, key, kind, None, None)
+            account = None
+        yield row, account, None
 
 
 def _desk_values(db, row, account, record, now):
@@ -262,25 +271,21 @@ def _book_values(db, row, account, now):
         row["issues"].append("missing_price")
 
 
-def snapshot(now):
-    """No writes, schema creation, directory creation, network queries or forward fills."""
-    if not isinstance(now, datetime) or now.utcoffset() is None:
-        raise ValueError("timezone_required")
+def _portfolio(path, read, now):
+    """Only ledgers in this group can contribute to its totals, alerts and common closes."""
     rows, issues = [], set()
-    for path, read in ((desk._db(), _desk_accounts), (book.path(), _book_accounts)):
-        try:
-            if not path.is_file():
-                continue
+    try:
+        if path.is_file():
             with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=.4)) as db:
                 db.row_factory = sqlite3.Row
                 db.execute("PRAGMA query_only=ON")
                 db.execute("BEGIN")
                 for row, account, record in read(db):
-                    if account.get("currency","USD") != "USD":
+                    if account is not None and account.get("currency","USD") != "USD":
                         issues.add("unsupported_currency")
                         continue
-                    rows.append(row)
                     try:
+                        _require(account is not None)
                         if record is None:
                             _book_values(db, row, account, now)
                         else:
@@ -289,13 +294,19 @@ def snapshot(now):
                         row.update(nav=None, capital=None, pnl=None, exposure=None, cash=None, positions={})
                         row["issues"].append("ledger_invalid")
                     else:
+                        # A retired, flat news ledger is history only. It remains
+                        # available in the full ledger view without a dashboard card.
+                        if (row["kind"] == "news" and row["enabled"] is False
+                                and not row["positions"] and not row["pending_count"]):
+                            continue
                         try:
                             row["_days"] = _history(db, row, record, now)
                         except _ERRORS:
                             row["issues"].append("history_invalid")
+                    rows.append(row)
                     issues.update(row["issues"])
-        except _ERRORS:
-            issues.add("ledger_invalid")
+    except _ERRORS:
+        issues.add("ledger_invalid")
 
     if not rows:
         issues.add("no_accounts")
@@ -310,3 +321,12 @@ def snapshot(now):
         issues.add("no_curve")
     return dict(accounts=rows, currency="USD", pnl_period="since_inception", curve=curve,
                 issues=sorted(issues), snapshot_at=now.isoformat(), **totals)
+
+
+def snapshot(now):
+    """Use only the execution roster for trader NAV. Never transfer or modify funds."""
+    if not isinstance(now, datetime) or now.utcoffset() is None:
+        raise ValueError("timezone_required")
+    traders = _portfolio(desk._db(), _desk_accounts, now)
+    traders["experiments"] = _portfolio(book.path(), _book_accounts, now)
+    return traders

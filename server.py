@@ -107,7 +107,7 @@ class Handler(NewsHandler):
                 self.send_bytes(200, (ROOT / "static/index.html").read_bytes(), "text/html; charset=utf-8")
             elif path in ("/api/health", "/health"):
                 self.output({"service": "winter-commander", "installation": str(ROOT), "status": "ready",
-                             "workspace": "assistant-departments", "paper_automation": 1,
+                             "workspace": "assistant-departments", "paper_automation": 1, "visual_reading": 3,
                              "forward_workers": self.server.forward_monitor.snapshot(),
                              "daily_news_worker": self.server.daily_news.snapshot()["worker_online"]})
             elif path == DAILY_NEWS_PATH:
@@ -253,7 +253,7 @@ class Handler(NewsHandler):
             elif path == NEWS_REPLAY_PATH:
                 from winter_agents import news_signal_replay as replay
                 if body.keys() - {"start_date", "end_date", "capital", "use_model", "opening_symbol", "opening_shares", "managed"}:
-                    raise ValueError("重播只接受歷史日期、假設帳戶與本機模型選項。")
+                    raise ValueError("重播只接受歷史日期、假設帳戶與新聞主題標記選項。")
                 self.output(replay.replay(**body))
             elif path == NEWS_REPLAY_PATH + "/schedule":
                 from winter_agents import news_signal_replay as replay
@@ -358,6 +358,9 @@ def _serve(httpd, args, url, open_browser):
         evidence_monitor = start_evidence_monitor(storage_root())
         from winter_agents.automation_service import start as start_automation
         automation = start_automation(httpd.a5.workflow)
+        # Only restore a separately started research department, never grant or start one.
+        from winter_agents.continuous.controller import resume_on_boot
+        resume_on_boot()
         try:
             if open_browser:
                 webbrowser.open(url)

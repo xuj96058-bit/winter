@@ -228,13 +228,8 @@ def run_report(task, progress):
     t = wording(language)
     question = str(task.get("question") or "").strip()
     cutoff = task.get("as_of") or date.today().isoformat()
-    if options.get("research_provider") == "local_qwen":
-        if options.get("research_mode") == "weekly_research":
-            raise ValueError(t("所選封存週報的付費改寫需要使用 OpenAI。", "Paid redrafting of a weekly edition requires OpenAI."))
-        options = dict(options, allow_paid=False, max_usd=0.0)
-        options.setdefault("research_mode", "archive" if options.get("report_id") or options.get("week_end") else "investment_research")
-        task = {k: v for k, v in task.items() if k not in ("research_api_key", "strategy_api_key")}
-        task["options"] = options
+    if options.get("research_provider", "openai") != "openai":
+        raise ValueError("Unsupported research_provider. Archived local jobs cannot start API requests.")
     daily = task.get("news_handoff") or {}
     if daily.get("origin") == "daily_news" and (options.get("research_mode") == "archive" or daily.get("local_scope_gap")):
         from .daily_news_retrieval import local_brief

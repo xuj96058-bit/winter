@@ -13,7 +13,7 @@ jobs:
     runs-on: windows-latest
     env:
       PYTHONUTF8: "1"
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,5 +31,26 @@ jobs:
           .\engine\.venv\Scripts\python.exe -B scripts/step8_check_install.py
       - name: Run isolated step regressions and production integration tests
         run: .\engine\.venv\Scripts\python.exe -B scripts/step0_isolated_baseline_tests.py --suite focused
+      - name: Select numerical reference interpreter
+        id: reference
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+          update-environment: false
+      - name: Install the model bundle and independent numerical workers
+        run: |
+          .\engine\.venv\Scripts\python.exe -I -m pip install --only-binary=:all: --no-deps --require-hashes --target engine/alpha_runtime -r engine/requirements-alpha-win-py314.lock
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & '${{ steps.reference.outputs.python-path }}' -m venv engine/.venv-gsquant
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\engine\.venv-gsquant\Scripts\python.exe -m pip install --only-binary=:all: numpy==2.5.5 scipy==1.18.1 pandas==3.1.2 statsmodels==0.15.0 patsy==1.0.3
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & '${{ steps.reference.outputs.python-path }}' -m venv engine/.venv-qlib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\engine\.venv-qlib\Scripts\python.exe -m pip install -r engine/requirements-qlib.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check Phase 11, Fusion, Alpha Lab, Strategy RSI and autonomous US research in isolation
+        run: .\engine\.venv\Scripts\python.exe -B scripts/step0_isolated_baseline_tests.py --suite us_research --case-results
       - name: Require both native Windows junction and symlink rejection tests
         run: .\engine\.venv\Scripts\python.exe -B scripts/step0_isolated_baseline_tests.py --suite windows_paths

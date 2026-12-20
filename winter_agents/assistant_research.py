@@ -9,7 +9,8 @@ _DRAFT_ONLY = re.compile(r"(?:只(?:要|需|做)?|僅|仅).{0,6}(?:草[稿案]|�
 
 
 def wants_validation(job):
-    return job["options"].get("autonomous_research") is True and not _DRAFT_ONLY.search(job["question"])
+    return (job["options"].get("autonomous_research") is True and not _DRAFT_ONLY.search(job["question"])
+            and not job.get("routing",{}).get("ocr_draft_only"))
 
 
 def validate_report(report):

@@ -23,6 +23,8 @@ PRIVATE = "engine/memory_training/private/"
 COMMANDER = "data/commander/"
 # Deliberately do not walk config, secrets, user documents, model or key folders.
 STORES = {
+    "strategy_rsi": "data/strategy_rsi/research.sqlite3",
+    "alpha_lab": "data/strategy_rsi/alpha_lab/jobs.sqlite3",
     "paper": PRIVATE + "vibe_paper_desk.sqlite3",
     "research": PRIVATE + "macro_research.sqlite3",
     "automation": COMMANDER + "automation.sqlite3",
@@ -98,6 +100,11 @@ def _check(path, name):
                 for body, digest in db.execute(f"SELECT body,digest FROM {table}"):
                     if sha256(zlib.decompress(body)).hexdigest() != digest:
                         raise ValueError("Paper ledger digest mismatch")
+        if name in {"strategy_rsi","alpha_lab"}:
+            tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            expected = {"tasks"} if name == "strategy_rsi" else {"jobs","stages"}
+            if not expected <= tables:
+                raise ValueError("Incomplete research ledger")
 
 
 def _index(bundle):
@@ -182,9 +189,21 @@ def backup(root, now=None):
                     copy.unlink()
                 bundle.writestr("manifest.json", json.dumps(doc))
             restore(archive, temp / "test")
+            # The online ZIP stays small. Its companion manifest uses the exact verified
+            # SQLite bytes plus the release files. Equal objects are written only once.
+            companion = None
+            if within(root,"data/market_hub/fusion/manifest.json").is_file():
+                from scripts import research_snapshot as snapshot
+                if not {"strategy_rsi","alpha_lab"} <= sources.keys():
+                    raise ValueError("Missing research stores")
+                target = within(root.parent,"winter-research-backup")
+                index = snapshot.store_snapshot(root,target,sqlite_copies=temp/"test")
+                companion = dict(manifest=index.name, sha256=_hash(index), **snapshot.verify(index))
             fingerprint = _hash(archive)
             os.replace(archive, slot)
         receipt = dict(day=day.isoformat(), verified_at=datetime.now(UTC).isoformat(),
                        stores=len(sources), covered=sorted(sources), file=slot.name, sha256=fingerprint)
+        if companion is not None:
+            receipt["research_snapshot"] = companion
         atomic_json(latest, receipt)
         return receipt

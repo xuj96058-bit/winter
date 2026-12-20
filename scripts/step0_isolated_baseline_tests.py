@@ -149,6 +149,17 @@ def run_suite(python_exe: Path, copy_root: Path, name: str, *, workers=None, cas
         targets = ["discover", "-s", folder, "-p", "test_research_experiment_*.py", "-v"]
         for case in WINDOWS_PATH_CASES:
             targets.extend(["-k", case])
+    elif name == "us_research":
+        names = ("test_p11_*", "test_alpha_*", "test_fusion_*", "test_continuous_*",
+                 "test_science_*", "test_strategy_rsi_*", "test_phase7", "test_regime_review*",
+                 "test_position_review*", "test_rights_review*", "test_settlement_review*",
+                 "test_step0_backup_and_isolation", "test_macro_coverage*", "test_macro_paper",
+                 "test_macro_unattended", "test_ops_supervisor", "test_macro_execution_integration")
+        selected = sorted({p.stem for prefix in names for p in (cwd / folder).glob(prefix + ".py")})
+        if not all(any(s.startswith(prefix) for s in selected) for prefix in
+                   ("test_fusion_", "test_p11_", "test_continuous_", "test_strategy_rsi_", "test_alpha_")):
+            return {"suite": name, "cwd": rel_cwd, "exit_code": 1, "tail": ["Incomplete research tests"]}
+        targets = ["tests." + test for test in selected]
     elif name == "focused":
         targets = [f"tests.{p.stem}" for p in sorted((cwd / folder).glob("test_step*.py"))]
         targets += [
@@ -159,6 +170,8 @@ def run_suite(python_exe: Path, copy_root: Path, name: str, *, workers=None, cas
             "tests.test_macro_connection_ui",
             "tests.test_macro_research",
             "tests.test_vibe_source_review",
+            "tests.test_auto_sector_intents",
+            "tests.test_research_handoff",
             "tests.test_portable_data",
             "tests.test_announcement_continuation",
             "tests.test_strategy_model",
@@ -173,7 +186,8 @@ def run_suite(python_exe: Path, copy_root: Path, name: str, *, workers=None, cas
     worker = Path(__file__).with_name("step0_test_worker.py").resolve()
     cmd = [str(python_exe), "-B", str(worker), *targets]
     proc = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    tail = (proc.stdout + "\n" + proc.stderr).strip().splitlines()[-30:]
+    lines = (proc.stdout + "\n" + proc.stderr).strip().splitlines()
+    tail = lines[-(160 if proc.returncode else 30):]
     result = {"suite": name, "cwd": rel_cwd, "exit_code": proc.returncode, "tail": tail}
     if case_results:
         path = copy_root / "test-results.json"
@@ -200,7 +214,7 @@ def main(argv=None) -> int:
     parser.add_argument("--vibe-research-dir", type=Path,
                         help="Read only the three pinned Vibe research reports and their historical prices")
     parser.add_argument("--python", type=Path, default=Path(sys.executable))
-    parser.add_argument("--suite", action="append", choices=[*SUITES, "focused", "windows_paths"],
+    parser.add_argument("--suite", action="append", choices=[*SUITES, "focused", "us_research", "windows_paths"],
                         help="Select suites (repeatable). Default: all five suites.")
     parser.add_argument("--report", type=Path, default=ROOT.parent / f"step0-baseline-tests-{datetime.now():%Y%m%d-%H%M%S}.json")
     args = parser.parse_args(argv)
@@ -242,8 +256,17 @@ def main(argv=None) -> int:
                 research_files += stage_research_inputs(args.research_runs, copy_root / "engine/runs")
             if args.development_data and name == "engine_tests":
                 research_files += stage_development_inputs(args.development_data, copy_root / "engine/research_history")
+            science = {}
+            if name in ("us_research", "root_tests") and os.name=="nt" and (ROOT/"engine/.venv-gsquant/Scripts/python.exe").is_file():
+                if __package__:
+                    from .step0_science_inputs import stage_science
+                else:
+                    from step0_science_inputs import stage_science
+                science = stage_science(ROOT, copy_root)
             res = run_suite(python_exe=args.python.absolute(), copy_root=copy_root, name=name,
-                            workers=workers if name == "root_tests" else None, case_results=args.case_results)
+                            workers=workers if name in ("root_tests","us_research") else None, case_results=args.case_results)
+            if science:
+                res["science_runtime"] = science
             res["staged_market_files"] = staged
             res["staged_research_files"] = research_files
             res["optional_workers"] = sorted(k for k in workers if k.endswith("_PYTHON")) if name == "root_tests" else []

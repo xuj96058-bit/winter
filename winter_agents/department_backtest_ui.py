@@ -107,12 +107,12 @@ def _run_form(items_fn, categories, sources, default_category):
         end = right.date_input(tr("結束日期", "End date"), value=date.fromisoformat(info.get("default_end") or str(last)),
                                min_value=first, max_value=last, format="YYYY-MM-DD")
         cash = st.number_input(tr("初始資金（美元）", "Initial capital (USD)"), min_value=0.01,
-                               value=100000.0, step=1000.0, format="%.2f")
+                               value=float((record.get("rule_spec") or {}).get("initial_cash", 100000.0)), step=1000.0, format="%.2f")
         left, right = st.columns(2)
         fee = left.number_input(tr("單邊佣金（基點）", "Commission per side (bps)"), min_value=0.0, max_value=100.0,
-                                value=5.0, step=0.5)
+                                value=float((record.get("rule_spec") or {}).get("commission_bps", 5.0)), step=0.5)
         slip = right.number_input(tr("單邊滑價（基點）", "Slippage per side (bps)"), min_value=0.0, max_value=100.0,
-                                  value=5.0, step=0.5)
+                                  value=float((record.get("rule_spec") or {}).get("slippage_bps", 5.0)), step=0.5)
         st.caption(tr("1 基點 = 0.01%。例如 5 基點佣金，每成交 10,000 美元收取 5 美元。",
                       "1 bp = 0.01%. At 5 bps, a USD 10,000 fill incurs USD 5 in commission."))
         dest = st.selectbox(tr("儲存至類別", "Save to category"), list(dest_names),

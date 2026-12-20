@@ -10,7 +10,7 @@ import re
 
 
 FIELDS = frozenset({"open", "high", "low", "close", "volume", "spy_close", "weekday"})
-_WINDOW = {"sma", "highest", "lowest", "lag", "all_true"}
+_WINDOW = {"sma", "ema", "rsi", "highest", "lowest", "lag", "all_true"}
 _CROSS = {"cross_above", "cross_below"}
 _ARITH = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
 _COMP = {ast.Gt: operator.gt, ast.GtE: operator.ge, ast.Lt: operator.lt,
@@ -53,7 +53,8 @@ def _shape(node):
                 return kind, needed + right.value
             if kind != ("boolean" if op == "all_true" else "number"):
                 raise _invalid(f"{op} 的輸入類別不符 / incompatible series")
-            return kind, needed + right.value - 1
+            # A first RSI needs n changes, hence n+1 input observations.
+            return kind, needed + right.value - (0 if op == "rsi" else 1)
     raise _invalid("只支援已列明的欄位、比較及指標運算 / unrecognized field or operation")
 
 
@@ -137,6 +138,10 @@ def describe_expression(expr, output_language="zh-Hant"):
             return f"({series} from {n} sessions ago)" if en else f"（{n} 個交易日前的{series}）"
         if f == "all_true":
             return f"({series} true for {n} consecutive sessions)" if en else f"（{series} 連續 {n} 個交易日成立）"
+        if f == "rsi":
+            return f"Wilder RSI({series}, {n})"
+        if f == "ema":
+            return f"EMA({series}, {n})"
         label = {"highest": ("最高值", "maximum"), "lowest": ("最低值", "minimum"), "sma": ("平均值", "mean")}[f]
         return (f"({n}-session {label[1]} of {series}, including this bar)" if en
                 else f"（{series}近 {n} 個交易日的{label[0]}，含當日）")
@@ -160,6 +165,46 @@ def _boolean_value(parts, stop):
         if part is stop:
             return None if None in parts else stop
     return None if None in parts else not stop
+
+
+def _smoothed(values, n, *, rsi):
+    """Seed EMA from the first n values or Wilder RSI from the first n changes."""
+    count, mean, gain, loss, prev = 0, Decimal(0), Decimal(0), Decimal(0), None
+    alpha = Decimal(2) / (n + 1)
+    fault = None
+    for x in values:
+        # A missing operand during warm-up is not an observed zero. An error
+        # cannot be dropped from the history of a recursive statistic.
+        if isinstance(x, ValueError) and fault is None:
+            fault = x
+        if fault is not None or x is None:
+            yield fault
+            continue
+        if rsi and prev is None:
+            prev = x
+            yield None
+            continue
+        count += 1
+        if rsi:
+            delta, prev = x - prev, x
+            up, down = max(delta, Decimal(0)), max(-delta, Decimal(0))
+            if count <= n:
+                gain += up
+                loss += down
+                if count == n:
+                    gain /= n
+                    loss /= n
+            else:
+                gain = (gain * (n - 1) + up) / n
+                loss = (loss * (n - 1) + down) / n
+            mean = 100 * gain / (gain + loss) if gain + loss else Decimal(50)
+        elif count <= n:
+            mean += x
+            if count == n:
+                mean /= n
+        else:
+            mean += alpha * (x - mean)
+        yield mean if count >= n else None
 
 
 def evaluate_expression(expr, days, columns):
@@ -227,6 +272,8 @@ def evaluate_expression(expr, days, columns):
                 length = node.args[1].value
                 if f == "lag":
                     result = [None] * min(length, n) + left[:max(0, n - length)]
+                elif f in ("ema", "rsi"):
+                    result = list(_smoothed(left, length, rsi=f == "rsi"))
                 else:
                     op = {"highest": max, "lowest": min, "sma": lambda data: sum(data) / length, "all_true": all}[f]
                     def aggregate(*values):

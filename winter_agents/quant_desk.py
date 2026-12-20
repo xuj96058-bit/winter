@@ -182,7 +182,7 @@ def experiment(kind=None, *, mode="rules", key=None, path=None):
 
 def cycle(*, mode="rules", path=None, batch=24):
     """One resumable quantum per tick. An unattended invocation cannot use a paid model."""
-    if mode not in ("rules", "local") or type(batch) is not int or not 1 <= batch <= 48:
+    if mode != "rules" or type(batch) is not int or not 1 <= batch <= 48:
         raise ValueError("只允許本機有限研究。")
     from . import quant_factor_lab as factors
     entries = history(path)

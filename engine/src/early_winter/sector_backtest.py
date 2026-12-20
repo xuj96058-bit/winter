@@ -96,7 +96,7 @@ def normalise_prices(prices):
     return result
 
 
-def simulate_portfolio(prices, cycles, *, config=None, as_of=None, _universe=ETFS):
+def simulate_portfolio(prices, cycles, *, config=None, as_of=None, _universe=ETFS, _exit_policy=None):
     """Simulate dated completed cycles; ``as_of`` returns a historical snapshot.
 
     An overweight recommendation targets 20% of NAV *known at its decision*.
@@ -104,12 +104,18 @@ def simulate_portfolio(prices, cycles, *, config=None, as_of=None, _universe=ETF
     unfilled earlier orders. Repeated conflicting recommendations for one ETF
     in a cycle result in observe. Execution is strictly after the decision at
     that ETF's next session open. Sells precede proportionally funded buys.
+
+    The single-instrument strategy runner can also arm standing exits on an
+    actual buy fill. These settle here, using the same portfolio ledger, and
+    update inventory before subsequent close-based signals are considered.
     """
     config = config or BacktestConfig()
     if isinstance(config, dict):
         config = BacktestConfig(**config)
     data = normalise_prices(prices)
     universe = frozenset(_universe)
+    if _exit_policy is not None and len(universe) != 1:
+        raise ValueError("Standing exits require a single instrument")
     start = _dt(config.start_date + "T00:00:00-05:00")
     end = _dt(config.end_date + "T23:59:59-05:00")
     stop = min(end, _dt(as_of)) if as_of else end
@@ -160,25 +166,31 @@ def simulate_portfolio(prices, cycles, *, config=None, as_of=None, _universe=ETF
                 total += quantity * marks[ticker]["price"]
         return total
 
-    def trade(order, quantity, side, row, timestamp):
+    def trade(order, quantity, side, row, timestamp, *, trigger=None):
         nonlocal cash, fees, slippage, traded
         if quantity <= EPS:
             return
         slip = config.slippage_bps / 10000
-        execution = row["open"] * (1 + slip if side == "buy" else 1 - slip)
+        reference = _number(trigger["reference_price"], positive=True) if trigger else row["open"]
+        execution = reference * (1 + slip if side == "buy" else 1 - slip)
         gross = quantity * execution
         fee = gross * config.commission_bps / 10000
         cash += gross - fee if side == "sell" else -gross - fee
         shares[order["ticker"]] += quantity if side == "buy" else -quantity
         fees += fee
-        slippage += quantity * abs(execution - row["open"])
-        traded += quantity * row["open"]
+        slippage += quantity * abs(execution - reference)
+        traded += quantity * reference
         trades.append({"order_id": order["id"], "cycle_id": order["cycle_id"],
                        "decision_at": order["decision_at"], "executed_at": _iso(timestamp),
                        "ticker": order["ticker"], "side": side, "shares": quantity,
                        "open": row["open"], "execution_price": execution,
                        "gross": gross, "commission": fee,
-                       "slippage_cost": quantity * abs(execution - row["open"]), "cash_after": max(0, cash)})
+                       "slippage_cost": quantity * abs(execution - reference), "cash_after": max(0, cash)})
+        if _exit_policy is not None:
+            trades[-1].update(trigger or {"reference_price": reference, "time_precision": "open"})
+            if side == "sell" and not trigger:
+                trades[-1]["exit_reason"] = "signal"
+            _exit_policy.on_fill(trades[-1])
         if cash < -EPS or shares[order["ticker"]] < -EPS:
             raise AssertionError("Cash or inventory became negative")
         cash = max(0, cash)
@@ -234,6 +246,23 @@ def simulate_portfolio(prices, cycles, *, config=None, as_of=None, _universe=ETF
         for order, quantity, row, _ in buys:
             trade(order, quantity * scale, "buy", row, when)
             order["cash_fill_ratio"] = scale
+        if _exit_policy is not None and when >= start:
+            # At the open only the opening print is observable. Intraday
+            # touches are booked at bar completion with session precision.
+            for phase in ("opens", "closes"):
+                for ticker, row in event[phase].items():
+                    if shares[ticker] <= EPS:
+                        continue
+                    trigger = _exit_policy.evaluate(row, opening=phase == "opens")
+                    if trigger is None:
+                        continue
+                    cycle_id = f"risk-{ticker}-{row['date']}-{trigger['exit_reason']}"
+                    order = {"id": _hash([cycle_id, ticker])[:24], "cycle_id": cycle_id,
+                             "ticker": ticker, "direction": "underweight", "target_dollars": 0.0,
+                             "decision_at": trigger["armed_at"], "execute_at": _iso(when),
+                             "actual_execution_at": _iso(when), "status": "executed", **trigger}
+                    orders.append(order)
+                    trade(order, shares[ticker], "sell", row, when, trigger=trigger)
         # Closing marks become available only here, never in the opening fills.
         for ticker, row in event["closes"].items():
             marks[ticker] = {"price": row["close"], "at": _iso(when)}
@@ -243,6 +272,12 @@ def simulate_portfolio(prices, cycles, *, config=None, as_of=None, _universe=ETF
                           "nav": nav(), "cash": cash, "dividend_receivable": receivable,
                           "positions_value": sum(shares[t] * marks[t]["price"] for t in shares if shares[t] > EPS)})
         for cycle in sorted(event["decisions"], key=lambda item: item["cycle_id"]):
+            if _exit_policy is not None:
+                # Only take a buy when flat or an exit when long. A standing
+                # order may have closed a position after any previous signal.
+                candidate, = cycle["candidates"]
+                if (shares[candidate["proxy"]] > EPS) == (candidate["direction"] == "overweight"):
+                    continue
             known_nav = nav()
             grouped = defaultdict(set)
             structured = any("action" in item for item in cycle["candidates"])

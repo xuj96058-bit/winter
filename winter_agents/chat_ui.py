@@ -12,7 +12,6 @@ from uuid import uuid4
 import streamlit as st
 
 from .native_research import MODEL as DEFAULT_RESEARCH_MODEL
-from .vibe_local_model import MODEL_NAME as LOCAL_RESEARCH_MODEL
 
 try:
     from early_winter.workbench.i18n import output_language, tr
@@ -25,12 +24,19 @@ except ModuleNotFoundError as error:
 BASE = os.environ.get("WINTER_COMMANDER_URL", "http://127.0.0.1:8766")
 DEFAULT_NATIVE_CAP_USD = 3.0
 RESEARCH_ROUTES = {"auto", "a1", "a1_a3"}
+VISUAL_COMPOSER = True
+VISUAL_RESEARCH = True
+VISUAL_OCR_INDEX = True
+VISUAL_CPU_OCR = True
+STRATEGY_EDITS = True
+INTRADAY_RESEARCH = True
 STATE = {"queued":("等待中", "Queued"), "running":("進行中", "In progress"), "completed":("已完成", "Completed"), "failed":("未完成", "Incomplete"), "interrupted":("已中斷", "Interrupted")}
 MODE_LABELS = {"company_research": ("個股資料研判", "Company analysis"), "market_outlook": ("市場方向摘要", "Market outlook"),
                "stock_discovery": ("本機個股研究", "Local stock research"),
                "archive": ("封存週報分析", "Archived weekly report analysis"), "weekly_research": ("指定週報撰稿", "Selected weekly report draft"),
                "investment_research": ("Earlywinter 完整投資研判", "Full Earlywinter investment analysis")}
 INTENT_LABELS = {
+    "visual_reading": ("圖文研究", "Document and image review"),
     "sources": ("助手查閱已保存的來源", "Assistant retrieved saved sources"), "result": ("助手查閱結果", "Assistant retrieved results"),
     "clarify": ("助手釐清問題", "Assistant requested clarification"), "order": ("助手回覆委託要求", "Assistant responded to the order request"),
     "chat": ("助手直接回覆", "Assistant replied directly"), "risk_status": ("助手查閱風控紀錄", "Assistant retrieved risk records"),
@@ -105,7 +111,7 @@ def _api(path, payload=None, research_key=None, strategy_key=None):
         if payload is not None and path == "/api/v1/departments/qlib-scenarios":
             timeout = 320
         elif payload is not None and path == "/api/v1/news-signal-replay":
-            # Each local model batch has its own deadline. The batch count depends on the archive range.
+            # CPU OCR and cloud research each handle their own per-batch deadlines.
             timeout = None if payload.get("use_model") else 90
         elif payload is not None and path.startswith("/api/v1/departments/paper/"):
             timeout = 85
@@ -348,10 +354,17 @@ def _trade_audit(artifact):
                      **s["details"].get("operands", {})} for s in signals]
             st.dataframe(rows, hide_index=True)
         if fills:
-            rows = [{tr("決策時間", "Decision time"): f["decision_at"], tr("成交時間", "Fill time"): f["executed_at"],
+            reasons = {"stop_loss": tr("止蝕", "Stop loss"), "take_profit": tr("止盈", "Take profit"),
+                       "trailing_stop": tr("移動止蝕", "Trailing stop"),
+                       "max_holding_days": tr("持有上限", "Holding limit"), "signal": tr("訊號", "Signal")}
+            rows = [{tr("決策時間", "Decision time"): f["decision_at"],
+                     tr("成交時間", "Fill time"): (f["executed_at"][:10] + tr(" 盤中", " intraday")
+                                              if f.get("time_precision") == "session" else f["executed_at"]),
                      tr("方向", "Side"): labels.get(f["side"].lower(), f["side"]), tr("股數", "Shares"): f["shares"],
-                     tr("模擬成交價", "Fill price"): f["execution_price"]} for f in fills]
-            st.dataframe(rows, hide_index=True)
+                     tr("模擬成交價", "Fill price"): f["execution_price"],
+                     tr("觸發原因", "Trigger"): reasons.get(f.get("exit_reason") or "signal", ""),
+                     tr("觸發價格", "Trigger price"): f.get("trigger_price")} for f in fills]
+            st.dataframe(rows, hide_index=True, alt=tr("逐筆成交與觸發原因", "Simulated fills and their triggers"))
 
 
 def _show_report_origin(source, selected_idea=None):
@@ -519,11 +532,17 @@ def _messages(cid, cap=DEFAULT_NATIVE_CAP_USD, jobs=None):
                 actor = _label(ROLES, item.get("agent") or "A5", item.get("agent_label") or item.get("agent", ""))
                 st.caption(" · ".join(x for x in [actor, label] if x))
             body = artifact.get("markdown") or item["content"]
-            if item["role"] == "user" and (job.get("request_id") or "").startswith("XR-"):
+            if artifact.get("type") == "visual_reading":
+                from .visual_ui import visual_reading_ui
+                visual_reading_ui(artifact, job)
+            elif item["role"] == "user" and (job.get("request_id") or "").startswith("XR-"):
                 st.text(body)
             else:
                 st.markdown(_role_text(body) if item["role"] != "user" and not artifact else body)
-            if artifact:
+            if artifact and artifact.get("type") != "visual_reading":
+                if artifact.get("lab"):
+                    from .lab_ui import display
+                    display(artifact,item["id"],tr)
                 from .result_sources_ui import show_calculation, show_department_sources, show_report_action
                 show_report_action(artifact, item["id"])
                 show_calculation(artifact)
@@ -538,6 +557,16 @@ def _messages(cid, cap=DEFAULT_NATIVE_CAP_USD, jobs=None):
                               on_click=stage_idea,args=(artifact["idea"],),kwargs=artifact["universe"])
                 if artifact.get("type") in ("blend_idea_draft", "strategy_draft"):
                     _strategy_library_link(artifact, item["id"])
+                    if artifact.get("visual_source_job_id"):
+                        if receipt := artifact.get("receipt"):
+                            st.caption(tr("文字改稿", "Text revision") + f" · {receipt['model']} · US${receipt['cost_usd']:.6f}")
+                        from .intraday_ui import panel as intraday_panel
+                        from .strategy_rsi.navigation import draft_button
+                        draft_button(artifact,"chat-"+str(item["id"]))
+                        intraday_panel(artifact,"a3-chat-"+str(item["id"]))
+                        st.download_button(tr("下載策略草稿", "Download strategy draft"), body.encode("utf-8-sig"),
+                                           file_name=f"Winter-strategy-v{artifact['revision']}.md", mime="text/markdown",
+                                           key=f"visual-design-{item['id']}", on_click="ignore")
                 if artifact.get("type") == "vibe_paper_navigation":
                     from .vibe_paper_ui import show_chat_handoffs
                     show_chat_handoffs(artifact, item["id"])
@@ -589,6 +618,24 @@ def _messages(cid, cap=DEFAULT_NATIVE_CAP_USD, jobs=None):
                                            icon=":material/open_in_new:", key=f"qlib-comparison-{item['id']}-{index}")
                 if artifact.get("strategy_version") == "custom_rules_v1":
                     _trade_audit(artifact)
+                if artifact.get("strategy_version") in ("custom_rules_v1", "sector_rotation_v1"):
+                    with st.expander(tr("匯出這次回測", "Export this backtest")):
+                        import pandas as pd
+                        tag = artifact["id"]
+                        st.download_button(tr("下載規則與完整回測紀錄", "Download rules and full backtest"),
+                                           json.dumps(artifact, ensure_ascii=False, indent=2).encode("utf-8"),
+                                           f"Winter-{tag}.json", "application/json", key=f"bt-json-{item['id']}", on_click="ignore")
+                        if artifact["full"].get("fills"):
+                            st.download_button(tr("下載全期成交明細", "Download full-period fills"),
+                                               pd.DataFrame(artifact["full"]["fills"]).to_csv(index=False).encode("utf-8-sig"),
+                                               f"Winter-{tag}-fills.csv", "text/csv", key=f"bt-csv-{item['id']}", on_click="ignore")
+                if artifact.get("strategy_version") == "sector_rotation_v1":
+                    import pandas as pd
+                    study = artifact["full"]
+                    st.line_chart(pd.DataFrame(study["nav"]), x="date", y="nav",
+                                  y_label=tr("淨資產（美元）", "Net asset value (USD)"), alt=tr("板塊輪動淨值", "Sector rotation NAV"))
+                    with st.expander(tr("查看歷次調倉", "Inspect rebalances")):
+                        st.dataframe(study["selections"], hide_index=True, alt=tr("信號日、成交日及持股", "Signals, dates and holdings"))
                 elif artifact.get("strategy_version") == METHOD:
                     _portfolio_audit(artifact, item["id"])
                 if artifact.get("type") == "department_handoff" and artifact.get("workspace") in ("策略審批", "策略執行"):
@@ -599,10 +646,11 @@ def _messages(cid, cap=DEFAULT_NATIVE_CAP_USD, jobs=None):
                               args=(workspace, artifact.get("version_id") or (
                                   artifact["versions"][0]["id"] if len(artifact.get("versions") or []) == 1 else None)))
                 holdout = artifact.get("holdout", {})
-                if holdout.get("nav"):
+                if holdout.get("nav") and artifact.get("strategy_version") != "sector_rotation_v1":
                     import pandas as pd
-                    nav = pd.DataFrame(holdout["nav"]).rename(columns={"strategy":tr("策略", "Strategy"), "benchmark":"SPY"})
-                    st.line_chart(nav, x="date", y=[tr("策略", "Strategy"),"SPY"], x_label=tr("後段留出期間", "Holdout period"),
+                    benchmark = artifact.get("benchmark") or "SPY"
+                    nav = pd.DataFrame(holdout["nav"]).rename(columns={"strategy":tr("策略", "Strategy"), "benchmark":benchmark})
+                    st.line_chart(nav, x="date", y=[tr("策略", "Strategy"),benchmark], x_label=tr("後段留出期間", "Holdout period"),
                                   y_label=tr("淨資產（美元）", "Net asset value (USD)"))
                 sources = [s for s in artifact.get("evidence", []) if isinstance(s, dict)]
                 if sources:
@@ -637,7 +685,8 @@ def _messages(cid, cap=DEFAULT_NATIVE_CAP_USD, jobs=None):
 
 
 def _strategy_session_key(route, options):
-    if (options.get("research_provider") != "local_qwen" and route in ("auto", "a3", "a1_a3") and not options.get("confirm_draft_id")
+    if (not options.get("lab_cloud") and options.get("research_provider", "openai") == "openai"
+            and route in ("auto", "a3", "a1_a3") and not options.get("confirm_draft_id")
             and options.get("allow_paid") is True and st.session_state.get("ai_provider") == "openai"):
         return st.session_state.get("ai_api_key", "").strip()
     return None
@@ -650,11 +699,17 @@ def _send(cid, draft, research_key=None):
     draft["conversation_id"] = cid
     options = draft.get("options", {})
     uses_connection = (
-        draft.get("route", "auto") in RESEARCH_ROUTES
-        and options.get("research_provider") != "local_qwen"
+        (draft.get("route", "auto") in RESEARCH_ROUTES
+         or (draft.get("route") == "a3" and (options.get("lab_cloud") is True or options.get("autonomous_research") is True))
+         or (draft.get("route") == "chat" and options.get("visual_cloud") is True))
+        and options.get("research_provider", "openai") == "openai"
         and options.get("allow_paid") is True
         and (not options.get("report_id") or options.get("research_mode") == "weekly_research")
     )
+    if (options.get("lab_cloud") or options.get("visual_cloud")) and (not uses_connection or not research_key):
+        st.error(tr("本題缺少有效的雲端研究授權或連線，請檢查設定後重新送出。",
+                    "This study needs permission and a valid cloud connection. Check settings and resubmit."))
+        return
     keys = {"research_key": research_key if uses_connection else None}
     if strategy_key := _strategy_session_key(draft.get("route", "auto"), options):
         keys["strategy_key"] = strategy_key
@@ -680,7 +735,8 @@ def _suggestions():
         ("newspaper", tr("市場動態", "Markets"),
          tr("最近有哪些值得跟進的市場消息？", "Which recent market stories deserve a closer look?")),
         ("monitoring", tr("策略回測", "Backtesting"),
-         tr("回測 XLE，連跌三天後買入，連漲兩天後賣出。", "Backtest XLE. Buy after three down days and sell after two up days.")),
+         tr("回測 XLE，雙均線(5,20)，金叉買入，死叉賣出，止蝕 5%，止盈 10%。",
+            "Backtest XLE. Buy when RSI(14) < 30, sell when RSI(14) > 70, stop loss 5%, take profit 10%.")),
         ("shield", tr("風控檢查", "Risk review"),
          tr("目前有哪些模擬策略仍待風控審批？", "Which paper strategies are awaiting risk review?")),
     )
@@ -698,7 +754,8 @@ def show_commander(*, openai_key=None, research_model=None, autonomous=False, at
     from early_winter.workbench.research_api import RATES
     from winter_agents.a1 import list_editions
 
-    if research_model not in RATES:
+    configured_model = research_model if research_model in RATES else None
+    if not configured_model:
         research_model = DEFAULT_RESEARCH_MODEL
     conversations = _api("/api/v1/conversations")
     names = _conversation_labels(conversations)
@@ -706,9 +763,6 @@ def show_commander(*, openai_key=None, research_model=None, autonomous=False, at
     if current not in names:
         current = ""
     jobs = {j["id"]: j for j in _api(f"/api/v1/conversations/{current}/jobs")} if current else {}
-    previous_provider = next((opts.get("research_provider", "openai") for j in jobs.values()
-                              if (opts := j.get("options") or {}).get("research_model") or opts.get("research_provider")),
-                             "openai")
     with st.sidebar:
         st.session_state.winter_selected_chat = current
         conversation_options = {"": tr("建立新對話", "New conversation"), **names}
@@ -730,19 +784,15 @@ def show_commander(*, openai_key=None, research_model=None, autonomous=False, at
                        "execution": tr("模擬交易執行部", "Paper trading execution"),
                        "a1_a3": tr("投資分析後交策略開發部回測", "Investment analysis followed by a local backtest")}
         route = st.selectbox(tr("交給", "Assign to"), list(route_names), key="winter_agent_route", format_func=route_names.get)
-        models = {"openai": f"OpenAI · {research_model}", "local_qwen": tr("本機", "Local") + " · " + LOCAL_RESEARCH_MODEL}
-        selected_provider = st.selectbox(tr("投資研究模型", "Investment research model"), list(models),
-                                         index=list(models).index(previous_provider), format_func=models.get,
-                                         key="winter_research_provider_" + (current or "new"))
-        local_research = selected_provider == "local_qwen"
+        st.caption(tr(f"研究模型 · OpenAI API · {research_model}", f"Research model · OpenAI API · {research_model}"))
         report_id = st.selectbox(tr("封存研報", "Archived report"), list(edition_options), key="winter_edition",
                                  disabled=route in ("news", "risk", "execution"), format_func=edition_options.get)
         if route in ("news", "risk", "execution"):
             report_id = ""
-        paid = st.checkbox(tr("請投資分析經理使用已設定的 OpenAI 連線重寫所選研報", "Ask the research manager to redraft the selected report using the configured OpenAI connection"), value=False,
-                           disabled=local_research or not report_id or route not in RESEARCH_ROUTES,
-                           key=f"winter_redraft_report_{current}_{report_id}_{route}_{consent_epoch}")
-        paid = bool(paid and not local_research and report_id and route in RESEARCH_ROUTES)
+        paid = False
+        if report_id and route in RESEARCH_ROUTES:
+            paid = st.checkbox(tr("請投資分析經理使用已設定的 OpenAI 連線重寫所選研報", "Ask the research manager to redraft the selected report using the configured OpenAI connection"), value=False,
+                               key=f"winter_redraft_report_{current}_{report_id}_{route}_{consent_epoch}")
         if autonomous:
             from .research_budget import task_limit
             cap = task_limit()
@@ -753,22 +803,28 @@ def show_commander(*, openai_key=None, research_model=None, autonomous=False, at
             cap = st.number_input(tr("本輪模型費用上限（美元）", "Model spending limit for this request (USD)"), min_value=0.05, max_value=3.0, value=0.80, step=0.05,
                                   key="winter_weekly_cap")
             st.caption(tr("按送出後會使用該版本的封存證據撰稿。", "Submitting will create a draft using this version's archived evidence."))
-        elif not local_research and not autonomous and not report_id and route in RESEARCH_ROUTES:
+        elif not autonomous and not report_id and route in RESEARCH_ROUTES:
             cap = st.number_input(tr("本輪模型費用上限（美元）", "Model spending limit for this request (USD)"), min_value=0.10, max_value=15.0,
                                   value=DEFAULT_NATIVE_CAP_USD, step=0.10, key="winter_native_cap")
     # Consent belongs to one submission. Rotate the widget key after sending,
     # including when an explicit resend is needed after a transport error.
     paid_turn = False
-    if (not local_research and not report_id and openai_key and cap > 0
+    if (not report_id and openai_key and cap > 0
             and route in ("auto", "a1", "a3", "a1_a3")):
         paid_turn = st.checkbox(
-            tr(f"允許本次問題使用付費模型（派工、研究及策略合計上限 US${cap:g}）",
-               f"Allow paid routing, research and drafting for this question (up to US${cap:g})"),
-            value=False, key=f"winter_paid_turn_{current or 'new'}_{route}_{consent_epoch}")
-    if local_research and not report_id and route in RESEARCH_ROUTES:
-        st.caption(tr("投資分析部使用本機 Qwen 查證資料及撰寫研判，本輪模型費用為零。",
-                      "Investment analysis uses local Qwen to research evidence and write the report. Model cost for this turn is zero."))
-    elif not autonomous and not report_id and route in RESEARCH_ROUTES:
+            tr(f"允許本題使用 {research_model}（派工、研究及策略合計上限 US${cap:g}）。"
+               "實驗室僅傳研究想法、選定頁面的必要片段、公式及去識別的開發與驗證指標。完整 PDF、CSV 和最終盲測資料留在本機。",
+               f"Authorize {research_model} for this question only (routing, research and drafting up to US${cap:g}). "
+               "The lab sends only the idea, necessary excerpts from selected pages, formulas and de-identified training and validation metrics. "
+               "Full PDFs, CSV files and final holdout data stay local."),
+            value=False, key=f"winter_paid_turn_v2_{current or 'new'}_{route}_{consent_epoch}_{research_model}_{cap:g}")
+        if attachment_store is not None:
+            st.caption(tr("勾選後，圖文研究會把問題、附件各頁圖文及 OCR 辨識文字分批送到 OpenAI，可能包含隱藏投影片、講者備註與裁切前圖片。"
+                          "可指定頁碼，追問會沿用相關附件。原始 PPTX 和 PDF 檔留在本機。",
+                          "When enabled, visual research sends your question, page content and OCR text to OpenAI in batches. "
+                          "This may include hidden slides, speaker notes and uncropped images. Specify a page range to narrow the scope. "
+                          "Follow-ups can reuse relevant attachments. Original PPTX and PDF files remain local."))
+    if not autonomous and not report_id and route in RESEARCH_ROUTES:
         if route == "auto":
             st.caption(tr(f"助手按問題和對話紀錄派工。若交由投資分析部研判，研究模型為 {research_model}。模型派工與投資分析共用本輪 US${cap:g} 上限。", f"The assistant assigns work based on your question and this conversation. If it requests investment analysis, the research model is {research_model}. Routing and research share a US${cap:g} limit."))
         else:
@@ -784,10 +840,13 @@ def show_commander(*, openai_key=None, research_model=None, autonomous=False, at
     if archived:
         st.caption(tr("接續封存成果", "Following up on the archived result") + " · " + archived[1])
     active = [j for j in jobs.values() if j["status"] in ("queued", "running")]
+    if (current and jobs and not (active or archived or followup or report_id) and route in ("auto", "a3")
+            and attachment_store is not None and not st.session_state.get("winter_pending")):
+        from .visual_strategy_ui import actions
+        actions(_api, _send, current, jobs, attachment_store)
     if st.session_state.get("source_review_staged"):
         from .vibe_source_review_ui import show_staged
-        show_staged(route, report_id, cap, output_language(), None if local_research else openai_key, active,
-                    research_model=LOCAL_RESEARCH_MODEL if local_research else research_model, research_provider=selected_provider)
+        show_staged(route, report_id, cap, output_language(), openai_key, active, research_model=research_model)
     if active:
         @st.fragment(run_every=1.0)
         def progress():
@@ -804,11 +863,20 @@ def show_commander(*, openai_key=None, research_model=None, autonomous=False, at
     welcome = not (current or archived or active or st.session_state.get("winter_pending")
                    or st.session_state.get("source_review_staged")) and toolbar is not None
     file_options = {}
+    files, selected_visual = [], []
     if attachment_store is not None:
         from early_winter import task_documents
         files = task_documents.list_files(attachment_store, current)
         if files:
             with st.expander(tr("本題附件原文", "Original files for this conversation")):
+                pictures = {d:n for d,n in files if n.lower().endswith(
+                    tuple("." + fmt for fmt in (*task_documents.VISUAL_TYPES, "pdf")))}
+                if pictures:
+                    selected_visual = st.multiselect(
+                        tr("指定本題要看的圖片或頁面（選填）", "Choose files to read visually (optional)"),
+                        list(pictures), format_func=lambda k: pictures[k], max_selections=8,
+                        key=f"visual_pick_{current}_{consent_epoch}",
+                        help=tr("送出時可指定頁碼。新上傳的文件優先。", "Specify pages in your question. New uploads take priority."))
                 for digest, name in files:
                     st.download_button(name, partial(task_documents.read_original, attachment_store, current, digest),
                                        file_name=name, key=f"task-original-{current}-{digest}", on_click="ignore")
@@ -819,9 +887,35 @@ def show_commander(*, openai_key=None, research_model=None, autonomous=False, at
         with st.container(key="winter-compose", gap=None):
             welcome_banner()
             entry = st.container(key="winter-first-input", gap=None)
-    submission = entry.chat_input(tr("輸入研究問題或附上文件", "Ask a question or attach files") if welcome else
+    submission = entry.chat_input(tr("輸入問題，或附上圖片、PPTX、PDF", "Ask a question or attach an image, PPTX or PDF") if welcome else
                                   tr("問助手，或追問剛才的研究與回測", "Ask the assistant or follow up on research and backtests"),
                                   disabled=bool(active), key="winter_a5_prompt", **file_options)
+    if attachment_store is not None:
+        if paid_turn:
+            st.caption(tr("雲端圖文研究已開啟 · 預設分析整份，最多 100 頁，先核對預算。也可問「比較第 9 至 20 頁的圖」。",
+                          "Cloud review enabled · Entire document by default, up to 100 pages, subject to budget. Try “Compare charts on pages 9–20.”"))
+        else:
+            st.caption(tr("本機 CPU 免費擷取原文與 OCR，預設讀取整份，單次最多 100 頁。可指定頁碼。圖表分析請勾選本題付費使用 OpenAI。",
+                          "Free CPU text extraction and OCR cover the full document by default, up to 100 pages per request. You can specify pages. Enable paid OpenAI analysis for charts."))
+    if autonomous and route == "auto" and attachment_store and not submission and not active:
+        from .strategy_rsi.navigation import stage as stage_strategy_research
+        st.button(tr("自主研究策略 · A / B / C","Autonomous strategy research · A / B / C"),
+                  key="sr-chat-quick",type="tertiary",icon=":material/science:",on_click=stage_strategy_research)
+        from .lab_ui import examples
+        examples(tr)
+        with st.expander(tr("用 PDF 或文字自動回測", "Backtest a PDF or a written strategy"), icon=":material/query_stats:"):
+            st.write(tr("直接送出一份 PDF，助手會抽取交易規則或因子，並在本機回測和核對回撤。掃描頁請先檢查辨識文字。只想閱讀時請寫「摘要」。",
+                        "Send a PDF to extract rules or a factor, simulate and check drawdowns. Verify OCR on scanned pages. Ask for a summary to read only."))
+            st.caption(tr("可指定頁碼。你寫的設定優先於文件。只要策略時，請寫「只要草稿」。",
+                          "You can specify pages. Your settings override the document. Write “draft only” to skip the backtest."))
+            st.code(tr("按第 2 頁回測，初始資金 5 萬美元，倉位 40%，止蝕 5%，止盈 10%。",
+                       "Backtest page 2, initial cash USD 50000, allocation 40%, stop loss 5%, take profit 10%."), language=None)
+            st.code(tr("回測 AAPL，RSI(14) 低於 30 買入，高於 70 賣出，最多持有 20 天，基準 QQQ。",
+                       "Backtest AAPL, buy when RSI(14) < 30, sell when RSI(14) > 70, benchmark QQQ."), language=None)
+            st.code(tr("幫我設計 XLE 趨勢策略，初始資金 5 萬美元，止蝕 5%，止盈 12%。",
+                       "Design a trend-following strategy for XLE, initial capital 50000, stop loss 5%, take profit 12%."), language=None)
+            st.caption(tr("單一標的按日線計算，可設定日期、本金、倉位、成本及風控。查看回測報告中的實際交易日及出場原因。此功能不會啟動交易員。",
+                          "Single-symbol tests use daily bars. Set dates, cash, sizing, fees and exits. Check sessions and fills in the report. This does not activate traders."))
     if welcome and not submission:
         _suggestions()
         if names:
@@ -833,9 +927,75 @@ def show_commander(*, openai_key=None, research_model=None, autonomous=False, at
                     st.button(title, key="winter-recent-" + cid, type="tertiary", width="stretch",
                               icon=":material/history:", on_click=_resume_chat, args=(cid,))
     prompt = submission if isinstance(submission, str) else getattr(submission, "text", "")
-    if uploads := getattr(submission, "files", []):
+    pdf_digest = None
+    lab_files = []
+    uploads = getattr(submission, "files", [])
+    if autonomous and route in ("auto","a3") and prompt and not uploads and not report_id:
+        from .strategy_rsi import navigation as strategy_navigation
+        if handoff := strategy_navigation.route(prompt,jobs):
+            st.session_state["winter_consent_epoch"] = consent_epoch + 1
+            strategy_navigation.stage(**handoff)
+            st.rerun()
+            return
+    if prompt or uploads:
+        from .lab_ui import research_options
+        # Keep an unchecked widget stable while showing validation errors so
+        # the user's first click after a missing-consent warning takes effect.
+        if paid_turn or paid or selected_visual:
+            st.session_state["winter_consent_epoch"] = consent_epoch + 1
+        if attachment_store is not None:
+            from . import visual_chat
+            try:
+                visual = visual_chat.choose_files(prompt, uploads, files, jobs, selected_visual)
+            except ValueError as exc:
+                st.error(str(exc))
+                return
+            if visual and (uploads or selected_visual or (route == "auto" and not report_id and not archived and not followup)):
+                from .visual_ui import send_visual
+                send_visual(_api, _send, current, attachment_store, prompt, uploads, visual,
+                            paid=paid_turn, model=configured_model, cap=cap, key=openai_key if paid_turn else None)
+                return
+            if (current and not (uploads or selected_visual or report_id or archived) and route in ("auto", "a3")):
+                from . import visual_strategy, visual_strategy_ui
+                selected = followup[1] if followup and followup[0] == current else None
+                if visual_strategy.selection(jobs, prompt, selected):
+                    opts = dict(output_language=output_language(), allow_paid=paid_turn,
+                                autonomous_research=True, max_usd=cap)
+                    if selected:
+                        opts["continue_result_id"] = selected
+                    if paid_turn and configured_model:
+                        opts.update(research_model=configured_model, research_provider="openai")
+                    revision = dict(question=prompt, route=route, options=opts, request_id=uuid4().hex)
+                    visual_strategy_ui.send(_api, _send, attachment_store, current, revision, openai_key if paid_turn else None)
+                    return
+        try:
+            research_overrides = research_options(
+                prompt, tr, route=route, has_pdf=any(f.name.lower().endswith(".pdf") for f in uploads),
+                has_csv=any(f.name.lower().endswith(".csv") for f in uploads), report_id=report_id,
+                paid_turn=paid_turn and autonomous, local_research=False, model=configured_model,
+                connected=bool(openai_key), cap=cap)
+        except ValueError as exc:
+            st.error(str(exc))
+            return
+    if uploads:
         try:
             documents = task_documents.prepare(uploads)
+            if autonomous and route in ("auto", "a3") and not report_id:
+                from .strategy_intake import pdf_request
+                from .lab_request import requested
+                pdfs = [digest for name, digest, *_ in documents if name.casefold().endswith(".pdf")]
+                if requested(prompt):
+                    lab_files = [digest for name,digest,*_ in documents if name.casefold().endswith(".csv")]
+                    if len(pdfs)+len(lab_files) != len(documents):
+                        raise ValueError(tr("研究實驗室只接受 PDF 和 CSV。","Attach PDF and CSV files only."))
+                if pdfs and (not prompt.strip() or pdf_request(prompt, attached=True) or requested(prompt)):
+                    if len(pdfs) != 1:
+                        raise ValueError(tr("每次請上傳一份策略 PDF，以免混用規則。", "Attach a single strategy PDF per backtest."))
+                    pdf_digest = pdfs[0]
+                    prompt = prompt.strip() or tr("請根據這份 PDF 生成策略並回測", "Generate a strategy from this PDF and backtest")
+                elif pdfs and re.search(r"摘要|總結|总结|概括|summari[sz]e", prompt, re.I) and not re.search(
+                        r"附件|文件|PDF|attachment|document", prompt, re.I):
+                    prompt = tr("這份 PDF　", "Attached PDF · ") + prompt.strip()
             prompt = prompt.strip() or tr("請摘要這次上傳的附件。", "Summarize the attached files.")
             if not current:
                 current = _api("/api/v1/conversations", {"title": prompt[:65]})["id"]
@@ -846,12 +1006,15 @@ def show_commander(*, openai_key=None, research_model=None, autonomous=False, at
             return
     if prompt:
         options = {"output_language": output_language(), "allow_paid": paid_turn}
-        st.session_state["winter_consent_epoch"] = consent_epoch + 1
         if autonomous and route == "auto":
             options["autonomous_research"] = True
-        if followup and followup[0] == current and followup[1] in jobs:
+        if pdf_digest:
+            options.update(strategy_pdf=pdf_digest, allow_paid=False)
+        if lab_files:
+            options.update(lab_files=lab_files,allow_paid=False)
+        if not pdf_digest and not lab_files and followup and followup[0] == current and followup[1] in jobs:
             options["continue_result_id"] = followup[1]
-        elif archived:
+        elif not pdf_digest and not lab_files and archived:
             options["continue_archive_id"] = archived[0]
         if report_id:
             options["report_id"] = report_id
@@ -861,19 +1024,25 @@ def show_commander(*, openai_key=None, research_model=None, autonomous=False, at
             options["research_model"] = research_model
             if cap != DEFAULT_NATIVE_CAP_USD:
                 options["max_usd"] = cap
-        if local_research:
-            options.update(research_provider="local_qwen", research_model=LOCAL_RESEARCH_MODEL, allow_paid=False, max_usd=0.0)
-        elif previous_provider == "local_qwen" or any((j.get("options") or {}).get("research_provider") for j in jobs.values()):
+        if any((j.get("options") or {}).get("research_provider") for j in jobs.values()):
             options["research_provider"] = "openai"
+        options.update(research_overrides)
         draft = {"question":prompt, "route":("a1" if paid and route=="auto" else route),
                  "request_id":uuid4().hex, "options":options}
         st.session_state["winter_pending"] = draft
         _send(current, draft, openai_key)
     elif draft := st.session_state.get("winter_pending"):
+        previous = draft.get("options", {})
+        if (previous.get("lab_cloud") or previous.get("visual_cloud")) and (not paid_turn or previous.get("research_model") != configured_model
+                                          or previous.get("max_usd", 0) > cap):
+            st.caption(tr("重送雲端研究前，請確認原模型及預算並重新勾選本題授權。",
+                          "Check the original model and budget, then authorize this cloud study again to resend."))
+            return
         resend = (tr("允許付費並重送上一則問題", "Allow paid calls and resend the previous question")
                   if draft.get("options", {}).get("allow_paid") is True
                   else tr("重送上一則問題", "Resend the previous question"))
         if st.button(resend, icon=":material/refresh:"):
+            st.session_state["winter_consent_epoch"] = consent_epoch + 1
             _send(draft.get("conversation_id") or current, draft, openai_key)
 
 

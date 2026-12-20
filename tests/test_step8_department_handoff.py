@@ -86,7 +86,7 @@ class DepartmentHandoffTests(unittest.TestCase):
         forbidden = Mock(side_effect=AssertionError("unauthorized external call or execution"))
         self.addCleanup(forbidden.assert_not_called)
         for target in ("socket.socket.connect", "requests.sessions.Session.request",
-                       "winter_agents.vibe_local_model._complete_prompt", "winter_agents.vibe_local_model._gpu_device",
+                       "winter_agents.intent._post",
                        "winter_agents.coordinator._environment_connection", "winter_agents.paid_calls.attempt_hooks",
                        "winter_agents.department_paper.PaperExecution.submit"):
             self.enterContext(patch(target, forbidden))

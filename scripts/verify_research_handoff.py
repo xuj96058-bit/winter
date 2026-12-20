@@ -1,7 +1,7 @@
 """Replay a pinned public snapshot through the local, proposal-only Winter desk.
 
 Run this as a standalone process. Requires the Dec 12 public news / quote
-snapshots and the pinned local Qwen runtime. No desktop service is started.
+snapshots and deterministic desk routing. No desktop service is started.
 """
 from __future__ import annotations
 
@@ -104,27 +104,6 @@ def stage_market(install, root):
     return manifests[0]["calendar"]
 
 
-@contextmanager
-def wait_slot(lock, max_wait):
-    """Wait for the existing OS byte lock. Never create or change the lock file."""
-    import msvcrt
-    deadline = time.monotonic() + max_wait
-    with lock.open("rb") as stream:
-        while True:
-            try:
-                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
-                break
-            except OSError:
-                if time.monotonic() >= deadline:
-                    raise TimeoutError("GPU slot unavailable")
-                time.sleep(0.5)
-        try:
-            yield True
-        finally:
-            stream.seek(0)
-            msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
-
-
 def replay_refresh(items, catalog, refresh, path):
     """Feed existing publisher records through the real selector and store."""
     result = {"sources": [], "added": 0, "updated": 0, "duplicates": 0}
@@ -190,7 +169,7 @@ def record_summary(row):
                 market_session=row.get("market_session"))
 
 
-def run(install, root, max_wait, inputs_only):
+def run(install, root, inputs_only):
     os.environ.update(WINTER_ISOLATED_TEST="1", WINTER_TEST_ROOT=str(root), WINTER_ALLOW_REAL="0")
     sys.path.insert(0, str(ROOT))
     import runtime
@@ -198,7 +177,7 @@ def run(install, root, max_wait, inputs_only):
     from winter_agents import (a1, news_model_context, news_signal_auto as auto,
                                news_signal_channels as channels, news_signal_events as events,
                                news_signal_market as market, news_signal_replay as ledger,
-                               vibe_local_model as model)
+                               model_tools as model)
     from winter_agents.coordinator import Coordinator
     from winter_agents.local_trading_desk import LocalTradingDesk
 
@@ -243,12 +222,6 @@ def run(install, root, max_wait, inputs_only):
             report["input_check"] = [fields(r, "source_sha256", "available_at", "direction", "reason") for r in rows]
             require({r["source_sha256"] for r in rows} == {r[2] for r in PUBLIC}, "lost public inputs")
             return report
-        home = install / "engine/.local/winter-model"
-        lock = pinned_file(install, "engine/.local/winter-model/inference.lock")
-        stack.enter_context(patch.object(model, "HOME", home))
-        stack.enter_context(patch.object(model, "BIN", home / model.BIN.name))
-        stack.enter_context(patch.object(model, "MODEL", home / model.MODEL_FILE))
-        stack.enter_context(patch.object(model, "_machine_slot", lambda: wait_slot(lock, max_wait)))
         stack.enter_context(news_model_context.using(model))
         ready = model.status()
         require(ready["available"], ready["reason"])
@@ -291,13 +264,12 @@ def main():
     parser.add_argument("--installation", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--inputs-only", action="store_true")
-    parser.add_argument("--gpu-wait", type=int, default=720)
     args = parser.parse_args()
     output, install = args.output.resolve(), args.installation.resolve()
     require(output.suffix == ".json" and not output.exists() and not output.is_relative_to(install),
             "supply a new JSON file outside the installation")
     with tempfile.TemporaryDirectory(prefix="winter-handoff-", dir=output.parent) as tmp:
-        report = run(install, Path(tmp).resolve(), args.gpu_wait, args.inputs_only)
+        report = run(install, Path(tmp).resolve(), args.inputs_only)
     with output.open("x", encoding="utf-8") as stream:
         json.dump(report, stream, ensure_ascii=False, indent=2, allow_nan=False)
     print(report.get("state", "inputs checked"), report.get("counts", report.get("added")))

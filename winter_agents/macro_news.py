@@ -148,6 +148,13 @@ def _inputs(meta):
             (("title", 420), ("summary", 620), ("content", 720))}
 
 
+def _passage(facts):
+    """Prefer an informative source sentence, retaining the headline for title-only reports."""
+    usable = (f for f in facts if f.get("field") in {"summary", "content", "title"} and f.get("quote"))
+    return max(usable, key=lambda f: (f["field"] != "title" and len(f["quote"]) > 4,
+                                      bool(f.get("values")), f.get("label") != "event"), default=None)
+
+
 def _supplement(db, now, sources):
     bounds = (_stamp(now - FRESH), _stamp(now)) * 2
     for source_id in sources:
@@ -159,17 +166,11 @@ def _supplement(db, now, sources):
             continue
         meta = json.loads(row["raw_metadata_json"])
         raw = _inputs(meta)
-        parts = next(extract.chunks(raw), [])
-        if not parts:
-            answer = dict(status="completed", event_type="other", facts=[])
-        else:
-            answer = extract.extract_chunk(raw["title"], parts)
+        answer = extract.extract_chunk(raw["title"], extract.document_parts(raw))
         provider = "yahoo" if source_id == YAHOO else "investat"
         if answer["status"] != "completed":
             return dict(status=answer.get("reason") or answer["status"], provider=provider)
-        facts = [fact for fact in answer["facts"] if fact.get("field") in raw and fact.get("quote")]
-        # Prefer a substantive source passage over a headline that duplicates it.
-        selected = next((fact for fact in facts if fact["field"] != "title"), next(iter(facts), {}))
+        selected = _passage(answer["facts"]) or {}
         quote = selected.get("quote", "")
         field, offset = selected.get("field", ""), selected.get("offset", 0)
         if quote and raw[field][offset:offset + len(quote)] != quote:
@@ -186,13 +187,13 @@ def _supplement(db, now, sources):
     return None
 
 
-def _local_step(db, path, sequence):
+def _evidence_step(db, path, sequence):
     prefer_public = sequence % 3 == 0
     preferred = ("investat", YAHOO) if sequence % 3 == 1 else (YAHOO, "investat")
     if not prefer_public and (result := _supplement(db, _now(), preferred)):
         return result
     public = daily.process_batch(db_path=path, max_chunks=1, source_ids=PUBLIC_SOURCES)
-    if public["processed_chunks"] or public["inference_calls"]:
+    if public["processed_chunks"] or public.get("failed_items"):
         return dict(status=public["status"], provider="winter", completed=public["finished_in_batch"])
     if prefer_public and (result := _supplement(db, _now(), preferred)):
         return result
@@ -200,16 +201,16 @@ def _local_step(db, path, sequence):
 
 
 def refresh(news_db=None, *, as_of=None, investat_token=None):
-    """Advance bounded collectors and one local inference slot; never invoke a cloud model."""
+    """Advance bounded collectors and source indexing independently of cloud research."""
     path, now = Path(news_db or daily.DEFAULT_DB), _now()
     if as_of is not None and abs((now - vibe_news._stamp(as_of)).total_seconds()) > 300:
-        return {name: dict(status="historical", added=0) for name in ("winter", "investat", "yahoo", "qwen")}
+        return {name: dict(status="historical", added=0) for name in ("winter", "investat", "yahoo", "evidence")}
     result = {}
     with NewsStore(path) as store:
         db = store.connection
         db.create_function("macro_publication", 1, _published, deterministic=True)
         db.executescript(_SCHEMA)
-        for name in ("investat", "yahoo", "qwen"):
+        for name in ("investat", "yahoo", "evidence"):
             claim, previous = _claim(db, name, _now(), lease_seconds=600)
             if claim is None:
                 result[name] = previous
@@ -221,7 +222,7 @@ def refresh(news_db=None, *, as_of=None, investat_token=None):
                 elif name == "yahoo":
                     value, delay = _yahoo(store, sequence)
                 else:
-                    value = _local_step(db, path, sequence)
+                    value = _evidence_step(db, path, sequence)
                     delay = 15 if value["status"] in {"pending", "completed", "complete"} else 60
             except Exception as exc:
                 # Provider exceptions may contain raw response bodies. Persist a type only.
@@ -269,8 +270,7 @@ def _public_evidence(db, now, limit):
                                          distinct_events=True, source_ids=PUBLIC_SOURCES):
         if vibe_news._stamp(row["published_at"]) < now - FRESH:
             continue
-        facts = [f for f in row["facts"] if f.get("field") in {"summary","content","title"} and f.get("quote")]
-        fact = next((f for f in facts if f["field"] != "title"), next(iter(facts), None))
+        fact = _passage(row["facts"])
         if fact is None:
             continue
         quote = fact["quote"][:320]
@@ -284,7 +284,7 @@ def _public_evidence(db, now, limit):
 
 
 def evidence(news_db=None, *, as_of=None, limit=24):
-    """Return recent, source-verifiable Qwen selections without mutating or fetching anything."""
+    """Return recent, verified source passages without mutating or fetching anything."""
     if type(limit) is not int or not 1 <= limit <= 100:
         raise ValueError("macro evidence limit must be 1..100")
     path, now = Path(news_db or daily.DEFAULT_DB), vibe_news._stamp(as_of) if as_of is not None else _now()

@@ -162,6 +162,11 @@ def _verify_replay(version, artifact, bars):
 
 def _evaluate(version, artifact, max_position_pct, max_drawdown_pct):
     reasons = []
+    if version["method"] == CUSTOM and (
+            artifact.get("document") or any(s.get("adjusted") or s.get("split_basis") for s in artifact.get("history_sources", [])) or
+            {"stop_loss_pct", "take_profit_pct", "trailing_stop_pct", "max_holding_days", "benchmark",
+             "initial_cash", "split_date"}.intersection(version.get("rule_spec", {}))):
+        reasons.append("historical_rules_only")
     if version["round_count"] < 2:
         reasons.append("two_distinct_rounds_required")
     if version["state"] != "selected":

@@ -166,11 +166,14 @@ class Exam(unittest.TestCase):
 
     def test_isolated_cases_and_blind_review(self):
         from scripts.run_research_exam import review_report, extra_cases
-        with self.assertRaises(ValueError):
-            list(exam.local_run(self.dir,batch=2))
-        with patch.object(exam,"local_answer",return_value=({"q1":{"value":"NA","refs":[]}},
-                         {"model":"fake","usd":0,"seconds":1})):
-            list(exam.local_run(self.dir,limit=2))
+        cases, docs = exam.load_pack()
+        with self.assertRaisesRegex(ValueError, "fresh context"):
+            exam.store_result(self.dir, "sol", cases[:2], {"q1":{}, "q2":{}}, {}, {})
+        # Archived, manually graded answers remain readable without a local engine.
+        self.assertFalse(hasattr(exam, "local_run"))
+        for case in cases[:2]:
+            exam.store_result(self.dir,"qwen",[case],{"q1":exam.public_input(case,docs)},
+                              {"q1":{"value":"NA","refs":[]}},{"model":"fake","usd":0,"seconds":1})
         out = report.collect(self.dir)
         dest = self.dir/"review.csv"
         review_report(out,template=dest)

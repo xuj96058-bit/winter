@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from winter_agents import sol_news_model as sol
-from winter_agents import vibe_local_model as local
+from winter_agents import model_tools as local
 
 
 class TestSolNewsModel(unittest.TestCase):
@@ -60,8 +60,8 @@ class TestSolNewsModel(unittest.TestCase):
         def inspect(messages, prompt, choices):
             expected.append((messages,prompt,list(choices)))
             return {"E1":"verify_increase"}
-        _,qwen_messages = local._evidence(evidence,300)
-        local._route(qwen_messages,constrain=inspect)
+        _,shared_messages = local._evidence(evidence,300)
+        local._route(shared_messages,constrain=inspect)
         actual = self.worker.route(evidence)
         sent = self.seen[0]
         self.assertEqual((json.loads(sent["input"]),sent["instructions"],

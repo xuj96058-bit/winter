@@ -130,25 +130,6 @@ def grade(case, pred):
                 extra=len(set(cited)-gold))
 
 
-def local_answer(inputs):
-    from . import vibe_local_model as model
-    from .news_model_context import inference_slot
-    if not model.status()["available"]:
-        raise RuntimeError("local_unavailable")
-    prompt = ("<|im_start|>system\n" + INSTRUCTION + "<|im_end|>\n<|im_start|>user\n"
-              + compact(inputs) + "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n")
-    start = time.monotonic()
-    while time.monotonic() - start < 360:
-        with inference_slot(model) as acquired:
-            if acquired:
-                began = time.monotonic()
-                result = model._complete_prompt(prompt, max_tokens=160*len(inputs)+64,
-                            json_schema=schema(inputs), context_size=8192, timeout=240)
-                return json.loads(result), dict(model=model.MODEL_NAME, sha256=model.MODEL_SHA,
-                    seconds=round(time.monotonic()-began,3), queue_seconds=round(began-start,3), usd=0)
-        time.sleep(1)
-    raise RuntimeError("local_busy")
-
 
 def packet_key(inputs, arm):
     return digest([POLICY, INSTRUCTION, arm, inputs, schema(inputs)])
@@ -156,6 +137,8 @@ def packet_key(inputs, arm):
 
 def store_result(directory, arm, cases, inputs, predictions, receipt):
     from early_winter.workbench.research_api import write_json
+    if len(cases) != 1 or set(inputs) != {"q1"}:
+        raise ValueError("Each question requires a fresh context")
     key = packet_key(inputs, arm)
     if not isinstance(predictions, dict) or set(predictions) != set(inputs):
         raise ValueError("Missing answers")
@@ -169,18 +152,3 @@ def store_result(directory, arm, cases, inputs, predictions, receipt):
     return path
 
 
-def local_run(directory, *, partial=False, limit=None, batch=1):
-    # Other questions may legitimately include facts released after this question's cutoff.
-    if batch != 1:
-        raise ValueError("Each question requires a fresh context")
-    cases, docs = load_pack(partial=partial)
-    if limit:
-        cases = cases[:limit]
-    for i, case in enumerate(cases, 1):
-        inputs = {"q1":public_input(case, docs)}
-        path = directory / "qwen" / (packet_key(inputs, "qwen") + ".json")
-        if path.exists():
-            continue
-        result, receipt = local_answer(inputs)
-        store_result(directory, "qwen", [case], inputs, result, receipt)
-        yield i, len(cases)

@@ -1,4 +1,4 @@
-"""Verify the three optional offline model tests against a trusted Windows installation.
+"""Verify the optional OCR and CPU search tests against a trusted Windows installation.
 
 Run with the Winter app's Python environment (including FastEmbed and Qdrant).
 The checkout supplies the tested code. Only the named runtimes are staged from
@@ -22,7 +22,6 @@ from scripts.step0_isolated_baseline_tests import _make_ignore, suite_environmen
 
 
 CASES = {
-    "sector": "tests.test_news_sector_strategy.SectorStrategyTest.test_pinned_model_distinguishes_regulated_utilities_and_opposing_news",
     "ocr": "tests.test_document_parser.DocumentParserTests.test_native_table_scanned_chart_and_mixed_page",
     "embeddings": "tests.test_knowledge_hybrid.RealLocalEmbeddingTests.test_pretrained_chinese_paraphrase_and_cross_language",
 }
@@ -35,23 +34,6 @@ def _copy(source: Path, target: Path, relative: str):
     destination = target / relative
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(path, destination)
-
-
-def _stage_sector(source, target):
-    from winter_agents import vibe_local_model as model
-
-    home = ".local/winter-model/"
-    binaries = json.loads(model.MANIFEST.read_text(encoding="utf-8"))
-    for name in binaries:
-        if Path(name).name != name:
-            raise ValueError("Unexpected executable path in llama.cpp manifest")
-        _copy(source, target, home + model.BIN.name + "/" + name)
-    if (source / home / model.MODEL_FILE).stat().st_size != model.MODEL_BYTES:
-        raise ValueError("Incorrect Qwen model size")
-    _copy(source, target, home + model.MODEL_FILE)
-    # Production status() verifies model bytes, all executable hashes and Vulkan
-    # availability before _constrained can run the actual test.
-    return {"model": model.MODEL_NAME, "pinned_sha256": model.MODEL_SHA, "backend": model.ENGINE_NAME}
 
 
 def _stage_ocr(source, target):
@@ -96,17 +78,15 @@ def verify(name, installation, logs):
         if root.is_relative_to(ROOT) or root.is_relative_to(installation):
             raise ValueError("The temporary directory must be outside both Winter trees")
         shutil.copytree(ROOT, root, ignore=_make_ignore(ROOT))
-        cwd = root if name == "sector" else root / "engine"
+        cwd = root / "engine"
         (cwd / "tests/__init__.py").touch(exist_ok=True)
         env = suite_environment(root)
         env.update(WINTER_TEST_CASE_RESULTS="1", HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
                    HF_HUB_DISABLE_TELEMETRY="1", ANONYMIZED_TELEMETRY="false", PYTHONNOUSERSITE="1",
                    LOCALAPPDATA=temp, APPDATA=temp, TEMP=temp, TMP=temp, TMPDIR=temp)
-        if name == "sector":
-            env["WINTER_TEST_LOCAL_SECTOR_MODEL"] = "1"
         if name == "embeddings":
             env["EARLY_WINTER_TEST_LOCAL_EMBEDDINGS"] = "1"
-        stage = {"sector": _stage_sector, "ocr": _stage_ocr, "embeddings": _stage_embeddings}[name]
+        stage = {"ocr": _stage_ocr, "embeddings": _stage_embeddings}[name]
         result["inputs"] = stage(installation / "engine", root / "engine")
         file = cwd / "tests" / (case.split(".")[1] + ".py")
         result["test_file_sha256"] = hashlib.sha256(file.read_bytes()).hexdigest()

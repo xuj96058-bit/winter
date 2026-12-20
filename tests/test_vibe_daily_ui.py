@@ -150,7 +150,7 @@ class DailyWorkbenchTests(unittest.TestCase):
         self.service.history.assert_not_called()
 
     def test_scheduled_model_requires_explicit_save_and_completed_comparison_can_reopen(self):
-        self.service.status.return_value = dict(STATUS, enabled=True, model=dict(available=True, model="local"),
+        self.service.status.return_value = dict(STATUS, enabled=True, model=dict(available=True, model="winter-rules-v1"),
                                                 model_enabled=False)
         app = self.app()
         app.segmented_control(key="vd_news_view").set_value("settings").run()

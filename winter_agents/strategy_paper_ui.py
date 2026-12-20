@@ -24,6 +24,7 @@ _REASONS = {
     "no_matching_historical_decisions": ("未能重現相同歷史決策，或歷史決策為空。", "Historical decisions differ or are empty."),
     "account_bound_to_another_version": ("這個帳戶已綁定其他版本，請另選帳戶。", "This account is bound to another version. Choose a new account."),
     "account_already_bound": ("此帳戶已有授權，請先核對目前版本。", "This account already has a mandate. Check its active version."),
+    "historical_rules_only": ("這個版本只供歷史研究，模擬交易不支援這組規則。", "This historical rule set is unavailable for paper trading."),
     "paper_review_superseded": ("同一帳戶已有更新審查，請使用最新紀錄。", "A newer review exists for this account."),
     "paper_review_stale": ("版本或程式有變，請重新送審。", "The version or code changed. Request a new review."),
     "strategy_removed": ("請先在策略庫恢復此版本。", "Restore this version to the strategy library first."),

@@ -94,6 +94,7 @@ def latest(db, conversation_id, draft_id=None):
             json_extract(result,'$.strategy_draft.status') AS draft_status,
             json_extract(routing,'$.portfolio_preset') AS portfolio_preset,
             json_extract(routing,'$.scenario_comparison') AS scenario_comparison,
+            json_extract(routing,'$.visual_source_job_id') AS visual_source_job_id,
             json_type(result,'$.strategy_draft.report_context') AS report_bound,
             json_extract(result,'$.strategy_draft.report_basis') AS report_basis,
             json_extract(result,'$.strategy_draft.open_questions[0].slot') AS open_slot,
@@ -172,7 +173,8 @@ def dispatch(db, conversation_id, question, route, selected, options, *, report_
         return None
     draft = latest(db, conversation_id, continued_draft_id)
     last = last_job(db, conversation_id) if draft else None
-    following = draft and (continued_draft_id == draft["id"] or last["id"] == draft["id"] or last["draft_job_id"] == draft["id"])
+    following = draft and not draft["visual_source_job_id"] and (
+        continued_draft_id == draft["id"] or last["id"] == draft["id"] or last["draft_job_id"] == draft["id"])
     draft_reference = (following and report_reference and not options.get("report_job_id") and
                        not re.search(r"研報|研报|報告|报告|\breport\b", question, re.I))
     if draft_reference:

@@ -3,6 +3,7 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import json
 import math
+import os
 import re
 import sqlite3
 from threading import Lock
@@ -172,7 +173,7 @@ def _batch(db, record, news_db, now):
         return None, _set_status(db,key,"waiting_cloud","awaiting_winter_session")
     rows = macro_news.evidence(news_db,as_of=now,limit=100)
     if not rows:
-        return None, _set_status(db,key,"waiting_news","no_current_qwen_evidence")
+        return None, _set_status(db,key,"waiting_news","no_current_evidence")
     ids = [r["id"] for r in rows]
     reviewed = {r[0] for r in db.execute(
         "SELECT evidence_id FROM macro_reviewed WHERE account_id=? AND evidence_id IN(SELECT value FROM json_each(?))",
@@ -229,7 +230,10 @@ def _call(db, record, run, stage, context):
     model, credential = connection
     payload, ceiling = model_api.request(stage,model,credential,context)
     cap = research_budget.task_limit()
-    if run["charged_upper_usd"] + ceiling > cap:
+    # The general chat transport can also run standalone without a Winter ledger.
+    # Automated research must never enter that unmetered mode.
+    if (not os.environ.get("WINTER_BUDGET_DB") or not 0 < research_budget.DAILY_LIMIT_USD <= 5.0
+            or run["charged_upper_usd"] + ceiling > cap):
         return None, _delay(db,run,stage,"waiting_budget","winter_task_budget",5)
     run.pop("authentication_error", None)
     run.update(model=model,charged_upper_usd=run["charged_upper_usd"]+ceiling)

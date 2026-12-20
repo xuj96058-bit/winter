@@ -3,10 +3,12 @@ from contextlib import closing
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
 from winter_agents import news_sector_strategy as sector, news_signal_auto as auto
+from winter_agents import news_model_context
 from winter_agents import news_signal_channels, news_signal_dispatch as dispatch, news_signal_events
 from winter_agents import news_signal_market as market, news_signal_replay as ledger, news_signal_risk as risk
 
@@ -31,8 +33,8 @@ class CombinedIntentTests(TestCase):
         self.enterContext(patch.object(news_signal_events,"collect_events",side_effect=self.events))
         self.enterContext(patch.object(dispatch.model,"route",side_effect=lambda batch:dict(status="completed",
             labels=[dict(evidence_id=i["id"],route="verify_increase") for i in batch])))
-        self.enterContext(patch("winter_agents.news_risk_manager.review", side_effect=lambda report, inputs:
-            dict(status="decided", inputs=inputs, capacity_pct=75, stop_atr_multiple=1.5, rationale_code="direct_evidence")))
+        self.provider = SimpleNamespace(MODEL_NAME="fixture", MODEL_SHA=None,
+            route=lambda items: dict(dispatch.model.route(items), provider_receipt={"fixture": True}))
         self.model=self.enterContext(patch.object(sector,"_infer",side_effect=lambda rows, **kwargs:
             (self.target,{"A":"supports","B":"supports"},None)))
         first = date(2026,12,1)
@@ -60,10 +62,31 @@ class CombinedIntentTests(TestCase):
                     ("Network operator","https://grid.example/a","Utility electricity demand expands","Electric utilities reported that demand increased as new customers joined the network."),
                     ("Regulator","https://regulator.test/b","Regulator reports distribution earnings","Earnings grew at electric utilities after new base rates took effect.")]]
 
-    def run_at(self,clock):
+    def run_at(self,clock,*,managed=True):
         self.at = ledger._stamp(clock)
         auto.request_run(self.path)
-        return auto.tick(self.path)["last_cycle"]
+        with news_model_context.using(self.provider if managed else None):
+            if not managed:
+                return auto.tick(self.path)["last_cycle"]
+            with patch("winter_agents.news_risk_manager.review", side_effect=lambda report, inputs:
+                    dict(status="decided", inputs=inputs, capacity_pct=75, stop_atr_multiple=1.5,
+                         rationale_code="direct_evidence")):
+                return auto.tick(self.path)["last_cycle"]
+
+    def test_fixed_policy_without_provider_limits_each_name_and_reserves_costs(self):
+        live = self.run_at("2027-01-19T00:00:00Z", managed=False)
+        snap = ledger.get_run(live["run_id"], self.path)
+        intents = {row["intent"]["symbol"]: row["intent"] for row in snap["records"]}
+        self.assertEqual(set(intents), {"AAPL", "XLU"})
+        for item in intents.values():
+            # 5% of $100,000 at $100 per share, with 10 bps of entry costs.
+            self.assertEqual(item["quantity"], 50)
+            self.assertEqual(item["reserved_cash"], 5005)
+            self.assertEqual(item["manager"]["rationale_code"], "fixed_policy")
+            self.assertEqual(item["manager"]["capacity_pct"], 100)
+            self.assertEqual(item["stop_loss"], 95.5)
+        self.assertEqual(snap["remaining_cash"], 89990)
+        self.assertIsNone(news_model_context.provider())
 
     def test_holiday_both_signals_share_limits_and_repeat_or_cash_never_assumes_fills(self):
         waiting = self.run_at("2027-01-18T00:00:00Z")

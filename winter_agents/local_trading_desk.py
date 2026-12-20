@@ -1,11 +1,11 @@
-"""Local GPU tool dispatch for the trading desks, using the existing A5 message bus."""
+"""Validated tool dispatch for the trading desks, using the existing A5 message bus."""
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 from time import monotonic, sleep
 from uuid import uuid4
 
-from . import vibe_local_model as model
+from . import model_tools as model
 from . import news_model_context
 from .coordinator import Coordinator
 

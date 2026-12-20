@@ -1,10 +1,9 @@
-"""Desktop control for the local news-to-intent scheduler."""
-from datetime import datetime, timezone
+"""Unified paper automation with read-only access to past signal research."""
 
 import streamlit as st
 
 from early_winter.workbench.navigation import AUTO_RUN, navigate_main
-from . import chat_ui
+from . import auto_launch, auto_launch_ui, ceo_links, chat_ui
 from .chat_ui import tr
 from .vibe_daily_ui import _stamp
 from .news_signal_replay_ui import sector_evidence
@@ -25,7 +24,7 @@ _STATES = {
     "reference_only": ("官方數據系列", "Official reference series"),
     "disabled": ("已停用", "Disabled"), "error": ("出錯", "Error"),
     "market": ("更新行情和交易日曆", "Updating prices and exchange calendar"),
-    "channels": ("收集新聞", "Collecting news"), "analysis": ("本機模型分析", "Local model analysis"),
+    "channels": ("收集新聞", "Collecting news"), "analysis": ("新聞分析", "News analysis"),
     "strategy": ("核對策略信號", "Verifying strategy signals"),
     "sector": ("每週板塊分析", "Weekly sector review"),
     "risk": ("計算倉位及退出價位", "Sizing positions and exits"),
@@ -42,27 +41,18 @@ def _label(key):
 
 
 def _unavailable(exc):
-    st.error(tr("無法取得 Winter 自動運行服務。請確認本機 Winter 已開啟。",
-                "The automatic-mode service could not be reached. Check that Winter is running locally."))
+    st.error(tr("過往新聞擬單暫時無法讀取。",
+                "Past news proposals could not be read."))
     st.caption(str(exc))
 
 
 def launch_control():
-    if st.button(tr("啟用每日自動研究", "Enable daily automated research"), icon=":material/autoplay:",
-                 key="winter_auto_launcher", width="stretch",
-                 help=tr("從手動模式啟用時會先排入一輪行情更新、新聞分析及擬單研究，然後開啟運行狀態。",
-                         "Switching from manual queues a cycle of market updates, news analysis and proposal research, then opens the status view.")):
-        try:
-            chat_ui._api(API, {"enabled": True})
-        except (OSError, ValueError) as exc:
-            _unavailable(exc)
-            return
-        navigate_main(AUTO_RUN)
-        st.rerun()
+    st.button(tr("前往一鍵啟動", "Open start controls"), icon=":material/play_arrow:",
+              key="winter_auto_launcher", width="stretch", on_click=navigate_main, args=(AUTO_RUN,))
 
 
 def managed_control_link(key):
-    st.caption(tr("每日收集與分析由 Winter 的自動運行模式管理。", "Winter automatic mode manages daily collection and analysis."))
+    st.caption(tr("舊版新聞擬單排程仍在運行，可到自動運行頁停用。", "A legacy proposal schedule is running. You can disable it on the automation page."))
     st.button(tr("查看自動運行設定", "Open automatic mode"), key=key,
               on_click=navigate_main, args=(AUTO_RUN,), icon=":material/autoplay:")
 
@@ -143,7 +133,7 @@ def _results(data):
         st.caption(tr("尚未有可顯示的分析結果。", "No analysis results are available yet."))
     analysis = data.get("analysis") or {}
     if analysis:
-        st.caption(str(analysis.get("model") or "Qwen") + "　·　" +
+        st.caption(str(analysis.get("model") or "Winter") + "　·　" +
                    tr("已分析", "Reviewed") + f" {analysis.get('reviewed', 0)}　·　" +
                    tr("超過時限", "Expired") + f" {analysis.get('expired', 0)}　·　" +
                    tr("未完成", "Incomplete") + f" {analysis.get('failed', 0)}")
@@ -222,7 +212,7 @@ def _trading_traces(traces):
         strategy = tr("新聞策略", "News") if item["strategy"] == "news" else "NDXBots"
         mode = tr("歷史重播", "Historical replay") if item["mode"] == "historical" else tr("每日擬單", "Daily proposals")
         return f"{strategy} · {mode} · {_stamp(item['last_at'])} · {key[-6:]}"
-    with st.expander(tr("本地模型與部門交接紀錄", "Local model and department handoffs")):
+    with st.expander(tr("派工與部門交接紀錄", "Tool routing and department handoffs")):
         key = st.selectbox(tr("選擇運行紀錄", "Select run"), list(runs), format_func=describe, key="local_desk_trace")
         item = runs[key]
         if account := item.get("account"):
@@ -244,104 +234,49 @@ def _trading_traces(traces):
         st.caption(key)
 
 
-def _late(value):
-    try:
-        return (datetime.now(timezone.utc) - datetime.fromisoformat(value)).total_seconds() > 1200
-    except (TypeError, ValueError, OverflowError):
-        return False
-
-
 def _automation_link():
-    if st.button(tr("無人值守管理", "Manage automation"), key="auto_open_unattended",
-                 icon=":material/monitor_heart:", help=tr("前往模擬執行部的運行狀態", "Open health in paper execution")):
-        st.session_state.update(sim_venue="realtime", sim_unattended_control=True)
-        st.session_state.pop("auto-section", None)
-        navigate_main("模擬執行部")
-        st.rerun()
-
-
-def _overview(state, data, cycle, active):
-    enabled = state["enabled"]
-    mode = tr("自動模式已啟用", "Automatic mode enabled") if enabled else tr("手動模式", "Manual mode")
-    color = "blue" if enabled else "gray"
-    hour = state.get("daily_hour_hk", 8)
-    st.markdown(f"**{tr('每日研究', 'Daily research')}**　:{color}-badge[{mode}]")
-    status, schedule, prices = st.columns([1, 1.35, 1])
-    status.metric(tr("運行狀態", "Cycle status"), _label(state["state"]) if enabled else tr("待命", "Standby"))
-    if not enabled:
-        next_run = tr("未排程", "Unscheduled")
-    elif state["state"] == "running":
-        next_run = tr("本輪結束後更新", "After this run")
-    else:
-        next_run = _stamp(state.get("next_due_at")).removesuffix(" HKT")
-    schedule.metric(tr("下次執行（香港）", "Next run (HK)"), next_run)
-    market = data.get("market") or {}
-    latest = market.get("latest_session")
-    previous = (cycle.get("market") or {}).get("latest_session")
-    label = (tr("上輪行情交易日", "Previous price session") if previous and not latest else
-             tr("最新行情交易日", "Latest price session"))
-    prices.metric(label, latest or previous or "—")
-    details = []
-    if stage := state.get("current_stage"):
-        details.append(_label(stage))
-    details.append(tr("最近心跳", "Last heartbeat") + " · " + _stamp(state.get("heartbeat_at")))
-    if cycle.get("finished_at"):
-        details.append(tr("上次完成", "Last finished") + " · " + _stamp(cycle["finished_at"]))
-    st.caption("　 /　".join(details))
-    if state.get("last_error"):
-        st.warning(str(state["last_error"]))
-    elif state["state"] == "partial":
-        st.warning(tr("上輪只完成部分研究，請查看行情、來源及分析結果。",
-                      "The last cycle was incomplete. Check prices, sources and analysis results."))
-    if enabled and state["state"] == "running":
-        if not state.get("heartbeat_at") or _late(state["heartbeat_at"]):
-            st.warning(tr("缺少最近 20 分鐘的研究心跳，請檢查無人值守管理。",
-                          "No research heartbeat in the last 20 minutes. Check automation health."))
-    elif enabled and _late(state.get("next_due_at")):
-        st.warning(tr("研究已逾期超過 20 分鐘，請檢查無人值守管理。",
-                      "Research is over 20 minutes late. Check automation health."))
     with st.container(horizontal=True):
-        if st.button(tr("切換至手動模式", "Switch to manual mode") if enabled else
-                     tr("啟用自動運行", "Enable automatic mode"), key="auto_change_mode", icon=":material/power_settings_new:",
-                     type="secondary" if enabled else "primary"):
-            chat_ui._api(API, {"enabled": not enabled})
+        if st.button(tr("調整每筆限額", "Order limits"), key="auto_edit_limits", icon=":material/tune:"):
+            ceo_links._execution("agents")
             st.rerun()
-        if st.button(tr("立即執行一輪", "Run a cycle now"), key="auto_run_cycle", disabled=not enabled or active,
-                     icon=":material/play_arrow:", type="primary" if enabled else "secondary"):
-            chat_ui._api(API + "/run", {})
+        if st.button(tr("背景研究授權", "Research access"), key="auto_edit_cloud", icon=":material/cloud:"):
+            ceo_links.go("cloud")
             st.rerun()
-        _automation_link()
-    st.caption(tr(f"啟用時會先排入一輪研究。之後只要 Winter 開啟，每日香港時間 {hour:02}:00 更新行情、分析新聞及評估擬單。下次啟動會保留設定。",
-                  f"Enabling queues one cycle. While Winter is running, it then reviews prices, news and proposals daily at {hour:02}:00 Hong Kong time. The mode persists across restarts."))
-    st.caption(tr("到「模擬執行部 → 無人值守管理」查看監察告警、備份及帳本，另行管理背景研究和模擬成交授權。",
-                  "Open Paper execution → Manage automation for alerts, backups, ledgers and separate permissions for background research and paper fills."))
+        if st.button(tr("監察與備份", "Manage automation"), key="auto_open_unattended", icon=":material/monitor_heart:"):
+            ceo_links.go("automation")
+            st.rerun()
 
 
-@st.fragment(run_every="15s")
-def show_auto_run():
-    try:
-        state = chat_ui._api(API)
-    except (OSError, ValueError) as exc:
-        _unavailable(exc)
-        _automation_link()
+def _archive(state):
+    if state.get("enabled"):
+        st.warning(tr("舊版新聞擬單排程仍在運行，不受上方按鈕控制。", "The legacy proposal schedule is still running separately."))
+        if st.button(tr("停用舊擬單排程", "Stop legacy proposals"), key="auto_stop_legacy"):
+            chat_ui._api(API, {"enabled": False})
+            st.rerun()
+    data = state.get("last_cycle") or {}
+    if not (data or state.get("local_trading_traces")):
         return
-    active = state["state"] in ("running", "queued")
-    cycle = state.get("last_cycle") or {}
-    data = state.get("progress") or ({} if active else cycle)
-    try:
-        with st.container(border=True, key="winter-auto-schedule"):
-            _overview(state, data, cycle, active)
-        with st.container(border=True, key="winter-auto-results"):
-            _results(data)
-            st.caption(tr("每日從公司披露辨識個股機會，每週比較板塊及行業股票 ETF。策略部決定買賣、觀望及止盈。風控經理按波動、資金和同板塊曝險決定股數及止損，執行部保存擬單。",
-                          "Daily disclosures generate stock candidates. Weekly research compares sector and industry equity ETFs. Strategy decides whether to enter or exit and sets take-profit. Risk sets size and stop using volatility, funds and related exposure. Execution saves proposals."))
-        with st.container(border=True, key="winter-auto-sources"):
-            _market(data)
-            _channels(data)
-        with st.container(border=True, key="winter-auto-sector"):
-            _sector(data)
+    with st.expander(tr("過往新聞研究與擬單", "Past news research and proposals"), icon=":material/history:"):
+        st.caption(tr("歷史資料不計入交易員資產。", "Historical records are excluded from trader equity."))
+        st.metric(tr("最後行情交易日", "Last price session"), (data.get("market") or {}).get("latest_session") or "—")
+        _results(data)
+        _market(data)
+        _channels(data)
+        _sector(data)
         _trading_traces(state.get("local_trading_traces", []))
         from .sol_news_ui import render as show_news_comparison
         show_news_comparison()
+
+
+@st.fragment(run_every="30s")
+def show_auto_run():
+    try:
+        auto_launch_ui.show()
+    except auto_launch.ERRORS:
+        st.error(tr("無法核對交易員名單或授權，請檢查帳本及服務狀態。",
+                    "Could not verify traders or approvals. Check ledgers and services."))
+    _automation_link()
+    try:
+        _archive(chat_ui._api(API))
     except (OSError, ValueError) as exc:
         _unavailable(exc)

@@ -70,6 +70,7 @@ def _save_macro_consent():
 def show_settings(root, knowledge_path, provider_id, model, api_key, ready):
     choices = {
         "model":tr("模型與預算", "Models and budget"), "sources":tr("資料來源", "Data sources"),
+        "market_hub":tr("金融數據中心", "Market data"),
         "access":tr("部門資料權限", "Department access"), "schedule":tr("排程與監測", "Schedules and monitoring"),
         "accounts":tr("模擬帳戶連線", "Paper account connections"),
     }
@@ -84,6 +85,9 @@ def show_settings(root, knowledge_path, provider_id, model, api_key, ready):
                     value=st.session_state.get("macro_paid_allowed", False),
                     key="winter_enable_macro_paid", on_change=_save_macro_consent)
         render_research_settings(connection_status=show_settings_connection)
+    elif page == "market_hub":
+        from .market_hub.ui import render
+        render(tr)
     elif page == "access":
         _access(knowledge_path)
     elif page == "sources":

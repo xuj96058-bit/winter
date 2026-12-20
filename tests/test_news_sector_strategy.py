@@ -1,10 +1,9 @@
 from copy import deepcopy
 from datetime import datetime, timezone
-import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from winter_agents import news_sector_strategy as sector
+from winter_agents import news_model_context as context, news_sector_strategy as sector
 
 CUTOFF = "2024-11-08T21:15:00Z"
 ISSUE = "2024-11-11T00:00:00Z"
@@ -78,16 +77,39 @@ class SectorStrategyTest(unittest.TestCase):
         self.assertNotIn("future_return",row)
         self.assertNotIn("ref",row)
 
-    @unittest.skipUnless(os.environ.get("WINTER_TEST_LOCAL_SECTOR_MODEL")=="1","opt-in pinned local model smoke")
-    def test_pinned_model_distinguishes_regulated_utilities_and_opposing_news(self):
+    def test_signed_direct_reports_only_and_hold_on_opposition(self):
         a,b=reports()
+        self.assertEqual(sector.select_sector([a,b], CUTOFF)["status"], "hold")
+        a.update(body="Electric utilities reported that earnings increased 18% for the quarter.")
+        b.update(title="North Valley Power reports quarterly results",
+                 body="In the utilities sector demand grew 16% in the last quarter.")
         aligned=sector.select_sector([a,b],CUTOFF)
         self.assertEqual((aligned["status"],aligned["target"],aligned["evidence_ids"]),("selected","XLU",["a","b"]))
+        self.assertNotIn("provider_receipts", aligned)
+        self.assertEqual(aligned["model"], sector.model.MODEL_NAME)
+        self.assertTrue(sector.valid_event(aligned["event"], CUTOFF))
+        b.update(body="Electric utilities reported that earnings fell 16% in the last quarter.")
+        self.assertEqual(sector.select_sector([a,b], CUTOFF)["status"], "hold")
         b.update(title="North Valley cuts guidance as electricity demand falls sharply",
                  body="Regulated electric utility North Valley reports that cancellations cut power demand 18%, eroded operating profits, and forced a sharp cut to earnings guidance.")
         mixed=sector.select_sector([a,b],CUTOFF)
         self.assertEqual(mixed["status"],"hold")
         self.assertIsNone(mixed["event"])
+
+    def test_scoped_cloud_support_keeps_both_receipts_and_does_not_fall_back(self):
+        backend = Mock(MODEL_NAME="test-provider", MODEL_SHA=None, last_receipt={"estimated_usd": .01})
+        backend.status.return_value = {"available": True}
+        backend._constrained.side_effect = [{"desk":"XLU"}, {"A":"supports","B":"supports"}]
+        with context.using(backend):
+            selected = sector.select_sector(reports(), CUTOFF)
+            self.assertEqual(selected["target"], "XLU")
+            self.assertEqual(selected["event"]["provider_receipts"], [backend.last_receipt] * 2)
+            self.assertEqual(selected["model"], "test-provider")
+            backend._constrained.side_effect = RuntimeError("private diagnostic")
+            result = sector.select_sector(reports(), CUTOFF)
+            self.assertEqual(result["status"], "retry")
+            self.assertIsNone(result["event"])
+            self.assertNotIn("private diagnostic", str(result))
 
 
 if __name__=="__main__":

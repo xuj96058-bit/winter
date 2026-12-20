@@ -40,7 +40,7 @@ def _metrics(a, budget):
     remaining = usd(budget.get("available"), precise=True)
     cost_note = tr(f"可用 {remaining}  /  {usd(limit)}", f"Free {remaining}  /  {usd(limit)}")
     tiles = [
-        tile(tr("模擬總資產", "Paper assets"), "account_balance_wallet", usd(nav),
+        tile(tr("交易員模擬總資產", "Trader paper assets"), "account_balance_wallet", usd(nav),
              tr("期初本金 ", "Opening capital ") + usd(capital), "hero"),
         tile(tr("累計損益", "Total P&L"), "monitoring", usd(pnl, signed=True),
              tr("累計回報 ", "Since inception ") + pct(pnl, capital, True), tone(pnl)),
@@ -60,6 +60,10 @@ def _attention(a, r, o):
         if code in ACCOUNT_ALERTS:
             level, zh, en = ACCOUNT_ALERTS[code]
             add(code,level,"execution",zh,en)
+    for code in a.get("experiments", {}).get("issues", []):
+        if code in ACCOUNT_ALERTS:
+            level, zh, en = ACCOUNT_ALERTS[code]
+            add("experiment-"+code, level, "ledger", "策略實驗 · "+zh, "Strategy experiments · "+en)
     for source, target, zh, en in (("pending_vibe","reviews","待審模擬提案","paper proposals to review"),
                                    ("pending_strategy","strategy_review","待審策略版本","strategy versions to review")):
         if amount := r.get(source):
@@ -105,7 +109,7 @@ def _departments(a, r):
         "research": tr(f"今日完成 {done} 項", f"{done} jobs done today"),
         "strategy": tr(f"{n(r.get('strategy_available'))} 個在庫版本", f"{n(r.get('strategy_available'))} in library"),
         "risk": tr(f"{n(r.get('pending_reviews'))} 項待審",f"{n(r.get('pending_reviews'))} pending"),
-        "execution": tr(f"{count} 個模擬帳戶",f"{count} accounts"),
+        "execution": tr(f"{count} 個交易員帳戶",f"{count} trader accounts"),
     }
     results = n(r.get("today_count"))
     pending = n(r.get("pending_reviews"))
@@ -125,9 +129,9 @@ def _departments(a, r):
 
 def _scope(r):
     with st.expander(tr("統計範圍與資料狀態","Data coverage and status")):
-        st.caption(tr("僅計本機美元模擬帳戶，不含歷史回測及外部券商。總敞口為多空持倉市值絕對值之和除以淨值。"
+        st.caption(tr("每位交易員只計一個實時美元模擬帳戶。獨立帳本、歷史回測和外部券商均不納入。總敞口為多空持倉市值絕對值之和除以淨值。"
                       "累計回報按現有帳戶期初本金計算。首頁開啟時，每個香港日只保留同一組帳戶最後一次核實的合計淨值，缺日不補值。",
-                      "Local USD paper accounts only. Historical tests and external brokers are excluded. Gross exposure is absolute position value divided by NAV. Returns use opening capital. The open dashboard retains the last verified NAV per portfolio per HK day. Missing days are not filled."))
+                      "One real-time USD paper account per trader. Separate ledgers, backtests and broker accounts are excluded. Gross exposure is absolute position value divided by NAV. Returns use opening capital. The open dashboard retains the last verified NAV per portfolio per HK day. Missing days are not filled."))
         st.caption(tr("部門的處理中及排隊數量來自助手任務，按主要部門計一次。新聞按今日處理版本統計。今日成果含研究、回測及獨立簡報，按香港日統計，最多列出最新 12 份。API 支出來自 Winter 今日預算帳，並非供應商帳單。",
                       "Active and queued assistant jobs are counted once by primary department. News counts processed versions today. Research includes jobs, backtests and briefs by HK day, with up to 12 recent items. API spend uses Winter’s daily ledger and may differ from vendor invoices."))
         st.caption(tr("待處理新聞 ","Pending news ")+n(r.get("news_pending"))
@@ -171,9 +175,12 @@ def _refresh(header_day):
         with right, st.container(key="ceo-inbox",gap="xsmall"):
             _inbox(_attention(a,r,o))
         _departments(a,r)
+        from .strategy_rsi.dashboard import render as render_strategy_research
+        render_strategy_research()
         left,right = st.columns([1.14,1],gap="medium")
         with left, st.container(key="ceo-traders",gap="small"):
             ceo_detail.traders(a)
+            ceo_detail.experiments(a.get("experiments") or {})
         with right, st.container(key="ceo-feed",gap="small"):
             ceo_detail.feed(r)
         with st.container(key="ceo-ops",gap="small"):

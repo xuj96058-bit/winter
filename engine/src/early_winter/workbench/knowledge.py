@@ -260,6 +260,9 @@ def _source_detail(store, source_id, navigate):
 
 def show_sources(store, catalog, navigate):
     """Manage sources inside the original workbench's navigation and theme."""
+    if st.query_params.get("conversation"):
+        from winter_agents.visual_ocr_upgrade import return_to_attachments
+        return_to_attachments()
     if st.toggle(tr("用固定題庫評估研究記憶", "Evaluate research memory on a fixed benchmark"),
                  key="winter_knowledge_exam"):
         from winter_agents.research_exam_ui import show_exam

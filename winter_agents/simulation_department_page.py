@@ -43,8 +43,8 @@ def _assign(records):
             with st.form("sim_assign_macro"):
                 name = st.text_input(tr("Agent 名稱", "Agent name"), value="宏觀投資交易員",
                                      key="sim_macro_name", max_chars=64)
-                st.write(tr("本機 Qwen 整理新聞，雲端研究提出想法，按策略與風控計畫自動模擬成交。",
-                            "Local Qwen prepares news. Cloud research informs strategy and risk plans for automatic paper fills."))
+                st.write(tr("按規則摘錄新聞原文，經授權的雲端研究提出想法，按策略與風控計畫自動模擬成交。",
+                            "Rules extract source passages. Authorized cloud research informs strategy and risk plans for automatic paper fills."))
                 with st.container(horizontal=True):
                     add = st.form_submit_button(tr("建立 Agent", "Create agent"), key="sim_create_macro", type="primary")
                     st.form_submit_button(tr("取消", "Cancel"), on_click=st.session_state.pop, args=("sim_agent_action", None))

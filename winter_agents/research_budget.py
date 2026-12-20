@@ -186,6 +186,11 @@ def reserve_paid_call(
             day = hk_today(ts)
             lease_until = (ts + timedelta(seconds=lease_seconds)).isoformat()
             sweep_expired_leases(db, now=ts)
+            if isinstance(stage,str) and stage.startswith("crsi_"):
+                # The department limit is an additional restriction inside this
+                # same write transaction. Ordinary jobs keep their original limits.
+                from .continuous.funding import authorize_reservation
+                authorize_reservation(db,job_id,day,amount,now=ts,daily_limit=daily_limit_usd)
             job_used = db.execute(
                 """SELECT COALESCE(SUM(
                        CASE

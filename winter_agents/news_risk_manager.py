@@ -1,13 +1,13 @@
-"""Local Qwen risk manager for research proposals. Produces an opinion, never an order."""
+"""Research-only sizing at the fixed policy stop or through a scoped cloud review."""
 from __future__ import annotations
 
-import subprocess
+import math
 
-from . import vibe_local_model as model
+from . import model_tools as model
 from . import news_model_context
 
 
-VERSION = "news-risk-manager-qwen-v2"
+VERSION = "news-risk-fixed-policy-v1"
 STOP_ATR_MULTIPLES = ("0.5", "1.0", "1.5", "2.0", "3.0")
 RATIONALES = {
     "direct_evidence": "主要考慮直接支持投資判斷的證據",
@@ -29,6 +29,23 @@ def review(report, inputs):
     receipt = dict(role="risk_manager", version=VERSION if backend is model else "news-risk-manager-v2", model=backend.MODEL_NAME, model_sha256=backend.MODEL_SHA,
                    inputs=inputs, evidence_ids=[r.get("evidence_id") for r in evidence], requested_weight_pct=None,
                    status="failed", rationale_code=None, rationale=None)
+    if backend is model:
+        # The existing fixed policy buys only its precomputed capacity and
+        # closes at most the held shares. No model opinion or new signal.
+        stop = inputs.get("policy_atr_multiple")
+        offered = inputs.get("feasible_stops", [])
+        try:
+            multiple = float(stop)
+        except (ValueError, TypeError, OverflowError):
+            multiple = 0
+        if (inputs.get("side") not in ("buy", "sell") or not math.isfinite(multiple) or multiple <= 0
+                or not isinstance(offered, list) or len(offered) != 1 or not isinstance(offered[0], dict)
+                or offered[0].get("atr_multiple") != stop or type(offered[0].get("capacity_shares")) is not int
+                or offered[0]["capacity_shares"] <= 0):
+            return dict(receipt, status="unavailable", error="cloud_provider_required")
+        return dict(receipt, status="decided", capacity_pct=100, stop_atr_multiple=multiple,
+                    rationale_code="fixed_policy", rationale="沿用固定風控規則，按可用股數和既有上限計算。",
+                    cloud_usd=0, provider="rules")
     quoted = {
         "grade": _text(report.get("evidence_grade"), 60), "thesis": _text(report.get("thesis"), 420),
         "risks": _text(report.get("risks"), 450), "invalidation": _text(report.get("invalidation"), 240),
@@ -60,18 +77,16 @@ def review(report, inputs):
         ready = backend.status()
         if not ready["available"]:
             return dict(receipt, status="unavailable", error=ready["reason"])
-        with news_model_context.inference_slot(backend) as acquired:
-            if not acquired:
-                return dict(receipt, status="unavailable", error="busy")
-            verdict = backend._constrained(messages, prompt, (), field_choices=fields)
-            if backend is not model:
-                receipt["provider_receipt"] = backend.last_receipt
+        verdict = backend._constrained(messages, prompt, (), field_choices=fields)
+        if not isinstance(backend.last_receipt, dict) or not backend.last_receipt or set(verdict) != set(fields):
+            raise ValueError("invalid_manager_receipt")
+        receipt["provider_receipt"] = backend.last_receipt.copy()
         capacity, stop, reason = verdict["capacity_pct"], verdict["stop_atr_multiple"], verdict["main_reason"]
         if capacity not in choices or stop not in stops or reason not in reasons:
             raise ValueError("invalid_manager_verdict")
         return dict(receipt, status="decided", capacity_pct=int(capacity), stop_atr_multiple=float(stop),
                     rationale_code=reason, rationale=RATIONALES[reason])
-    except subprocess.TimeoutExpired:
+    except TimeoutError:
         return dict(receipt, error="timeout")
-    except (OSError, TypeError, KeyError, ValueError, subprocess.SubprocessError):
+    except (OSError, TypeError, KeyError, ValueError, RuntimeError, AttributeError):
         return dict(receipt, error="inference_failed")

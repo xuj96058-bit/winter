@@ -134,21 +134,7 @@ def _exam(st,root):
         compare_six(st,root)
         from .evidence_compare import controls
         controls(st,root)
-        n=st.number_input("本機 Qwen 試答題數",1,150,1)
-        if st.button("本機獨立作答並評分"):
-            from .research_exam import local_answer
-            answers={}
-            progress=st.progress(0)
-            for k,c in list(public["inputs"].items())[:n]:
-                try:answers[k]=local_answer({"q1":c})[0]["q1"]
-                except Exception:
-                    st.warning("本機推理未完成，已停止。")
-                    break
-                progress.progress(len(answers)/n)
-            if answers:
-                submitted={"qwen":{"packet":receipt["packet"],"answers":answers}}
-                ev.submit(root,where,tag,submitted)
-                st.download_button("匯出 Qwen 作答",_json(submitted),"qwen.json",on_click="ignore")
+        st.caption("可匯入過往答卷，與本次雲端驗證結果比對。")
     secret=None
     if tag=="holdout":
         st.warning("僅可一次合併結算。收齊各組答卷後，才由評閱者提供單獨保管的封存答案。")
@@ -174,7 +160,7 @@ def _ops(st,root):
                    "上次完成":hk(r.get("last_ok")),"最近結果":r.get("result") or "待執行"} for r in snap["jobs"]],
                  hide_index=True,alt="各項背景研究工作的狀態")
     with st.form("ev-ops"):
-        st.caption("各項工作按列出的間隔檢查。前瞻每日目標只處理已鎖定的觀察，會使用公開股池及本機 Qwen。Investat 每六小時輪查一個公開代號。沒有雲端模型或下單權限。")
+        st.caption("各項工作按列出的間隔檢查。前瞻每日目標只處理已鎖定的觀察，會使用公開股池及固定規則。Investat 每六小時輪查一個公開代號。沒有雲端模型或下單權限。")
         enabled=[r["name"] for r in snap["jobs"] if st.checkbox(JOBS[r["name"]]+" · "+str(ops.WINDOWS[r["name"]]//60)+" 分鐘",value=bool(r["enabled"]),key="ev-job-"+r["name"])]
         if st.form_submit_button("更新研究工作開關"):
             ops.settings(root,enabled)

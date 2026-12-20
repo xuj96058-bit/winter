@@ -2,7 +2,6 @@
 import re
 
 from .output_language import wording
-from .vibe_local_model import MODEL_NAME
 
 
 _MODEL_QUESTION = re.compile(
@@ -99,6 +98,7 @@ def known_answer(kind, job, history, language):
         configured = job["options"].get("research_model")
         if configured and job["options"].get("allow_paid") is True:
             parts.append(t(f"這一輪選用的 OpenAI 研究模型是 {configured}。", f"The selected OpenAI research model for this turn is {configured}."))
-        parts.append(t(f"需要本機生成一般問答時，Winter 使用 {MODEL_NAME}。", f"For locally generated chat answers, Winter uses {MODEL_NAME}."))
+        parts.append(t("生成式問答和研究透過 OpenAI API 執行。文件擷取、OCR、規則查詢與回測可在本機完成。",
+                       "Generative chat and research use the OpenAI API. Extraction, OCR, rule-based queries and backtests can run on this computer."))
         return " ".join(parts)
     return None

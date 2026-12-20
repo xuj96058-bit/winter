@@ -8,6 +8,8 @@ from . import chat_ui, department_ui, factor_idea_drafts, strategy_library, vibe
 from .chat_ui import tr
 from .factor_guide import guides
 
+INTRADAY_RESEARCH = True
+
 
 def _notice(message):
     st.session_state["strategy_library_notice"] = message
@@ -220,7 +222,15 @@ def _strategies():
             st.info(message)
         if record.get("assistant_draft"):
             draft = record["assistant_artifact"]
-            if draft.get("design_status") == "awaiting_event_data":
+            if draft.get("visual_source_job_id"):
+                st.info(tr("這是依原圖文分析整理的研究草稿。選「回原對話繼續」即可修改市場、標的或進出場條件。",
+                           "Use Continue in the original chat to revise the market, symbols or rules for this document draft."))
+                if selected not in removed:
+                    from .strategy_rsi.navigation import draft_button
+                    draft_button(draft,"library-"+selected)
+                    from .intraday_ui import panel
+                    panel(draft, "a3-library-"+selected)
+            elif draft.get("design_status") == "awaiting_event_data":
                 st.info(tr("等候歷史事件資料及事件回測工具。", "Awaiting historical event data and an event-study runner."))
             elif draft.get("status") == "clarify":
                 st.info(tr("待補充策略條件，可回原對話繼續。", "The strategy needs more detail. Continue in the original chat."))
@@ -304,9 +314,16 @@ def _backtests():
 
 
 def show_strategy_department():
+    # The library can be opened by a running desktop that predates document drafts.
+    from .visual_strategy_ui import refresh
+    refresh()
+    from .strategy_rsi.navigation import restore
+    restore()
     sections = {"research":tr("研究成果", "Research results"), "backtests":tr("回測結果", "Backtest results"),
+                "strategy_rsi":tr("自主研究", "Strategy RSI"),
+                "continuous":tr("長期研究", "Continuous research"),
                 "strategies":tr("策略庫", "Strategy library"), "factors":tr("因子庫", "Factor library"),
-                "quant":tr("量化研究室", "Quant lab"), "evidence":tr("投研驗證中心","Research validation")}
+                "intraday":tr("多週期回測", "Intraday lab"), "quant":tr("量化研究室", "Quant lab"), "evidence":tr("投研驗證中心","Research validation")}
     st.session_state.setdefault("department-strategy-section", "research")
     section = st.segmented_control(tr("策略開發工作", "Strategy development"), list(sections), required=True,
                                    format_func=sections.get, key="department-strategy-section", label_visibility="collapsed")
@@ -316,10 +333,19 @@ def show_strategy_department():
         if section == "research":
             from .results_ui import show_department_results
             show_department_results("strategy")
+        elif section == "strategy_rsi":
+            from .strategy_rsi.ui import show
+            show()
+        elif section == "continuous":
+            from .continuous.ui import show
+            show()
         elif section == "backtests":
             st.markdown(tr("[重播歷史新聞信號](?view=news-signal-replay)",
                            "[Replay historical news signals](?view=news-signal-replay)"))
             _backtests()
+        elif section == "intraday":
+            from .intraday_ui import show
+            show()
         elif section == "quant":
             from . import quant_ui
             quant_ui.show()

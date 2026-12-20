@@ -15,7 +15,7 @@ import json
 
 from . import equity_etfs, investment_research as research, news_model_context, news_risk_manager, news_sector_strategy as sector
 from . import news_signal_dispatch as dispatch, news_signal_events as extractor, news_signal_market as market
-from . import news_signal_replay as ledger, news_signal_risk as risk, vibe_local_model as model, vibe_news
+from . import news_signal_replay as ledger, news_signal_risk as risk, model_tools as model, vibe_news
 from .local_trading_desk import LocalTradingDesk
 
 UTC = timezone.utc
@@ -52,9 +52,9 @@ def checked_model():
     ready=backend.status()
     if not ready.get("available"):
         raise RuntimeError(f"Historical news model {backend.MODEL_NAME} unavailable: {ready.get('reason')}")
-    if backend is model and ("9b" not in model.MODEL_NAME.lower() or "3.5" not in model.MODEL_NAME):
-        raise RuntimeError("This historical run requires the verified Qwen3.5-9B GPU installation.")
-    if backend is not model and (backend.MODEL_NAME != "gpt-6.2-sol" or ready.get("provider") != "openai"):
+    if backend is model:
+        raise RuntimeError("Choose the cloud news replay and a separate result directory for managed model comparisons.")
+    if backend.MODEL_NAME != "gpt-6.2-sol" or ready.get("provider") != "openai":
         raise ValueError("Unsupported historical news provider")
     return ready
 

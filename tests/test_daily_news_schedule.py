@@ -121,7 +121,7 @@ class DailyNewsScheduleTests(unittest.TestCase):
         self.retention.prune_batch.assert_called_once()
         self.assertEqual(self.monitor.snapshot()["retention"]["state"], "complete")
 
-    def test_real_retention_resumes_bounded_batches_without_running_qwen(self):
+    def test_real_retention_resumes_bounded_batches_without_running_extraction(self):
         from importlib import import_module
         from winter_agents import vibe_news_versions as versions
         real = import_module("winter_agents.daily_news_retention")

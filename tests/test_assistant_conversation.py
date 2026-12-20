@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from winter_agents import intent, local_chat
+from winter_agents import intent
 from winter_agents.coordinator import Coordinator
 
 
@@ -19,7 +19,6 @@ class AssistantConversationTests(unittest.TestCase):
         self.coordinator = Coordinator(folder, start_worker=False)
         self.addCleanup(self.coordinator.close)
         self.cid = self.coordinator.create_conversation()["id"]
-        self.local = self.enterContext(patch.object(local_chat, "answer", return_value="A locally written answer."))
         self.post = self.enterContext(patch.object(intent, "_post", side_effect=AssertionError("Unexpected cloud call")))
         self.enterContext(patch("winter_agents.coordinator._environment_connection", return_value=None))
 
@@ -42,7 +41,7 @@ class AssistantConversationTests(unittest.TestCase):
         self.assertEqual(set(strategy), {"chat"})
         self.assertIn("買入條件", strategy["chat"]["markdown"])
         self.assertEqual(self.coordinator.list_messages(self.cid)[-1]["content"], strategy["chat"]["markdown"])
-        self.local.assert_not_called()
+
         self.post.assert_not_called()
 
     def test_cloud_chat_generates_and_routes_once_and_follows_its_prior_answer(self):
@@ -69,30 +68,26 @@ class AssistantConversationTests(unittest.TestCase):
         context = json.loads(json.loads(self.post.call_args.args[0])["input"])
         self.assertEqual(context["recent_turns"][-1]["chat_answer"], chat["markdown"])
         self.assertEqual(self.post.call_count, 2)
-        self.local.assert_not_called()
 
-    def test_offline_followup_uses_own_chat_only_and_identifies_previous_model(self):
+
+    def test_free_chat_does_not_request_a_model_or_leak_previous_context(self):
         foreign = self.coordinator.create_conversation()["id"]
-        self.send("What is a sample?", cid=foreign)
-        self.send("什麼是回測？")
-        self.assertEqual(self.local.call_args.kwargs["history"], [])
-        followup = self.send("可以舉個例子嗎？")["result"]["chat"]
-        self.assertEqual(followup["source_mode"], "local_chat")
-        history = self.local.call_args.kwargs["history"]
-        self.assertEqual([turn["question"] for turn in history], ["什麼是回測？"])
-        self.assertEqual(history[0]["answer"], "A locally written answer.")
+        self.send("What is a random sample?", cid=foreign)
+        reply = self.send("可以舉個例子嗎？")["result"]["chat"]
+        self.assertEqual(reply["source_mode"], "assistant_rules")
+        self.assertNotIn("answer_model", reply)
+        self.assertNotIn("random sample",reply["markdown"])
         identity = self.send("剛才的回答是由哪個模型生成的？")["result"]["chat"]
-        self.assertIn(followup["answer_model"], identity["markdown"])
         self.assertIn("上一則", identity["markdown"])
+        self.assertIn("OpenAI API", identity["markdown"])
         self.post.assert_not_called()
 
-    def test_local_failure_reports_unavailability_without_research_or_paid_retry(self):
-        self.local.return_value = None
+    def test_no_cloud_permission_keeps_the_question_unbilled(self):
         saved = self.send("How are a median and a mean different?", language="en")
         chat = saved["result"]["chat"]
         self.assertEqual(set(saved["result"]), {"chat"})
         self.assertEqual(chat["status"], "incomplete")
-        self.assertIn("could not return an answer", chat["markdown"])
+        self.assertIn("requires cloud generation", chat["markdown"])
         self.post.assert_not_called()
 
 

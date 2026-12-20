@@ -20,6 +20,9 @@ from runtime import SERVICE_LOCK, try_file_lock
 LIVE_DB_GLOBS = (
     "data/*.sqlite3",
     "data/commander/*.sqlite3",
+    "data/strategy_rsi/*.sqlite3",
+    "data/strategy_rsi/alpha_lab/*.sqlite3",
+    "data/strategy_rsi/fusion/*.sqlite3",
     "engine/.local/*.sqlite3",
     "engine/modules/news/data/*.sqlite3",
     "engine/modules/news/data/*.db",
@@ -30,12 +33,16 @@ LIVE_DB_GLOBS = (
 LOCK_PATTERNS = (
     "data/*.auto.lock",
     "data/commander/*.auto.lock",
+    "data/strategy_rsi/runs/*/job.lock",
     "engine/memory_training/private/*.auto.lock",
 )
 
 # The first standalone run may not have created the lock file yet.
 SERVICE_LOCKS = (
     SERVICE_LOCK,
+    "data/strategy_rsi/alpha_lab/worker.lock",
+    "data/strategy_rsi/continuous/compute.lock",
+    "data/strategy_rsi/fusion/worker.lock",
     "engine/modules/news/data/news-service.lock",
     "data/commander/news_signal_intents.auto.lock",
 )
@@ -83,6 +90,11 @@ def sqlite_backup(src: Path, dst: Path, *, base_root: Path = ROOT) -> dict:
 def verify_restored_samples(restore_root: Path) -> dict:
     """Read a known news item, conversation, and paper ledger from the restored copy."""
     checks: dict[str, object] = {}
+    from scripts import research_snapshot
+    for rel in research_snapshot.CORE + research_snapshot.OPT:
+        copy = restore_root / rel
+        if copy.is_file():
+            checks[rel] = research_snapshot.inspect_db(copy)
 
     news_db = restore_root / "engine/modules/news/data/news.sqlite3"
     if news_db.is_file():
@@ -202,7 +214,18 @@ def main(argv=None) -> int:
             parser.error("--restore-from requires a new --out-dir")
         backup_dir = args.restore_from.resolve()
         manifest = json.loads((backup_dir / "manifest.json").read_text(encoding="utf-8"))
+        extra = manifest.get("research_objects")
+        if extra:
+            from scripts import research_snapshot
+            import re
+            if not re.fullmatch(r"\d{8}-\d{6}-[a-f0-9]{64}\.json", extra["file"]):
+                raise ValueError("Invalid research snapshot reference")
+            ref = research_snapshot.safe(backup_dir.parent,"winter-research-backup/"+extra["file"])
+            if research_snapshot.verify(ref) != extra["check"]:
+                raise ValueError("Inconsistent research snapshot")
         restored = restore_verified(backup_dir, args.out_dir.resolve(), manifest["databases"])
+        if extra:
+            restored["research_objects"] = research_snapshot.verify(ref,args.out_dir.resolve(),existing_sqlite=True)
         print(json.dumps(restored, ensure_ascii=False, indent=2))
         print(f"Verified restore: {args.out_dir.resolve()}")
         return 0
@@ -237,6 +260,11 @@ def main(argv=None) -> int:
             entry = sqlite_backup(src, db_root / src.relative_to(source_root), base_root=source_root)
             manifest["databases"].append(entry)
             print(f"[BACKUP OK] {entry['relpath']} ({entry['size_bytes']:,} bytes)")
+        from scripts import research_snapshot
+        if (source_root / research_snapshot.FUSION / "manifest.json").is_file():
+            obj = research_snapshot.store_snapshot(
+                source_root,backup_dir.parent / "winter-research-backup",sqlite_copies=db_root)
+            manifest["research_objects"] = {"file":obj.name,"check":research_snapshot.verify(obj)}
     manifest["restore_verification"] = restore_verified(backup_dir, restore_dir, manifest["databases"])
     (backup_dir / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"

@@ -3,14 +3,18 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
+import gzip
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import platform
 import struct
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import venv
+import zlib
 
 
 ROOT = Path(__file__).resolve().parent
@@ -18,6 +22,42 @@ ENGINE = ROOT / "engine"
 APP_ENV = ENGINE / ".venv"
 YAHOO_ENV = ENGINE / ".venv-yahoo-mcp"
 PYTHON = Path("Scripts/python.exe" if os.name == "nt" else "bin/python")
+CATALOG_SHA256 = "ae85d152b7a4cbfc6a49564290ea8e73dc76de88afc58c8c66c5928d27def5b6"
+
+
+def ensure_public_catalog(root: Path) -> bool:
+    """Seed public definitions once, without importing any model results or changing an existing cache."""
+    root = root.resolve(strict=True)
+    cache = root / "engine/memory_training/private/quant_factor_lab"
+    if cache.resolve() != cache:
+        raise ValueError("Unexpected factor cache location")
+    for entry in cache.glob("*/catalog.json"):
+        try:
+            if entry.resolve() != entry or not entry.is_file() or entry.stat().st_size > 4_000_000:
+                continue
+            body = json.loads(entry.read_bytes())["body"]
+            canonical = json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            if sha256(canonical.encode("utf-8")).hexdigest() == CATALOG_SHA256:
+                return False
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            continue
+    target = cache / ("public-" + CATALOG_SHA256)
+    if target.exists() or target.is_symlink():
+        raise ValueError("The existing public catalog needs inspection")
+    source = root / "tests/fixtures/phase7-public-catalog.json.gz"
+    if source.resolve() != source:
+        raise ValueError("Unexpected public catalog location")
+    with gzip.open(source, "rb") as stream:
+        payload = stream.read(4_000_001)
+    if len(payload) > 4_000_000 or sha256(payload).hexdigest() != CATALOG_SHA256:
+        raise ValueError("Invalid public factor catalog")
+    cache.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=cache, prefix=".install-") as stage:
+        ready = Path(stage) / "verified"
+        ready.mkdir()
+        (ready / "catalog.json").write_bytes(b'{"body":' + payload + b'}')
+        ready.rename(target)
+    return True
 
 
 @contextmanager
@@ -90,6 +130,11 @@ def main():
                                           *([yahoo_lock] if locked else [])])
         install(YAHOO_ENV, yahoo_stamp, [str(APP_ENV / PYTHON), str(yahoo_setup)],
                 receipt=YAHOO_ENV / "earlywinter_mcp_install.json")
+        try:
+            if ensure_public_catalog(ROOT):
+                print("Verified public factor definitions installed.")
+        except (OSError, EOFError, ValueError, zlib.error) as error:
+            print(f"Optional public factor catalog unavailable: {error}", file=sys.stderr)
     if args.setup_only:
         print("Winter dependencies are ready.")
         return 0

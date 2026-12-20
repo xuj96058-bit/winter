@@ -1,8 +1,8 @@
-"""Bounded local-model tools for the news desk. Every strategy candidate retains its source version."""
+"""Bounded news tools for the news desk. Every strategy candidate retains its source version."""
 from collections import Counter
 from datetime import timedelta
 
-from . import vibe_local_model as model
+from . import model_tools as model
 from . import news_model_context
 from .news_signal_replay import _stamp
 
@@ -14,7 +14,7 @@ def dispatch(events, context, now, progress):
                  eligible=0, routes={})
     pending = []
     for event in events:
-        event.update(candidate_direction=event["direction"], analysis_method="offline_qwen_dispatch_and_evidence_rules" if local else "model_dispatch_and_evidence_rules",
+        event.update(candidate_direction=event["direction"], analysis_method="rules_dispatch_and_evidence" if local else "model_dispatch_and_evidence_rules",
                      model=backend.MODEL_NAME, model_sha256=backend.MODEL_SHA, workflow_policy=model.WORKFLOW_POLICY)
         if now - _stamp(event["published_at"]) >= timedelta(hours=72):
             event.update(workflow_status="expired", workflow_action="monitor", model_status="skipped",
@@ -37,14 +37,14 @@ def dispatch(events, context, now, progress):
         for event in batch:
             if failure:
                 event.update(workflow_status="pending_retry", workflow_action="request_evidence", model_status="failed",
-                             workflow_reason=failure, direction="hold", reason="local_model_unavailable")
+                             workflow_reason=failure, direction="hold", reason="routing_unavailable")
                 stats["failed"] += 1
                 continue
             tool = labels[event["evidence_id"]]
             action = "monitor" if tool.startswith("monitor_") else tool
             if not local:
                 event["provider_receipt"] = outcome["provider_receipt"]
-            event.update(topic=model.ROUTES[tool], topic_origin="qwen_tool_selection" if local else "provider_tool_selection", model_status="completed",
+            event.update(topic=model.ROUTES[tool], topic_origin="rules_tool_selection" if local else "provider_tool_selection", model_status="completed",
                          workflow_status="completed", workflow_action=action, workflow_reason=tool)
             routes[action] += 1
             stats["reviewed"] += 1

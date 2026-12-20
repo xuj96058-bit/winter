@@ -131,7 +131,7 @@ def _evidence(report):
         label = next((entry for entry in (report.get("model") or {}).get("labels", [])
                       if entry.get("evidence_id") == source_id), None)
         if label:
-            st.badge(tr("本機模型分類 · ", "Local model topic · ") + _topic(label.get("topic")), color="blue")
+            st.badge(tr("新聞主題 · ", "News topic · ") + _topic(label.get("topic")), color="blue")
             service = _service()
             manual = service.reviewed(report["id"]).get(source_id)
             if manual:
@@ -139,7 +139,7 @@ def _evidence(report):
             if st.toggle(tr("覆核這則分類", "Review this classification"), key="vd_edit_"+report["id"]+source_id):
                 options = ["keep", "earnings", "company", "macro", "policy", "industry", "market", "other"]
                 choices = {v: _topic(v) for v in options}
-                choices["keep"] = tr("沿用模型分類", "Keep model label")
+                choices["keep"] = tr("沿用原有分類", "Keep original label")
                 chosen = st.selectbox(tr("人工確認的類別", "Reviewed topic"), options,
                     index=options.index(manual) if manual in options else 0,
                     key="vd_choice_"+report["id"]+source_id,
@@ -147,8 +147,8 @@ def _evidence(report):
                 if st.button(tr("保存覆核", "Save review"), key="vd_save_review_"+report["id"]+source_id):
                     service.review_topic(report["id"], source_id, None if chosen=="keep" else chosen)
                     st.rerun()
-                st.caption(tr("覆核獨立保存在本機，原始分類仍可查看，亦不會自動訓練模型。",
-                              "The local review preserves the original label and does not retrain the model."))
+                st.caption(tr("覆核獨立保存在本機，原始分類仍可查看。",
+                              "The review is saved separately and the original label remains visible."))
         date_only = item.get("publication_precision") in ("day", "date", "day_only")
         published = (item.get("publication_date") or "—") if date_only else _stamp(item.get("published_at"))
         st.caption(tr("公布 ", "Published ") + published + " · " + tr("本機收錄 ", "Archived ") + _stamp(item.get("available_at")))
@@ -259,13 +259,13 @@ def _market_context(report):
 def _audit(report):
     stamp = report.get("model") or {}
     status = stamp.get("status", "not_requested")
-    routes = {"completed": tr("本機模型已完成", "Local model completed"),
+    routes = {"completed": tr("新聞主題已分類", "News topics classified"),
               "not_requested": tr("本輪使用本機規則", "Local rules used"),
-              "unavailable": tr("本機模型未就緒", "Local model unavailable"),
-              "no_evidence": tr("沒有資料交給模型", "No evidence for the model"),
-              "failed": tr("本機模型未完成", "Local model did not complete")}
+              "unavailable": tr("暫時無法分類", "Topic classification unavailable"),
+              "no_evidence": tr("沒有可分類的新聞", "No news to classify"),
+              "failed": tr("新聞分類未完成", "Topic classification incomplete")}
     st.caption(routes.get(status, status) + " · " + tr("雲端預算 US$0", "Cloud budget US$0"))
-    if not st.toggle(tr("查看模型分工與紀錄", "Inspect model use and record details"), key="vd_audit_"+report["id"]):
+    if not st.toggle(tr("查看分類與研究紀錄", "Inspect topic labels and research records"), key="vd_audit_"+report["id"]):
         return
     with st.container(border=True):
         if stamp.get("model"):
@@ -275,17 +275,17 @@ def _audit(report):
         if stamp.get("labels"):
             titles = {e["id"]: e["title"] for e in report["evidence"]}
             st.dataframe([{tr("新聞標題", "Headline"): titles.get(v.get("evidence_id"), v.get("evidence_id")),
-                           tr("模型分類", "Model topic"): _topic(v.get("topic"))}
+                           tr("主題分類", "Topic"): _topic(v.get("topic"))}
                           for v in stamp["labels"]], hide_index=True,
-                         alt=tr("每則新聞的本機模型分類", "Local model topic for each headline"))
+                         alt=tr("每則新聞的主題分類", "Topic for each headline"))
             if stamp.get("eligible_count") is not None:
                 counts = (len(stamp["labels"]), stamp["eligible_count"])
-                st.caption(tr("本機模型已分類 %d / %d 則來源。" % counts,
-                              "The local model classified %d of %d eligible sources." % counts))
+                st.caption(tr("已分類 %d / %d 則來源。" % counts,
+                              "Classified %d of %d eligible sources." % counts))
         if status in ("failed", "unavailable") and stamp.get("reason"):
-            reasons = {"busy": tr("本機模型正在處理另一份研究。原文與配對已保存，可稍後再分類。",
-                                  "The local model was busy. Sources and matches were saved. Classification can be retried later."),
-                       "timeout": tr("本機模型超時，研究來源已保存。", "Local inference timed out. The sources were saved.")}
+            reasons = {"busy": tr("原文與配對已保存，可稍後再分類。",
+                                  "Sources and matches were saved. Classification can be retried later."),
+                       "timeout": tr("分類超時，研究來源已保存。", "Classification timed out. The sources were saved.")}
             st.text(reasons.get(stamp["reason"], stamp["reason"]))
         st.info(tr("跨文件判斷及矛盾證據分析仍待深入研究。這份簡報沒有呼叫付費雲端模型。",
                    "Cross-document judgments and conflicting evidence still need deeper review. No paid cloud model ran for this brief."))
@@ -369,13 +369,10 @@ def _new(service, status):
                       f"Cutoff is {hour:02d}:00 Hong Kong time. The default uses material published and archived by cutoff. Retrospective review can include later captures."))
         m = status.get("model") or {}
         ready = bool(m.get("available"))
-        use_model = st.checkbox(tr("讓本機模型分類新聞", "Classify sources with the local model"), disabled=not ready,
+        use_model = st.checkbox(tr("按規則分類新聞主題", "Classify news topics using rules"), disabled=not ready,
                                 key="vd_use_model", value=False)
-        if ready:
-            st.caption(tr("可用本機模型 ", "Available local model ") + str(m.get("model", "")))
-        else:
-            st.caption(tr("本機模型未就緒，仍可用規則整理來源。雲端預算為零。",
-                          "Local rules can organize the sources while the local model is unavailable. The cloud budget is zero."))
+        st.caption(tr("簡報採用本機規則整理來源，雲端費用 US$0。",
+                      "The brief uses rules to organize sources. Cloud cost US$0."))
         go = st.form_submit_button(tr("建立並保存每日簡報", "Build and save daily brief"), type="primary",
                                    icon=":material/article:", key="vd_build")
         st.caption(tr("剛更新的新聞可能晚於今天八時。用現在的時間建立快報，可查看最新收錄的來源。快報固定採用當時可用資料。",
@@ -397,10 +394,10 @@ def _legacy_schedule_settings(service, status):
         feeds = st.checkbox(tr("自動研究時更新公開 RSS", "Refresh public RSS during scheduled research"),
                             value=status["feed_enabled"], key="vd_sched_feeds")
         ready = bool((status.get("model") or {}).get("available"))
-        model = st.checkbox(tr("自動研究時使用本機模型分類", "Use local model topics during scheduled research"),
+        model = st.checkbox(tr("自動研究時按規則分類新聞主題", "Classify news topics using rules during scheduled research"),
                             value=bool(ready and status.get("model_enabled")), disabled=not ready, key="vd_sched_model")
-        st.caption(tr("首次啟用從最近一期開始，之後最多補做最近七日。只用本機規則或已選用的本機模型。電腦關機或 Winter 關閉時不會更新來源，亦不會補下任何訂單。",
-                      "First activation starts with the latest due brief. Later catch-up covers at most seven days, using local rules and the optional local model. With Winter closed or the computer off, feeds cannot refresh and no missed order is submitted."))
+        st.caption(tr("首次啟用從最近一期開始，之後最多補做最近七日。每日簡報不會產生雲端費用。電腦關機或 Winter 關閉時不會更新來源，亦不會補下任何訂單。",
+                      "First activation starts with the latest due brief. Later catch-up covers at most seven days with no cloud charge for daily briefs. With Winter closed or the computer off, feeds cannot refresh and no missed order is submitted."))
         save = st.form_submit_button(tr("保存每日研究設定", "Save daily research settings"), key="vd_save_settings",
                                      icon=":material/save:")
     if save:

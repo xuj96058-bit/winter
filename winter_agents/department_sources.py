@@ -32,6 +32,20 @@ class WorkbenchSources:
         self.knowledge_db = Path(knowledge_db) if knowledge_db is not None else None
         self.reports_path = Path(reports_path) if reports_path is not None else self.articles_path.with_name("research_reports.db")
 
+    def market_data(self, table, cutoff, *, historical=False, **filters):
+        """Shared local prices and filings, with optional strict snapshot receipt time."""
+        from .market_hub.client import query
+        from .equity import _cutoff
+        deadline = _cutoff(cutoff)
+        from .market_hub.unified import EXTRA
+        if table in EXTRA and table != "source_catalog":
+            from datetime import UTC, datetime
+            deadline = min(deadline.astimezone(UTC), datetime.now(UTC))
+        if historical or (table in EXTRA and table != "source_catalog"):
+            filters["known_at"] = deadline.isoformat()
+        filters["cutoff"] = min(filters.get("cutoff") or deadline.date().isoformat(), deadline.date().isoformat())
+        return query(table, **filters)
+
     def department_references(self, question, cutoff, *, historical=False, conversation_id=None):
         """Return relevant passages already available to this research task at its cutoff."""
         from .department_references import references

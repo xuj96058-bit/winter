@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .a1 import PRIVATE, _digest
 from .output_language import wording
-from .vibe_local_model import MODEL_NAME as QWEN_MODEL
+_ARCHIVED_MODEL = "Qwen3.5-9B Q4_K_M"  # display only
 
 RUNS = PRIVATE / "investment_agent_runs"
 KNOWLEDGE = PRIVATE / "knowledge.db"
@@ -184,7 +184,7 @@ def _reference(run, cutoff, status, costs, revision, output_language="zh-Hant"):
     summary = t("A1 已完成投資研判。", "A1 completed the investment research.") if status == "completed" else t("本輪投資研判未完成。", "The investment research did not finish.")
     return {"type": "report", "title": t("A1 深度投資研判", "A1 investment research"), "summary": summary, "output_language": output_language,
             "status": status, "source_mode": MODE, "research_model": costs["model"], "as_of": cutoff, "native_run_id": run.name,
-            "research_provider": "local_qwen" if costs["model"] == QWEN_MODEL else "openai",
+            "research_provider": "openai",
             "revision_id": revision, "id": "A1-" + revision[:20], "costs": costs,
             "evidence": [], "evidence_ids": [], "hypothesis": None}
 
@@ -199,18 +199,15 @@ def run_native_research(task, progress):
 
     options = task.get("options") or {}
     provider = options.get("research_provider")
-    model = options.get("research_model", QWEN_MODEL if provider == "local_qwen" else MODEL)
-    is_local = model == QWEN_MODEL
-    if (provider not in (None, "openai", "local_qwen") or
-            provider is not None and is_local != (provider == "local_qwen") or
-            not isinstance(model, str) or not is_local and model not in RATES):
+    model = options.get("research_model", MODEL)
+    if provider not in (None, "openai") or not isinstance(model, str) or model not in RATES:
         raise ValueError("Unsupported research model.")
     language = options.get("output_language", "zh-Hant")
     t = wording(language)
-    cap = 0.0 if is_local else options.get("max_usd")
+    cap = options.get("max_usd")
     if options.get("research_mode") != MODE:
         raise ValueError(t("請先啟用本輪深度投資研判。", "Enable investment research for this task."))
-    if not is_local and (options.get("allow_paid") is not True
+    if (options.get("allow_paid") is not True
                          or type(cap) not in (int, float) or not 0.1 <= cap <= 15):
         raise ValueError(t("請在本次派工啟用深度投資研判並設定 0.10 至 15 美元的費用上限。", "Enable investment research and set a budget between US$0.10 and US$15."))
     if options.get("report_id") or options.get("week_end"):
@@ -238,10 +235,9 @@ def run_native_research(task, progress):
     if not run.exists():
         if cutoff != today:
             raise ValueError(t("深度投資研判使用即時來源，歷史截止日期請選封存研究。", "Choose archived research for historical cutoffs. Investment research uses current sources."))
-        if not is_local:
-            key = task.get("research_api_key") or provider_environment_key("openai")
-            if not key:
-                raise ValueError(t("請先在 Winter 設定 OpenAI 連線，再啟動深度投資研判。", "Configure your OpenAI connection in Winter before starting investment research."))
+        key = task.get("research_api_key") or provider_environment_key("openai")
+        if not key:
+            raise ValueError(t("請先在 Winter 設定 OpenAI 連線，再啟動深度投資研判。", "Configure your OpenAI connection in Winter before starting investment research."))
         if not acceptance:
             yahoo_status = get_yahoo_mcp_status()
             if yahoo_status.get("reason") == "missing_yahoo_tls_ca_bundle":
@@ -258,14 +254,9 @@ def run_native_research(task, progress):
             write_json(marker, {"fingerprint": fingerprint, "research_model": model,
                                 "prior_job_id": task.get("prior_research_job_id")})
             model_options = {"max_output_tokens": 1800} if acceptance else {}
-            if not is_local:
-                budget = Budget(run / "budget.json", **limits)
-                channel = ResponsesInvestmentAgentModel(key, budget, run / "requests", model=model, **model_options)
+            budget = Budget(run / "budget.json", **limits)
+            channel = ResponsesInvestmentAgentModel(key, budget, run / "requests", model=model, **model_options)
             try:
-                if is_local:
-                    from .qwen_research_model import QwenResearchModel
-                    channel = QwenResearchModel(records=run / "requests", max_requests=limits["max_requests"],
-                                                timeout_seconds=limits["timeout_seconds"], **model_options)
                 from early_winter.analyst_roster import ANALYST_PROFILES
 
                 def analyst_dispatch(analyst_id, reassessment=False):
@@ -293,14 +284,7 @@ def run_native_research(task, progress):
             except Exception:
                 # Keep the ledger even when a provider outcome or process state is unknown.
                 # No exception text or private prompt belongs in the chat.
-                if is_local and not result_path.is_file():
-                    reason = t("本機 Qwen 研究流程中斷，未形成可驗證的研判。", "Local Qwen research stopped before a verifiable conclusion was available.")
-                    write_json(result_path, {"status": "incomplete", "reason": reason, "answer": None, "sources": [],
-                                             "knowledge_receipts": [], "events": [],
-                                             "completed_at": datetime.now(_HK).isoformat()})
-                    progress(reason)
-                else:
-                    progress(t("本輪研究中斷；已保存費用紀錄。", "The research was interrupted. The cost ledger has been saved."))
+                progress(t("本輪研究中斷；已保存費用紀錄。", "The research was interrupted. The cost ledger has been saved."))
 
             # Capture the independent issuer screen once, at the time of this job.
             if result_path.is_file() and json.loads(result_path.read_bytes()).get("status") == "incomplete":
@@ -319,15 +303,11 @@ def run_native_research(task, progress):
         if (claim.get("fingerprint") != fingerprint or claim.get("research_model", MODEL) != model or
                 "prior_job_id" in claim and claim["prior_job_id"] != task.get("prior_research_job_id")):
             raise ValueError(t("同一個深度研究工作不可更換問題、前一輪研究、資料日期或費用上限。", "The question, prior research, date, language and budget must match the original job."))
-    if is_local:
-        from .qwen_research_model import read_local_usage
-        costs = read_local_usage(run / "requests")
-    else:
-        budget_file = run / "budget.json"
-        try:
-            costs = Budget(budget_file, **limits).summary() if budget_file.is_file() else {}
-        except BudgetExceeded:
-            costs = {"ledger_unavailable": True}
+    budget_file = run / "budget.json"
+    try:
+        costs = Budget(budget_file, **limits).summary() if budget_file.is_file() else {}
+    except BudgetExceeded:
+        costs = {"ledger_unavailable": True}
     costs["max_usd"] = limits["max_usd"]
     costs["model"] = model
     if acceptance:
@@ -377,7 +357,7 @@ def project_native_artifact(artifact):
     from early_winter.workbench.sector_ui import _ACTIONS, _public_agent_result
 
     t = wording(artifact.get("output_language"))
-    local_model = artifact.get("research_model") == QWEN_MODEL
+    local_model = artifact.get("research_model") == _ARCHIVED_MODEL
     name = artifact.get("native_run_id", "")
     reason = t("本輪研究中斷，尚無可交付的判斷。可查看本輪費用後再決定是否建立新研究。", "The research was interrupted before a conclusion was available. Review the costs before starting a new research task.")
     result = None
@@ -572,8 +552,8 @@ def project_native_artifact(artifact):
                     as_of=result.get("as_of") or artifact["as_of"])
     costs = view.get("costs", {})
     if local_model:
-        view["markdown"] += t(f"\n\n本輪選用本機 {QWEN_MODEL}。雲端模型費用 US$0.00，本機推論共 {costs.get('requests', 0)} 次。",
-                             f"\n\nThis task used the local {QWEN_MODEL} configuration. Cloud model charges were US$0.00 across {costs.get('requests', 0)} local requests.")
+        view["markdown"] += t(f"\n\n本輪選用本機 {_ARCHIVED_MODEL}。雲端模型費用 US$0.00，本機推論共 {costs.get('requests', 0)} 次。",
+                             f"\n\nThis task used the local {_ARCHIVED_MODEL} configuration. Cloud model charges were US$0.00 across {costs.get('requests', 0)} local requests.")
     elif "estimated_upper_usd" in costs:
         view["markdown"] += t(f"\n\n模型費用保守估算 US${costs['estimated_upper_usd']:.4f}，"
                              f"本輪上限 US${costs['max_usd']:.2f}，共 {costs['requests']} 次請求。",

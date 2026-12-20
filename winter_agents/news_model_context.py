@@ -2,29 +2,25 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-from . import vibe_local_model
+_news_model = ContextVar("winter_news_model", default=None)
 
-_news_model = ContextVar("winter_news_model", default=vibe_local_model)
+
+def provider():
+    """Only a provider explicitly bound to this task can make a paid request."""
+    return _news_model.get()
 
 
 def current():
-    return _news_model.get()
+    from . import model_tools
+    selected = provider()
+    return model_tools if selected is None else selected
 
 
 @contextmanager
 def using(provider):
-    token = _news_model.set(provider if provider is not None else vibe_local_model)
+    from . import model_tools
+    token = _news_model.set(None if provider is model_tools else provider)
     try:
         yield
     finally:
         _news_model.reset(token)
-
-
-@contextmanager
-def inference_slot(backend):
-    if backend is not vibe_local_model:
-        yield True
-        return
-    from .inference_queue import slot
-    with slot(backend) as acquired:
-        yield acquired

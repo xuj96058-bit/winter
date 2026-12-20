@@ -2,15 +2,72 @@
   "issuers": [
     {
       "name": "中芯國際",
-      "aliases": [
-        "中芯國際",
-        "中芯国际",
-        "SMIC",
-        "Semiconductor Manufacturing International Corporation"
+      "aliases": ["中芯國際", "中芯国际", "SMIC", "Semiconductor Manufacturing International Corporation"],
+      "listings": ["0981.HK", "688981.SH"],
+      "disclosures": [
+        {
+          "id": "SMIC-2026-Q3",
+          "title": "中芯國際截至 2026 年 9 月 30 日止三個月未經審核業績",
+          "available_at": "2026-11-12T17:40:00+08:00",
+          "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1112/2026111200683_c.pdf",
+          "period": "2026 年第三季",
+          "revenue_million": 3190.0,
+          "currency": "USD",
+          "prior_quarter_revenue_million": 3005.6,
+          "gross_margin_pct": 29.9,
+          "gross_profit_million": 953.190,
+          "capacity_utilization_pct": 97.3,
+          "prior_capacity_utilization_pct": 93.7,
+          "prior_quarter_margin_pct": 25.3,
+          "next_quarter_revenue_growth_pct": [4, 6],
+          "margin_quote": "毛利率為 29.9%",
+          "previous_guidance": {
+            "id": "SMIC-2026-Q2", "title": "中芯國際 2026 年第二季業績及第三季指引",
+            "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/0813/2026081300353.pdf",
+            "available_at": "2026-08-13T16:37:00+08:00",
+            "gross_margin_pct": [26, 28], "margin_quote": "Gross margin to range from 26% to 28%."
+          },
+          "next_quarter_margin_pct": [26, 28],
+          "trailing_earnings": {
+            "periods": ["2025 Q4", "2026 Q1", "2026 Q2", "2026 Q3"],
+            "profit_attributable_usd_million": [172.851, 197.448, 479.197, 428.405],
+            "weighted_basic_shares_million": [8000, 8001, 8054, 8561],
+            "earlier_filing": {
+              "id": "SMIC-2026-Q1", "date": "2026-05-14",
+              "title": "中芯國際 2026 年第一季業績，第 4 頁（含 2025 年第四季）",
+              "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/0514/2026051400908.pdf"
+            }
+          }
+        }
       ],
-      "listings": [
-        "0981.HK",
-        "688981.SH"
+      "valuations": [
+        {
+          "id": "HKEX-00981-2026-11-18",
+          "title": "香港交易所 2026 年 11 月 18 日每日收市行情，股份 00981",
+          "available_at": "2026-11-18T20:00:04+08:00",
+          "url": "https://www.hkex.com.hk/eng/stat/smstat/dayquot/d261118e.htm",
+          "symbol": "0981.HK",
+          "currency": "HKD",
+          "close": 49.20
+        }
+      ],
+      "prior_multiple_observations": [
+        {
+          "symbol": "0981.HK", "periods": ["2025 Q3", "2025 Q4", "2026 Q1", "2026 Q2"],
+          "profit_attributable_usd_million": [191.758, 172.851, 197.448, 479.197],
+          "weighted_basic_shares_million": [7988, 8000, 8001, 8054],
+          "price": {
+            "id": "HKEX-00981-2026-11-11", "title": "港交所每日收市行情 · 00981（第三季公告前）",
+            "url": "https://www.hkex.com.hk/eng/stat/smstat/dayquot/d261111e.htm",
+            "available_at": "2026-11-11T20:00:04+08:00", "close": 49.00, "currency": "HKD"
+          },
+          "earlier_filing": {
+            "id": "SMIC-2025-Q4", "title": "中芯國際 2025 年第四季業績（含第三季比較數）",
+            "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/0210/2026021000518.pdf",
+            "available_at": "2026-02-10T17:12:00+08:00"
+          },
+          "later_filing_id": "SMIC-2026-Q2"
+        }
       ]
     }
   ]
