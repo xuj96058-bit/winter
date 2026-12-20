@@ -36,7 +36,7 @@ $py = '.\engine\.venv\Scripts\python.exe'
 & $py -B -s -X utf8 -m winter_agents.fusion_research.laboratory --status
 ```
 
-完整的美股測試組還需要 Alpha Lab 的原生套件，以及獨立的 Python 3.12 數值核對和 Qlib 環境。依照 [Windows 測試流程](../.github/workflows/winter-checks.yml) 在乾淨副本中準備。安裝套件需網路。測試使用拋棄式副本，從公開公式清單驗證雜湊並產生測試輸入，不讀取正式研究帳冊。
+完整的美股測試組還需要 Alpha Lab 的原生套件，以及獨立的 Python 3.12 數值核對和 Qlib 環境。請按[研究環境安裝手冊](windows_research_setup.md)操作，或查看 [Windows 測試流程](../.github/workflows/winter-checks.yml)。安裝套件需網路。測試使用拋棄式副本，從公開公式清單驗證雜湊並產生測試輸入，不讀取正式研究帳冊。
 
 ```powershell
 & $py -B scripts\step0_isolated_baseline_tests.py --suite focused --case-results

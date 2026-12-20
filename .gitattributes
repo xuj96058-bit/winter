@@ -18,4 +18,6 @@ winter_agents/qlib_worker_io.py -text whitespace=cr-at-eol
 winter_agents/qlib_portfolio_data.py -text whitespace=cr-at-eol
 winter_agents/vibe_factor_worker.py -text whitespace=cr-at-eol
 winter_agents/vibe_factors.py -text whitespace=cr-at-eol
+winter_agents/vibe_strategy_hub_worker.py -text whitespace=cr-at-eol
+requirements-winter-win-py314.lock -text whitespace=cr-at-eol
 tests/fixtures/phase7-public-catalog.json.gz binary
